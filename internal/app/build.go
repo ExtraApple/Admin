@@ -65,7 +65,7 @@ func openPlatform(ctx context.Context, conf platformconfig.Config) (openedPlatfo
 		return openedPlatform{}, errors.Join(err, closePlatform(platform.closers))
 	}
 
-	db, err := platformdatabase.OpenMySQL(conf.Mysql)
+	db, err := platformdatabase.OpenMySQL(conf.Mysql, logger.Logger)
 	if err != nil {
 		return fail("MySQL", err)
 	}

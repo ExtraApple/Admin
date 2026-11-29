@@ -45,9 +45,9 @@ func SeedAdminUser(tx *gorm.DB, conf *platformconfig.Config) error {
 	}
 
 	var user UserModel
-	err = tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).Where("username = ? AND anonymized_at IS NULL", conf.Admin.Username).First(&user).Error
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
+	result := tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).Where("username = ? AND anonymized_at IS NULL", conf.Admin.Username).Order("id asc").Limit(1).Find(&user)
+	if result.Error != nil {
+		return result.Error
 	}
 	// Existing identities precede referenced roles in the lifecycle lock order.
 	// Re-read the role under its shared lock before restoring or adding a link.
@@ -56,7 +56,7 @@ func SeedAdminUser(tx *gorm.DB, conf *platformconfig.Config) error {
 		Where("id = ? AND code = ? AND status = 1", adminRole.ID, "admin").First(&lockedRole).Error; roleErr != nil {
 		return roleErr
 	}
-	if err == nil {
+	if result.RowsAffected > 0 {
 		bound, err := hasUserRoleInTx(tx, user.ID, adminRole.ID)
 		if err != nil {
 			return err

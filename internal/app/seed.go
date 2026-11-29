@@ -73,8 +73,11 @@ func syncCatalogAPIs(ctx context.Context, db *gorm.DB, descriptors []routecatalo
 			continue
 		}
 		var existing apigorm.API
-		err = db.WithContext(ctx).Unscoped().Where("method = ? AND path = ?", method, path).First(&existing).Error
-		if err == nil {
+		result := db.WithContext(ctx).Unscoped().Where("method = ? AND path = ?", method, path).Order("id asc").Limit(1).Find(&existing)
+		if result.Error != nil {
+			return errors.New("查询API失败: " + result.Error.Error())
+		}
+		if result.RowsAffected > 0 {
 			updates := map[string]any{}
 			if existing.DeletedAt.Valid {
 				updates["deleted_at"] = nil
@@ -86,9 +89,6 @@ func syncCatalogAPIs(ctx context.Context, db *gorm.DB, descriptors []routecatalo
 				}
 			}
 			continue
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return errors.New("查询API失败: " + err.Error())
 		}
 		needAuth := 1
 		if descriptor.Access == routecatalog.Public {

@@ -6,6 +6,8 @@ import (
 
 	platformconfig "admin/internal/platform/config"
 	"admin/internal/platform/database"
+
+	"go.uber.org/zap"
 )
 
 func TestOpenMySQLReturnsConnectionFailure(t *testing.T) {
@@ -15,7 +17,7 @@ func TestOpenMySQLReturnsConnectionFailure(t *testing.T) {
 		User:     "admin",
 		Password: "secret",
 		DB:       "admin",
-	})
+	}, zap.NewNop())
 	if err == nil {
 		t.Fatal("open MySQL should fail when the configured endpoint refuses connections")
 	}

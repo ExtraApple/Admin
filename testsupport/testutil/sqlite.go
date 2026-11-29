@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	platformdatabase "admin/internal/platform/database"
+
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 )
@@ -14,7 +16,7 @@ func OpenIsolatedSQLite(t testing.TB) *gorm.DB {
 	t.Helper()
 
 	databasePath := filepath.Join(t.TempDir(), "test.sqlite")
-	db, err := gorm.Open(sqlite.Open(databasePath), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(databasePath), platformdatabase.NewGORMConfig(nil))
 	if err != nil {
 		t.Fatalf("open isolated sqlite database: %v", err)
 	}

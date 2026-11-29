@@ -1,8 +1,6 @@
 package gormadapter
 
 import (
-	"errors"
-
 	authdomain "admin/internal/authorization/domain"
 
 	"gorm.io/gorm"
@@ -92,17 +90,17 @@ func seedPermissionGroups(tx *gorm.DB) (int, error) {
 	created := 0
 	for _, item := range defaultPermissionGroups() {
 		var group PermissionGroup
-		err := tx.Unscoped().Where("name = ?", item.Name).First(&group).Error
-		if err == nil {
+		result := tx.Unscoped().Where("name = ?", item.Name).Order("id asc").Limit(1).Find(&group)
+		if result.Error != nil {
+			return created, result.Error
+		}
+		if result.RowsAffected > 0 {
 			if group.DeletedAt.Valid {
 				if err := tx.Unscoped().Model(&group).Updates(map[string]any{"deleted_at": nil}).Error; err != nil {
 					return created, err
 				}
 			}
 			continue
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return created, err
 		}
 		if err := tx.Create(&PermissionGroup{Name: item.Name, Sort: item.Sort}).Error; err != nil {
 			return created, err

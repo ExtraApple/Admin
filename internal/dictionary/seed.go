@@ -1,8 +1,6 @@
 package dictionary
 
 import (
-	"errors"
-
 	authdomain "admin/internal/authorization/domain"
 
 	"gorm.io/gorm"
@@ -29,17 +27,17 @@ type seedDictItem struct {
 func Seed(tx *gorm.DB) (types, items int, err error) {
 	for _, item := range defaultDictTypes() {
 		var dictType Type
-		err := tx.Unscoped().Where("code = ?", item.Code).First(&dictType).Error
-		if err == nil {
+		typeResult := tx.Unscoped().Where("code = ?", item.Code).Order("id asc").Limit(1).Find(&dictType)
+		if typeResult.Error != nil {
+			return types, items, typeResult.Error
+		}
+		if typeResult.RowsAffected > 0 {
 			if dictType.DeletedAt.Valid {
 				if err := tx.Unscoped().Model(&dictType).Updates(map[string]any{"deleted_at": nil, "status": 1}).Error; err != nil {
 					return types, items, err
 				}
 			}
 		} else {
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return types, items, err
-			}
 			dictType = Type{Name: item.Name, Code: item.Code, Remark: item.Remark, Sort: item.Sort, Status: item.Status}
 			if err := tx.Create(&dictType).Error; err != nil {
 				return types, items, err
@@ -48,17 +46,17 @@ func Seed(tx *gorm.DB) (types, items int, err error) {
 		}
 		for _, dictItem := range item.Items {
 			var existingItem Item
-			err := tx.Unscoped().Where("type_code = ? AND value = ?", item.Code, dictItem.Value).First(&existingItem).Error
-			if err == nil {
+			itemResult := tx.Unscoped().Where("type_code = ? AND value = ?", item.Code, dictItem.Value).Order("id asc").Limit(1).Find(&existingItem)
+			if itemResult.Error != nil {
+				return types, items, itemResult.Error
+			}
+			if itemResult.RowsAffected > 0 {
 				if existingItem.DeletedAt.Valid {
 					if err := tx.Unscoped().Model(&existingItem).Updates(map[string]any{"deleted_at": nil, "status": 1}).Error; err != nil {
 						return types, items, err
 					}
 				}
 				continue
-			}
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return types, items, err
 			}
 			if err := tx.Create(&Item{TypeCode: item.Code, Label: dictItem.Label, Value: dictItem.Value, Remark: dictItem.Remark, Sort: dictItem.Sort, Status: dictItem.Status}).Error; err != nil {
 				return types, items, err

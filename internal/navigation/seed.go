@@ -2,7 +2,6 @@ package navigation
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"gorm.io/gorm"
@@ -72,8 +71,7 @@ func SeedMenus(tx *gorm.DB, lockPermissions func(context.Context, []string) erro
 
 func ensureSeedMenu(tx *gorm.DB, item seedMenu, parentID uint) (MenuModel, bool, error) {
 	var menu MenuModel
-	err := tx.Unscoped().Where("path = ?", item.Path).First(&menu).Error
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	if err := tx.Unscoped().Where("path = ?", item.Path).Order("id asc").Limit(1).Find(&menu).Error; err != nil {
 		return menu, false, err
 	}
 	ids := uniqueUintIDs([]uint{menu.ID, parentID})
@@ -96,9 +94,12 @@ func ensureSeedMenu(tx *gorm.DB, item seedMenu, parentID uint) (MenuModel, bool,
 	// The first lookup only discovered lock IDs; do not use its RR snapshot as
 	// the state to restore or attach after waiting on a lifecycle target.
 	menu = MenuModel{}
-	err = tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("path = ?", item.Path).First(&menu).Error
-	if err == nil {
+	result := tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("path = ?", item.Path).Order("id asc").Limit(1).Find(&menu)
+	if result.Error != nil {
+		return menu, false, result.Error
+	}
+	if result.RowsAffected > 0 {
 		updates := map[string]any{}
 		if menu.DeletedAt.Valid {
 			updates["deleted_at"] = nil
@@ -119,9 +120,6 @@ func ensureSeedMenu(tx *gorm.DB, item seedMenu, parentID uint) (MenuModel, bool,
 			}
 		}
 		return menu, false, nil
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return menu, false, err
 	}
 	path := strings.TrimSpace(item.Path)
 	menu = MenuModel{ParentID: parentID, Name: item.Name, Path: &path, Component: item.Component, Icon: item.Icon, PermissionCode: item.PermissionCode, Sort: item.Sort, Type: item.Type, Status: item.Status}

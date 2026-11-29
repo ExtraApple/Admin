@@ -1,15 +1,21 @@
 package app_test
 
 import (
+	"bytes"
 	"context"
+	"log"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	apigorm "admin/internal/apimetadata/adapters/gorm"
 	"admin/internal/app"
 	authgorm "admin/internal/authorization/adapters/gorm"
+	"admin/internal/dictionary"
 	"admin/internal/identity"
+	"admin/internal/navigation"
 	platformconfig "admin/internal/platform/config"
 	"admin/internal/routecatalog"
 	"admin/testsupport/testutil"
@@ -17,6 +23,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 func TestSeedCatalogUsesValidatedSnapshotAndRemainsIdempotent(t *testing.T) {
@@ -131,4 +138,95 @@ func TestSeedCatalogPreservesDescriptorMetadataForNewAPI(t *testing.T) {
 	if metadata.Name != "Catalog Metadata" || metadata.Group != "catalog" || metadata.PermissionCode != "catalog.metadata.post" {
 		t.Fatalf("seeded metadata = name %q group %q permission %q", metadata.Name, metadata.Group, metadata.PermissionCode)
 	}
+}
+
+func TestSeedCatalogDoesNotTriggerRecordNotFoundQueries(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	rawDB := testutil.OpenIsolatedSQLite(t)
+	if err := app.Migrate(rawDB); err != nil {
+		t.Fatalf("migrate seed database: %v", err)
+	}
+
+	var gormLogs bytes.Buffer
+	strictLogger := gormlogger.New(
+		log.New(&gormLogs, "\r\n", log.LstdFlags),
+		gormlogger.Config{
+			SlowThreshold:             200 * time.Millisecond,
+			LogLevel:                  gormlogger.Warn,
+			IgnoreRecordNotFoundError: false,
+			Colorful:                  false,
+		},
+	)
+	db := rawDB.Session(&gorm.Session{Logger: strictLogger})
+
+	newDescriptor := func(method, path, name, permissionCode string, access routecatalog.AccessLevel) routecatalog.Descriptor {
+		return routecatalog.Descriptor{
+			Method: method, Path: path, Access: access,
+			Handler: func(*gin.Context) {}, Name: name, Group: "user",
+			DefaultPermissionCode: permissionCode, DefaultAuditCategory: "user",
+			OpenAPI: routecatalog.Operation{
+				Summary: name, Request: routecatalog.RequestBody{Kind: routecatalog.NoBody},
+				Responses: map[int]routecatalog.Response{
+					http.StatusOK: {Description: "ok", Kind: routecatalog.JSONBody, Schema: reflect.TypeOf(map[string]any{})},
+				},
+			},
+		}
+	}
+
+	catalog, err := routecatalog.New([]routecatalog.Descriptor{
+		newDescriptor(http.MethodGet, "/api/admin/deleted-users", "List Deleted Users", "admin.deleted-users.get", routecatalog.PermissionControlled),
+		newDescriptor(http.MethodPost, "/api/admin/users/:id/restore", "Restore User", "admin.users.id.restore.post", routecatalog.PermissionControlled),
+		newDescriptor(http.MethodPost, "/api/admin/users/:id/anonymize", "Anonymize User", "admin.users.id.anonymize.post", routecatalog.PermissionControlled),
+		newDescriptor(http.MethodGet, "/ping", "Ping", "", routecatalog.Public),
+	})
+	if err != nil {
+		t.Fatalf("build Route Catalog: %v", err)
+	}
+	conf := platformconfig.Config{}
+	conf.Admin.Username = "seed_clean_admin"
+	conf.Admin.Password = "SeedAdmin@123456"
+	conf.Admin.Email = "seed_clean_admin@test.local"
+	conf.Admin.Nickname = "Seed Clean Admin"
+
+	if err := app.SeedCatalog(context.Background(), conf, db, zap.NewNop(), catalog); err != nil {
+		t.Fatalf("initial SeedCatalog failed: %v", err)
+	}
+	if strings.Contains(gormLogs.String(), "record not found") {
+		t.Fatalf("initial SeedCatalog emitted unexpected record not found logs:\n%s", gormLogs.String())
+	}
+
+	// Soft-delete one record from each seeded entity type and verify SeedCatalog restores all of them cleanly.
+	if err := rawDB.Where("path = ?", "/api/admin/users/:id/restore").Delete(&apigorm.API{}).Error; err != nil {
+		t.Fatalf("soft-delete API: %v", err)
+	}
+	if err := rawDB.Where("name = ?", "user").Delete(&authgorm.PermissionGroup{}).Error; err != nil {
+		t.Fatalf("soft-delete permission group: %v", err)
+	}
+	if err := rawDB.Where("code = ?", "user_status").Delete(&dictionary.Type{}).Error; err != nil {
+		t.Fatalf("soft-delete dict type: %v", err)
+	}
+	if err := rawDB.Where("type_code = ? AND value = ?", "user_status", "1").Delete(&dictionary.Item{}).Error; err != nil {
+		t.Fatalf("soft-delete dict item: %v", err)
+	}
+	if err := rawDB.Where("path = ?", "/system/users").Delete(&navigation.MenuModel{}).Error; err != nil {
+		t.Fatalf("soft-delete menu: %v", err)
+	}
+	if err := rawDB.Where("username = ?", conf.Admin.Username).Delete(&identity.User{}).Error; err != nil {
+		t.Fatalf("soft-delete admin user: %v", err)
+	}
+
+	gormLogs.Reset()
+	if err := app.SeedCatalog(context.Background(), conf, db, zap.NewNop(), catalog); err != nil {
+		t.Fatalf("restoration SeedCatalog failed: %v", err)
+	}
+	if strings.Contains(gormLogs.String(), "record not found") {
+		t.Fatalf("restoration SeedCatalog emitted unexpected record not found logs:\n%s", gormLogs.String())
+	}
+
+	assertSeedCount(t, rawDB.Model(&apigorm.API{}).Where("path = ?", "/api/admin/users/:id/restore"), 1, "restored API")
+	assertSeedCount(t, rawDB.Model(&authgorm.PermissionGroup{}).Where("name = ?", "user"), 1, "restored permission group")
+	assertSeedCount(t, rawDB.Model(&dictionary.Type{}).Where("code = ?", "user_status"), 1, "restored dict type")
+	assertSeedCount(t, rawDB.Model(&dictionary.Item{}).Where("type_code = ? AND value = ?", "user_status", "1"), 1, "restored dict item")
+	assertSeedCount(t, rawDB.Model(&navigation.MenuModel{}).Where("path = ?", "/system/users"), 1, "restored menu")
+	assertSeedCount(t, rawDB.Model(&identity.User{}).Where("username = ?", conf.Admin.Username), 1, "restored admin user")
 }
