@@ -46,9 +46,9 @@ func TestMessageCopyValidationRejectsInvalidLifecycleAndDates(t *testing.T) {
 
 	message.ExpiresAt = nil
 	message.Status = domain.MessageStatusDraft
-	message.Kind = domain.MessageKindPrivate
-	if err := domain.ValidateMessage(message); err != domain.ErrMessageStatusInvalid {
-		t.Fatalf("ValidateMessage() error = %v, want ErrMessageStatusInvalid", err)
+	message.Kind = domain.MessageKind("private")
+	if err := domain.ValidateMessage(message); err != domain.ErrInvalidMessageKind {
+		t.Fatalf("ValidateMessage() error = %v, want ErrInvalidMessageKind", err)
 	}
 }
 
@@ -66,12 +66,5 @@ func TestAudienceRuleValidationSeparatesOrganizationAndRoleAudience(t *testing.T
 	invalid := domain.AudienceRule{Type: domain.AudienceTypeRole, OrganizationID: 10}
 	if err := domain.ValidateAudienceRule(invalid); err != domain.ErrAudienceRuleInvalid {
 		t.Fatalf("ValidateAudienceRule() error = %v, want ErrAudienceRuleInvalid", err)
-	}
-}
-
-func TestPrivateRecipientValidationRejectsSelfRecipient(t *testing.T) {
-	recipient := domain.PrivateRecipient{MessageID: 1, SenderID: 20, RecipientID: 20}
-	if err := domain.ValidatePrivateRecipient(recipient); err != domain.ErrPrivateRecipientInvalid {
-		t.Fatalf("ValidatePrivateRecipient() error = %v, want ErrPrivateRecipientInvalid", err)
 	}
 }

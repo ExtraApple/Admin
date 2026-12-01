@@ -37,14 +37,6 @@ func TestMessagingAdministrationPermissionMatrixUsesOperationSpecificPermissions
 			},
 		},
 		{
-			name:       "broadcast management",
-			permission: application.PermissionBroadcastManage,
-			invoke: func(service *application.Service) error {
-				_, err := service.CreateBroadcast(context.Background(), application.CreateBroadcastRequest{ActorID: 7, CategoryCode: "notice", Title: "Title", Markdown: "Body", Targets: []application.DynamicAudienceTarget{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}}})
-				return err
-			},
-		},
-		{
 			name:       "announcement management",
 			permission: application.PermissionAnnouncementManage,
 			invoke: func(service *application.Service) error {
@@ -65,7 +57,7 @@ func TestMessagingAdministrationPermissionMatrixUsesOperationSpecificPermissions
 		t.Run(test.name, func(t *testing.T) {
 			authorization := &permissionMatrixAuthorizationFake{}
 			service := application.NewService(application.Dependencies{
-				Messages:      &privateMessageStoreFake{},
+				Messages:      &testMessageStoreFake{},
 				Categories:    store,
 				Authorization: authorization,
 				Organizations: adminOrganizationFake{descendants: []uint{10}},

@@ -126,9 +126,6 @@ func (repository *Repository) PersistMessage(ctx context.Context, persistence ap
 	if err := messagingdomain.ValidateMessage(message); err != nil {
 		return messagingdomain.Message{}, err
 	}
-	if persistence.Recipient != nil && (persistence.Recipient.SenderID == 0 || persistence.Recipient.RecipientID == 0 || persistence.Recipient.SenderID == persistence.Recipient.RecipientID) {
-		return messagingdomain.Message{}, messagingdomain.ErrPrivateRecipientInvalid
-	}
 	for _, audience := range persistence.Audiences {
 		if err := messagingdomain.ValidateAudienceRule(audience); err != nil {
 			return messagingdomain.Message{}, err
@@ -143,19 +140,6 @@ func (repository *Repository) PersistMessage(ctx context.Context, persistence ap
 		persisted = messageToDomain(record)
 		if err := createAudienceRecords(tx, record.ID, persistence.Audiences); err != nil {
 			return err
-		}
-		if persistence.Recipient != nil {
-			recipient := *persistence.Recipient
-			if recipient.MessageID != 0 && recipient.MessageID != record.ID {
-				return application.ErrStateConflict
-			}
-			recipient.MessageID = record.ID
-			if err := messagingdomain.ValidatePrivateRecipient(recipient); err != nil {
-				return err
-			}
-			if err := tx.Create(&MessageRecipient{MessageID: recipient.MessageID, SenderID: recipient.SenderID, RecipientID: recipient.RecipientID, ReadAt: recipient.ReadAt, DeletedAt: recipient.DeletedAt}).Error; err != nil {
-				return err
-			}
 		}
 		if persistence.Event == nil {
 			return nil
@@ -193,9 +177,7 @@ func (repository *Repository) ListMessages(ctx context.Context, query applicatio
 		return []messagingdomain.Message{}, 0, nil
 	}
 	db = db.Where("organization_id IN ?", uniqueUintIDs(query.OrganizationIDs))
-	if len(query.Kinds) > 0 {
-		db = db.Where("kind IN ?", query.Kinds)
-	}
+	db = db.Where("kind = ?", messagingdomain.MessageKindAnnouncement)
 	if len(query.Statuses) > 0 {
 		db = db.Where("status IN ?", query.Statuses)
 	}
@@ -307,17 +289,6 @@ func (repository *Repository) ListAudienceRules(ctx context.Context, messageID u
 	return rules, nil
 }
 
-func (repository *Repository) ListPrivateNotificationUserIDs(ctx context.Context, messageID uint) ([]uint, error) {
-	if messageID == 0 {
-		return nil, application.ErrNotificationProjectionInvalid
-	}
-	var userIDs []uint
-	err := repository.connection(ctx).Model(&MessageRecipient{}).
-		Where("message_id = ? AND deleted_at IS NULL", messageID).
-		Order("recipient_id asc").Pluck("recipient_id", &userIDs).Error
-	return userIDs, err
-}
-
 func createAudienceRecords(db *gorm.DB, messageID uint, audiences []messagingdomain.AudienceRule) error {
 	if len(audiences) == 0 {
 		return nil
@@ -393,32 +364,38 @@ func (repository *Repository) ListInbox(ctx context.Context, query application.I
 	if err != nil {
 		return nil, 0, err
 	}
-	messageIDs := messageIDs(records)
-	privateStates, dynamicStates, err := repository.inboxStates(ctx, query.UserID, messageIDs)
+	if len(records) == 0 {
+		return []application.InboxMessage{}, 0, nil
+	}
+	ids := messageIDs(records)
+	states, err := repository.inboxStates(ctx, query.UserID, ids)
 	if err != nil {
 		return nil, 0, err
 	}
-	if err := repository.initializeDynamicInboxStates(ctx, query, records, dynamicStates); err != nil {
-		return nil, 0, err
-	}
-	_, dynamicStates, err = repository.inboxStates(ctx, query.UserID, messageIDs)
+	inserted, err := repository.initializeDynamicInboxStates(ctx, query, records, states)
 	if err != nil {
 		return nil, 0, err
 	}
+	if inserted {
+		states, err = repository.inboxStates(ctx, query.UserID, ids)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	keyword := strings.ToLower(strings.TrimSpace(query.Keyword))
 	inbox := make([]application.InboxMessage, 0, len(records))
 	for _, record := range records {
-		readAt := privateStates[record.ID]
-		if record.Kind != messagingdomain.MessageKindPrivate {
-			readAt = dynamicStates[record.ID]
+		if query.CategoryID != 0 && record.CategoryID != query.CategoryID {
+			continue
 		}
+		if keyword != "" && !strings.Contains(strings.ToLower(record.Title), keyword) {
+			continue
+		}
+		readAt := states[record.ID]
 		if query.Read != nil && (*query.Read != (readAt != nil)) {
 			continue
 		}
-		message := messageToDomain(record)
-		if message.Status != messagingdomain.MessageStatusPublished {
-			message.BodyHTML = ""
-		}
-		inbox = append(inbox, application.InboxMessage{Message: message, ReadAt: readAt})
+		inbox = append(inbox, application.InboxMessage{Message: effectiveInboxMessage(record, query.Now), ReadAt: readAt})
 	}
 	total := int64(len(inbox))
 	if query.Offset >= len(inbox) {
@@ -452,21 +429,12 @@ func (repository *Repository) FindInboxMessage(ctx context.Context, identity app
 }
 
 func (repository *Repository) MarkInboxRead(ctx context.Context, identity application.InboxIdentity, readAt time.Time) (bool, error) {
-	message, visible, err := repository.FindInboxMessage(ctx, identity)
+	_, visible, err := repository.FindInboxMessage(ctx, identity)
 	if err != nil || !visible {
 		return false, err
 	}
 	if readAt.IsZero() {
 		readAt = inboxNow(identity.Now)
-	}
-	if message.Message.Kind == messagingdomain.MessageKindPrivate {
-		result := repository.connection(ctx).Model(&MessageRecipient{}).
-			Where("message_id = ? AND recipient_id = ? AND deleted_at IS NULL AND read_at IS NULL", identity.MessageID, identity.UserID).
-			Update("read_at", readAt)
-		if result.Error != nil {
-			return false, result.Error
-		}
-		return true, nil
 	}
 	result := repository.connection(ctx).Model(&MessageUserState{}).
 		Where("message_id = ? AND user_id = ? AND read_at IS NULL", identity.MessageID, identity.UserID).
@@ -477,20 +445,6 @@ func (repository *Repository) MarkInboxRead(ctx context.Context, identity applic
 	return true, nil
 }
 
-func (repository *Repository) DeletePrivateInbox(ctx context.Context, identity application.InboxIdentity, deletedAt time.Time) (bool, error) {
-	message, visible, err := repository.FindInboxMessage(ctx, identity)
-	if err != nil || !visible || message.Message.Kind != messagingdomain.MessageKindPrivate {
-		return false, err
-	}
-	if deletedAt.IsZero() {
-		deletedAt = inboxNow(identity.Now)
-	}
-	result := repository.connection(ctx).Model(&MessageRecipient{}).
-		Where("message_id = ? AND recipient_id = ? AND deleted_at IS NULL", identity.MessageID, identity.UserID).
-		Update("deleted_at", deletedAt)
-	return result.RowsAffected != 0, result.Error
-}
-
 func (repository *Repository) CountUnreadInbox(ctx context.Context, query application.InboxQuery) (application.UnreadInboxCount, error) {
 	unread := false
 	query.Read = &unread
@@ -499,43 +453,27 @@ func (repository *Repository) CountUnreadInbox(ctx context.Context, query applic
 	if err != nil {
 		return application.UnreadInboxCount{}, err
 	}
-	counts := application.UnreadInboxCount{}
-	for _, message := range list {
-		switch message.Message.Kind {
-		case messagingdomain.MessageKindPrivate:
-			counts.Private++
-		case messagingdomain.MessageKindBroadcast:
-			counts.Broadcast++
-		case messagingdomain.MessageKindAnnouncement:
-			counts.Announcement++
+	var unreadAnnouncements int64
+	for _, item := range list {
+		if item.Message.Kind == messagingdomain.MessageKindAnnouncement && item.Message.Status == messagingdomain.MessageStatusPublished {
+			unreadAnnouncements++
 		}
 	}
-	counts.Total = counts.Private + counts.Broadcast + counts.Announcement
-	return counts, nil
+	return application.UnreadInboxCount{Announcement: unreadAnnouncements, Total: unreadAnnouncements}, nil
 }
 
 func (repository *Repository) visibleInboxMessages(ctx context.Context, query application.InboxQuery) ([]Message, error) {
-	db := repository.connection(ctx).Model(&Message{})
-	privateClause := "(kind = ? AND EXISTS (SELECT 1 FROM message_recipients WHERE message_id = messages.id AND recipient_id = ? AND deleted_at IS NULL))"
-	args := []any{messagingdomain.MessageKindPrivate, query.UserID}
 	membershipIDs := membershipOrganizationIDs(query.Memberships)
-	if len(membershipIDs) > 0 {
-		dynamicClause, dynamicArgs := dynamicAudienceClause(membershipIDs, uniqueUintIDs(query.RoleIDs), query.Now)
-		privateClause += " OR " + dynamicClause
-		args = append(args, dynamicArgs...)
+	if len(membershipIDs) == 0 {
+		return []Message{}, nil
 	}
-	db = db.Where(privateClause, args...)
-	if len(query.Kinds) > 0 {
-		db = db.Where("kind IN ?", query.Kinds)
-	}
-	if query.CategoryID != 0 {
-		db = db.Where("category_id = ?", query.CategoryID)
-	}
-	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
-		db = db.Where("title LIKE ?", "%"+keyword+"%")
-	}
+	dynamicClause, dynamicArgs := dynamicAudienceClause(membershipIDs, uniqueUintIDs(query.RoleIDs), query.Now)
 	var records []Message
-	if err := db.Order("publish_at desc, id desc").Find(&records).Error; err != nil {
+	if err := repository.connection(ctx).Model(&Message{}).
+		Where(dynamicClause, dynamicArgs...).
+		Order("publish_at desc, id desc").
+		Limit(application.DefaultInboxRetentionLimit).
+		Find(&records).Error; err != nil {
 		return nil, err
 	}
 	return records, nil
@@ -548,58 +486,59 @@ func dynamicAudienceClause(organizationIDs, roleIDs []uint, now time.Time) (stri
 		match += " OR (audience.type = ? AND audience.role_id IN ?)"
 		args = append(args, messagingdomain.AudienceTypeRole, roleIDs)
 	}
-	clause := "(kind IN ? AND status IN ? AND (publish_at IS NULL OR publish_at <= ?) AND (expires_at IS NULL OR expires_at > ?) AND EXISTS (SELECT 1 FROM message_audiences AS audience WHERE audience.message_id = messages.id AND audience.organization_id IN ? AND (" + match + ")))"
-	args = append([]any{[]messagingdomain.MessageKind{messagingdomain.MessageKindBroadcast, messagingdomain.MessageKindAnnouncement}, []messagingdomain.MessageStatus{messagingdomain.MessageStatusPublished, messagingdomain.MessageStatusRevoked}, now, now, organizationIDs}, args...)
+	clause := "(kind = ? AND status IN ? AND (publish_at IS NULL OR publish_at <= ?) AND EXISTS (SELECT 1 FROM message_audiences AS audience WHERE audience.message_id = messages.id AND audience.organization_id IN ? AND (" + match + ")))"
+	statuses := []messagingdomain.MessageStatus{messagingdomain.MessageStatusPublished, messagingdomain.MessageStatusExpired, messagingdomain.MessageStatusRevoked}
+	args = append([]any{messagingdomain.MessageKindAnnouncement, statuses, now, organizationIDs}, args...)
 	return clause, args
 }
 
-func (repository *Repository) inboxStates(ctx context.Context, userID uint, messageIDs []uint) (map[uint]*time.Time, map[uint]*time.Time, error) {
-	privateStates := make(map[uint]*time.Time)
+func effectiveInboxMessage(record Message, now time.Time) messagingdomain.Message {
+	message := messageToDomain(record)
+	if message.Status == messagingdomain.MessageStatusPublished && message.ExpiresAt != nil && !message.ExpiresAt.After(now) {
+		message.Status = messagingdomain.MessageStatusExpired
+	}
+	if message.Status != messagingdomain.MessageStatusPublished {
+		message.BodyHTML = ""
+	}
+	return message
+}
+
+func (repository *Repository) inboxStates(ctx context.Context, userID uint, messageIDs []uint) (map[uint]*time.Time, error) {
 	dynamicStates := make(map[uint]*time.Time)
 	if len(messageIDs) == 0 {
-		return privateStates, dynamicStates, nil
-	}
-	var recipients []MessageRecipient
-	if err := repository.connection(ctx).Where("recipient_id = ? AND message_id IN ?", userID, messageIDs).Find(&recipients).Error; err != nil {
-		return nil, nil, err
-	}
-	for _, recipient := range recipients {
-		privateStates[recipient.MessageID] = recipient.ReadAt
+		return dynamicStates, nil
 	}
 	var states []MessageUserState
 	if err := repository.connection(ctx).Where("user_id = ? AND message_id IN ?", userID, messageIDs).Find(&states).Error; err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	for _, state := range states {
 		dynamicStates[state.MessageID] = state.ReadAt
 	}
-	return privateStates, dynamicStates, nil
+	return dynamicStates, nil
 }
 
-func (repository *Repository) initializeDynamicInboxStates(ctx context.Context, query application.InboxQuery, records []Message, states map[uint]*time.Time) error {
+func (repository *Repository) initializeDynamicInboxStates(ctx context.Context, query application.InboxQuery, records []Message, states map[uint]*time.Time) (bool, error) {
 	joinedAt := make(map[uint]time.Time, len(query.Memberships))
 	for _, membership := range query.Memberships {
 		joinedAt[membership.OrganizationID] = membership.JoinedAt
 	}
 	newStates := make([]MessageUserState, 0, len(records))
 	for _, record := range records {
-		if record.Kind == messagingdomain.MessageKindPrivate {
-			continue
-		}
 		if _, exists := states[record.ID]; exists {
 			continue
 		}
 		var readAt *time.Time
-		if record.Kind == messagingdomain.MessageKindAnnouncement && record.PublishAt != nil && joinedAt[record.OrganizationID].After(*record.PublishAt) {
+		if record.PublishAt != nil && !messagingdomain.ShouldInitializeMessageUnread(*record.PublishAt, joinedAt[record.OrganizationID]) {
 			initializedAt := query.Now
 			readAt = &initializedAt
 		}
 		newStates = append(newStates, MessageUserState{MessageID: record.ID, UserID: query.UserID, ReadAt: readAt})
 	}
 	if len(newStates) == 0 {
-		return nil
+		return false, nil
 	}
-	return repository.connection(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "message_id"}, {Name: "user_id"}}, DoNothing: true}).Create(&newStates).Error
+	return true, repository.connection(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "message_id"}, {Name: "user_id"}}, DoNothing: true}).Create(&newStates).Error
 }
 
 func messageIDs(records []Message) []uint {

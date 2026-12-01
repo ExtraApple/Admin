@@ -29,8 +29,7 @@ func lengthLimitOrganizationTargets() []application.DynamicAudienceTarget {
 	return []application.DynamicAudienceTarget{{OrganizationID: lengthLimitOrganizationID, Type: domain.AudienceTypeOrganization}}
 }
 
-// lengthLimitOrganizationFake serves both the private-message membership check
-// and the broadcast/announcement audience resolution for one organization.
+// lengthLimitOrganizationFake serves announcement audience resolution for one organization.
 type lengthLimitOrganizationFake struct{}
 
 func (lengthLimitOrganizationFake) Memberships(context.Context, uint) ([]application.OrganizationMembership, error) {
@@ -65,7 +64,7 @@ func newLengthLimitService(t *testing.T, limits *domain.ContentLimits) *applicat
 	dependencies := application.Dependencies{
 		Messages:      repository,
 		Categories:    repository,
-		Identity:      privateIdentityFake{users: map[uint]application.IdentityUser{7: {ID: 7, Enabled: true}, 8: {ID: 8, Enabled: true}}},
+		Identity:      testIdentityFake{users: map[uint]application.IdentityUser{7: {ID: 7, Enabled: true}, 8: {ID: 8, Enabled: true}}},
 		Organizations: lengthLimitOrganizationFake{},
 		Authorization: categoryAuthorizationFake{allowed: true, scope: application.MessageOrganizationScope{OrganizationIDs: []uint{lengthLimitOrganizationID}}},
 		Transactions:  platformdatabase.NewTransactionRunner(db),
@@ -82,7 +81,7 @@ type messageLengthPath struct {
 	apply func(t *testing.T, service *application.Service, title, markdown string) error
 }
 
-// The four paths that compile message content. Each one must honour the
+// The two paths that compile announcement content. Each one must honour the
 // injected limits, so a missed call site shows up as a failing subtest.
 func messageLengthPaths() []messageLengthPath {
 	return []messageLengthPath{
@@ -90,19 +89,6 @@ func messageLengthPaths() []messageLengthPath {
 			_, err := service.CreateAnnouncement(context.Background(), application.CreateAnnouncementRequest{
 				ActorID: 7, CategoryCode: "notice", Title: title, Markdown: markdown,
 				Targets: lengthLimitOrganizationTargets(),
-			})
-			return err
-		}},
-		{name: "CreateBroadcast", apply: func(_ *testing.T, service *application.Service, title, markdown string) error {
-			_, err := service.CreateBroadcast(context.Background(), application.CreateBroadcastRequest{
-				ActorID: 7, CategoryCode: "notice", Title: title, Markdown: markdown,
-				Targets: lengthLimitOrganizationTargets(),
-			})
-			return err
-		}},
-		{name: "SendPrivateMessage", apply: func(_ *testing.T, service *application.Service, title, markdown string) error {
-			_, err := service.SendPrivateMessage(context.Background(), application.SendPrivateMessageRequest{
-				SenderID: 7, RecipientID: 8, Title: title, Markdown: markdown,
 			})
 			return err
 		}},
@@ -130,23 +116,23 @@ func messageLengthPaths() []messageLengthPath {
 func TestServiceUsesDomainDefaultLimitsWhenNoneAreInjected(t *testing.T) {
 	service := newLengthLimitService(t, nil)
 	ctx := context.Background()
-	request := application.SendPrivateMessageRequest{SenderID: 7, RecipientID: 8}
+	request := application.CreateAnnouncementRequest{ActorID: 7, CategoryCode: "notice", Targets: lengthLimitOrganizationTargets()}
 
 	request.Title = strings.Repeat("标", domain.MaxMessageTitleRunes)
 	request.Markdown = strings.Repeat("文", domain.MaxMessageBodyRunes)
-	if _, err := service.SendPrivateMessage(ctx, request); err != nil {
-		t.Fatalf("message exactly at the default limits was rejected: %v", err)
+	if _, err := service.CreateAnnouncement(ctx, request); err != nil {
+		t.Fatalf("announcement exactly at the default limits was rejected: %v", err)
 	}
 
 	request.Title = strings.Repeat("标", domain.MaxMessageTitleRunes+1)
 	request.Markdown = "Body"
-	if _, err := service.SendPrivateMessage(ctx, request); !errors.Is(err, domain.ErrMessageTitleTooLong) {
+	if _, err := service.CreateAnnouncement(ctx, request); !errors.Is(err, domain.ErrMessageTitleTooLong) {
 		t.Fatalf("title over the default limit error = %v", err)
 	}
 
 	request.Title = "标题"
 	request.Markdown = strings.Repeat("文", domain.MaxMessageBodyRunes+1)
-	if _, err := service.SendPrivateMessage(ctx, request); !errors.Is(err, domain.ErrMessageBodyTooLong) {
+	if _, err := service.CreateAnnouncement(ctx, request); !errors.Is(err, domain.ErrMessageBodyTooLong) {
 		t.Fatalf("body over the default limit error = %v", err)
 	}
 }

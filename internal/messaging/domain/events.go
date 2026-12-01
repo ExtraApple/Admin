@@ -8,7 +8,6 @@ import (
 type EventName string
 
 const (
-	EventNameMessageCreated   EventName = "messaging.message.created.v1"
 	EventNameMessagePublished EventName = "messaging.message.published.v1"
 	EventNameMessageEdited    EventName = "messaging.message.edited.v1"
 	EventNameMessageRevoked   EventName = "messaging.message.revoked.v1"
@@ -198,7 +197,7 @@ func snapshotLeaseOwned(consumption *EventConsumption, workerID string, fence ui
 
 func validEventName(name EventName) bool {
 	switch name {
-	case EventNameMessageCreated, EventNameMessagePublished, EventNameMessageEdited, EventNameMessageRevoked, EventNameMessageExpired:
+	case EventNameMessagePublished, EventNameMessageEdited, EventNameMessageRevoked, EventNameMessageExpired:
 		return true
 	default:
 		return false

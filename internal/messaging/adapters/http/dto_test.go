@@ -31,22 +31,28 @@ func TestMessageDTORedactsBodyForRevokedOrExpiredMessages(t *testing.T) {
 }
 
 func TestMessageRequestDTOsUseStableJSONFieldNames(t *testing.T) {
-	request := SendPrivateMessageRequest{RecipientID: 8, Title: "hello", Markdown: "body"}
-	if request.RecipientID != 8 || request.Title != "hello" || request.Markdown != "body" {
-		t.Fatalf("private request = %#v", request)
+	request := CreateAnnouncementRequest{CategoryCode: "notice", Title: "hello", Markdown: "body"}
+	if request.CategoryCode != "notice" || request.Title != "hello" || request.Markdown != "body" {
+		t.Fatalf("announcement request = %#v", request)
 	}
 	if _, ok := reflect.TypeOf(MessageDTO{}).FieldByName("Markdown"); ok {
 		t.Fatal("MessageDTO must not expose Markdown")
 	}
+	unreadType := reflect.TypeOf(UnreadCountResponse{})
+	if _, ok := unreadType.FieldByName("Announcement"); !ok {
+		t.Fatal("UnreadCountResponse must expose Announcement")
+	}
+	if _, ok := unreadType.FieldByName("Total"); !ok {
+		t.Fatal("UnreadCountResponse must expose Total")
+	}
+	for _, removed := range []string{"Private", "Broadcast"} {
+		if _, ok := unreadType.FieldByName(removed); ok {
+			t.Fatalf("UnreadCountResponse must not expose removed field %s", removed)
+		}
+	}
 }
 
 func TestMessageWriteRequestDTOsCarryImageIDs(t *testing.T) {
-	if got := (SendPrivateMessageRequest{ImageIDs: []uint{1}}).ImageIDs; len(got) != 1 || got[0] != 1 {
-		t.Fatalf("private image IDs = %#v", got)
-	}
-	if got := (CreateBroadcastRequest{ImageIDs: []uint{2}}).ImageIDs; len(got) != 1 || got[0] != 2 {
-		t.Fatalf("broadcast image IDs = %#v", got)
-	}
 	if got := (CreateAnnouncementRequest{ImageIDs: []uint{3}}).ImageIDs; len(got) != 1 || got[0] != 3 {
 		t.Fatalf("announcement image IDs = %#v", got)
 	}

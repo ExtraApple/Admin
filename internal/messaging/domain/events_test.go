@@ -23,10 +23,15 @@ func TestMessageEventValidationAcceptsMinimalLifecycleEvent(t *testing.T) {
 	}
 }
 
-func TestMessageEventValidationRejectsUnknownNameAndMissingReference(t *testing.T) {
-	event := domain.MessageEvent{EventName: "messaging.message.unknown.v1", EventVersion: 1}
-	if err := domain.ValidateMessageEvent(event); !errors.Is(err, domain.ErrMessageEventInvalid) {
-		t.Fatalf("ValidateMessageEvent() error = %v, want ErrMessageEventInvalid", err)
+func TestMessageEventValidationRejectsUnknownOrRemovedNameAndMissingReference(t *testing.T) {
+	now := time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC)
+	for _, event := range []domain.MessageEvent{
+		{EventName: "messaging.message.unknown.v1", EventVersion: 1},
+		{EventID: "event-legacy-created", EventName: "messaging.message.created.v1", EventVersion: 1, MessageCopyID: 10, OrganizationID: 20, OccurredAt: now, AggregateVersion: 1},
+	} {
+		if err := domain.ValidateMessageEvent(event); !errors.Is(err, domain.ErrMessageEventInvalid) {
+			t.Fatalf("ValidateMessageEvent(%+v) error = %v, want ErrMessageEventInvalid", event, err)
+		}
 	}
 }
 

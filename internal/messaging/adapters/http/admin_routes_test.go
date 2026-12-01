@@ -1,8 +1,11 @@
 package httpadapter
 
 import (
+	"bytes"
 	"context"
+	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -192,9 +195,6 @@ func (adminDirectTransactionRunner) Run(ctx context.Context, fn func(context.Con
 func TestAdminRoutesDeclareManagementSurfaceWithPermissionCodes(t *testing.T) {
 	routes := AdminRoutes(nil)
 	want := map[string]string{
-		"GET /api/admin/messages":                         "admin.messages.broadcast.manage",
-		"POST /api/admin/messages/broadcast":              "admin.messages.broadcast.manage",
-		"POST /api/admin/messages/:id/revoke":             "admin.messages.revoke.all",
 		"GET /api/admin/announcements":                    "admin.messages.announcement.manage",
 		"POST /api/admin/announcements":                   "admin.messages.announcement.manage",
 		"GET /api/admin/announcements/:id":                "admin.messages.announcement.manage",
@@ -222,34 +222,48 @@ func TestAdminRoutesDeclareManagementSurfaceWithPermissionCodes(t *testing.T) {
 	}
 }
 
-func TestAdminBroadcastHandlerUsesAuthenticatedActorAndReturnsMessageDTO(t *testing.T) {
-	messages := &adminMessageStoreFake{}
-	categories := &adminCategoryStoreFake{category: domain.MessageCategory{ID: 3, OrganizationID: 10, Code: "notice", Name: "Notice", Enabled: true}}
-	service := newAdminService(messages, categories, &adminOutboxStoreFake{}, &adminDeadLetterStoreFake{})
-	route := findMessageRoute(t, AdminRoutes(service), http.MethodPost, "/api/admin/messages/broadcast")
-	context, response := newGinRequest(t, http.MethodPost, "/api/admin/messages/broadcast", `{"category_code":"notice","title":"Release","markdown":"Body","targets":[{"organization_id":10,"type":"organization"}]}`)
+func TestAdminImageUploadRouteUploadsDedicatedMessageImage(t *testing.T) {
+	files := &userHandlerFilesFake{}
+	service := application.NewService(application.Dependencies{Files: files})
+	descriptor := findMessageRoute(t, AdminRoutes(service), http.MethodPost, "/api/admin/messages/images")
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "notice.png")
+	if err != nil {
+		t.Fatalf("CreateFormFile() = %v", err)
+	}
+	_, _ = part.Write([]byte("image"))
+	if err := writer.Close(); err != nil {
+		t.Fatalf("multipart Close() = %v", err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/admin/messages/images", &body)
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	response := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(response)
+	context.Request = request
 	context.Set("userID", uint(7))
-	route.Handler(context)
-	if response.Code != http.StatusOK || messages.persisted.Message.SenderID != 7 || messages.persisted.Message.Kind != domain.MessageKindBroadcast || messages.persisted.Message.BodyHTML == "Body" {
-		t.Fatalf("broadcast response=%d body=%s persistence=%#v", response.Code, response.Body.String(), messages.persisted)
+	descriptor.Handler(context)
+	if response.Code != http.StatusOK || files.upload.UploaderID != 7 || files.upload.FileName != "notice.png" || files.upload.Size != 5 {
+		t.Fatalf("admin image upload response=%d upload=%#v body=%s", response.Code, files.upload, response.Body.String())
 	}
 }
 
-func TestAdminBroadcastHandlerPassesImageIDsToMessageOperation(t *testing.T) {
-	messages := &adminMessageStoreFake{}
-	categories := &adminCategoryStoreFake{category: domain.MessageCategory{ID: 3, OrganizationID: 10, Code: "notice", Name: "Notice", Enabled: true}}
-	files := &userHandlerFilesFake{}
+func TestAdminAnnouncementRevokeRejectsOtherAdministratorAnnouncementWith403(t *testing.T) {
+	messages := &adminMessageStoreFake{message: domain.Message{ID: 41, LogicalID: "logical-41", OrganizationID: 10, SenderID: 9, Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusPublished, Title: "Other", BodyHTML: "<p>Other</p>", AggregateVersion: 1}}
 	service := application.NewService(application.Dependencies{
-		Messages: messages, Categories: categories, Files: files,
-		Authorization: &adminAuthorizationFake{scope: application.MessageOrganizationScope{All: true}},
-		Organizations: adminOrganizationFake{}, Transactions: adminDirectTransactionRunner{}, Clock: application.ClockFunc(time.Now),
+		Messages:      messages,
+		Authorization: &adminAuthorizationFake{scope: application.MessageOrganizationScope{OrganizationIDs: []uint{10}}},
+		Organizations: adminOrganizationFake{},
+		Transactions:  adminDirectTransactionRunner{},
+		Clock:         application.ClockFunc(time.Now),
 	})
-	route := findMessageRoute(t, AdminRoutes(service), http.MethodPost, "/api/admin/messages/broadcast")
-	context, response := newGinRequest(t, http.MethodPost, "/api/admin/messages/broadcast", `{"category_code":"notice","title":"Release","markdown":"Body","targets":[{"organization_id":10,"type":"organization"}],"image_ids":[91]}`)
+	route := findMessageRoute(t, AdminRoutes(service), http.MethodPost, "/api/admin/announcements/:id/revoke")
+	context, response := newGinRequest(t, http.MethodPost, "/api/admin/announcements/41/revoke", "")
+	context.Params = gin.Params{{Key: "id", Value: "41"}}
 	context.Set("userID", uint(7))
 	route.Handler(context)
-	if response.Code != http.StatusOK || files.binding.ActorID != 7 || files.binding.MessageLogicalID != messages.message.LogicalID || len(files.binding.ImageIDs) != 1 || files.binding.ImageIDs[0] != 91 {
-		t.Fatalf("response=%d body=%s binding=%#v", response.Code, response.Body.String(), files.binding)
+	if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), `"error_code":"`+CodePermissionDenied+`"`) {
+		t.Fatalf("org-admin revoke other announcement response=%d body=%s", response.Code, response.Body.String())
 	}
 }
 

@@ -26,20 +26,13 @@ func TestMessagingRouteDescriptorsCoverAllConfiguredHTTPAndWebSocketEntrypoints(
 		t.Fatalf("build messaging route catalog: %v", err)
 	}
 	want := map[string]bool{
-		"POST /api/user/messages/private":                 true,
 		"GET /api/user/messages":                          true,
 		"GET /api/user/messages/unread-count":             true,
 		"GET /api/user/messages/:id":                      true,
 		"PUT /api/user/messages/:id/read":                 true,
-		"DELETE /api/user/messages/:id/inbox":             true,
-		"POST /api/user/messages/:id/revoke":              true,
-		"POST /api/user/messages/images":                  true,
 		"GET /api/user/messages/:id/images/:image_id":     true,
 		"POST /api/user/messages/ws-ticket":               true,
 		"GET /api/user/messages/ws":                       true,
-		"GET /api/admin/messages":                         true,
-		"POST /api/admin/messages/broadcast":              true,
-		"POST /api/admin/messages/:id/revoke":             true,
 		"GET /api/admin/announcements":                    true,
 		"POST /api/admin/announcements":                   true,
 		"GET /api/admin/announcements/:id":                true,

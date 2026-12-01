@@ -108,14 +108,14 @@ func TestAppRegistersFilesAuditAndPersistsAPIRequestsAsynchronously(t *testing.T
 		t.Fatalf("private object name persisted: %#v", metadata)
 	}
 
-	messageRequest := httptest.NewRequest(http.MethodPost, "/api/user/messages/private?page=2&signature=secret", bytes.NewBufferString(`{"title":"Notice","markdown":"private body","external_url":"https://secret.example"}`))
+	messageRequest := httptest.NewRequest(http.MethodPost, "/api/admin/announcements?page=2&signature=secret", bytes.NewBufferString(`{"title":"Notice","markdown":"announcement body","external_url":"https://secret.example"}`))
 	messageRequest.Header.Set("Content-Type", "application/json")
 	messageResponse := httptest.NewRecorder()
 	application.Handler().ServeHTTP(messageResponse, messageRequest)
 	var messageLog audit.AuditLog
 	messageDeadline := time.Now().Add(2 * time.Second)
 	for {
-		err = db.Where("path = ?", "/api/user/messages/private").Order("id DESC").First(&messageLog).Error
+		err = db.Where("path = ?", "/api/admin/announcements").Order("id DESC").First(&messageLog).Error
 		if err == nil {
 			break
 		}

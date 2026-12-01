@@ -22,9 +22,10 @@ func TestMessageLifecycleAllowsOnlyDeclaredTransitions(t *testing.T) {
 		{name: "published announcement revokes", kind: domain.MessageKindAnnouncement, from: domain.MessageStatusPublished, to: domain.MessageStatusRevoked, wantOK: true},
 		{name: "draft announcement cannot expire", kind: domain.MessageKindAnnouncement, from: domain.MessageStatusDraft, to: domain.MessageStatusExpired, wantOK: false},
 		{name: "expired announcement is terminal", kind: domain.MessageKindAnnouncement, from: domain.MessageStatusExpired, to: domain.MessageStatusPublished, wantOK: false},
-		{name: "private message is published at creation", kind: domain.MessageKindPrivate, from: domain.MessageStatusPublished, to: domain.MessageStatusRevoked, wantOK: true},
-		{name: "private message cannot be edited", kind: domain.MessageKindPrivate, from: domain.MessageStatusPublished, to: domain.MessageStatusDraft, wantOK: false},
-		{name: "broadcast message is published at creation", kind: domain.MessageKindBroadcast, from: domain.MessageStatusPublished, to: domain.MessageStatusRevoked, wantOK: true},
+		{name: "scheduled announcement expires", kind: domain.MessageKindAnnouncement, from: domain.MessageStatusScheduled, to: domain.MessageStatusExpired, wantOK: true},
+		{name: "revoked announcement is terminal", kind: domain.MessageKindAnnouncement, from: domain.MessageStatusRevoked, to: domain.MessageStatusPublished, wantOK: false},
+		{name: "legacy private kind rejected", kind: domain.MessageKind("private"), from: domain.MessageStatusPublished, to: domain.MessageStatusRevoked, wantOK: false},
+		{name: "legacy broadcast kind rejected", kind: domain.MessageKind("broadcast"), from: domain.MessageStatusPublished, to: domain.MessageStatusRevoked, wantOK: false},
 	}
 
 	for _, test := range tests {
@@ -48,19 +49,14 @@ func TestMessageLifecycleRejectsInvalidStateAndKind(t *testing.T) {
 	}
 }
 
-func TestInitialMessageStatusMatchesMessageKind(t *testing.T) {
-	tests := []struct {
-		kind domain.MessageKind
-		want domain.MessageStatus
-	}{
-		{kind: domain.MessageKindPrivate, want: domain.MessageStatusPublished},
-		{kind: domain.MessageKindBroadcast, want: domain.MessageStatusPublished},
-		{kind: domain.MessageKindAnnouncement, want: domain.MessageStatusDraft},
+func TestInitialMessageStatusAllowsOnlyAnnouncementKind(t *testing.T) {
+	got, err := domain.InitialMessageStatus(domain.MessageKindAnnouncement)
+	if err != nil || got != domain.MessageStatusDraft {
+		t.Fatalf("InitialMessageStatus(announcement) = %q, %v; want draft", got, err)
 	}
-	for _, test := range tests {
-		got, err := domain.InitialMessageStatus(test.kind)
-		if err != nil || got != test.want {
-			t.Fatalf("InitialMessageStatus(%q) = %q, %v; want %q", test.kind, got, err, test.want)
+	for _, rejected := range []domain.MessageKind{"private", "broadcast", "unknown"} {
+		if _, err := domain.InitialMessageStatus(rejected); !errors.Is(err, domain.ErrInvalidMessageKind) {
+			t.Fatalf("InitialMessageStatus(%q) error = %v, want ErrInvalidMessageKind", rejected, err)
 		}
 	}
 }

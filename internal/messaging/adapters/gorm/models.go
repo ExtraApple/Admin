@@ -20,18 +20,18 @@ type MessageCategory struct {
 func (MessageCategory) TableName() string { return "message_categories" }
 
 type Message struct {
-	ID               uint `gorm:"primaryKey"`
+	ID               uint `gorm:"primaryKey;index:idx_messages_inbox_window,priority:4,sort:desc"`
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	LogicalID        string                        `gorm:"type:char(36);not null;index"`
 	OrganizationID   uint                          `gorm:"not null;index"`
 	SenderID         uint                          `gorm:"not null;index"`
 	CategoryID       uint                          `gorm:"index"`
-	Kind             messagingdomain.MessageKind   `gorm:"type:varchar(24);not null;index"`
-	Status           messagingdomain.MessageStatus `gorm:"type:varchar(24);not null;index"`
+	Kind             messagingdomain.MessageKind   `gorm:"type:varchar(24);not null;index;index:idx_messages_inbox_window,priority:1"`
+	Status           messagingdomain.MessageStatus `gorm:"type:varchar(24);not null;index;index:idx_messages_inbox_window,priority:2"`
 	Title            string                        `gorm:"type:varchar(400);not null"`
 	BodyHTML         string                        `gorm:"type:longtext;not null"`
-	PublishAt        *time.Time                    `gorm:"index"`
+	PublishAt        *time.Time                    `gorm:"index;index:idx_messages_inbox_window,priority:3,sort:desc"`
 	ExpiresAt        *time.Time                    `gorm:"index"`
 	RevokedAt        *time.Time
 	AggregateVersion uint64 `gorm:"not null;default:1"`
@@ -48,17 +48,6 @@ type MessageAudience struct {
 }
 
 func (MessageAudience) TableName() string { return "message_audiences" }
-
-type MessageRecipient struct {
-	ID          uint `gorm:"primaryKey"`
-	MessageID   uint `gorm:"not null;uniqueIndex:ux_message_recipient"`
-	SenderID    uint `gorm:"not null"`
-	RecipientID uint `gorm:"not null;uniqueIndex:ux_message_recipient"`
-	ReadAt      *time.Time
-	DeletedAt   *time.Time `gorm:"index"`
-}
-
-func (MessageRecipient) TableName() string { return "message_recipients" }
 
 type MessageUserState struct {
 	ID        uint       `gorm:"primaryKey"`
@@ -171,7 +160,6 @@ func Models() []any {
 		MessageCategory{},
 		Message{},
 		MessageAudience{},
-		MessageRecipient{},
 		MessageUserState{},
 		MessageOutbox{},
 		MessageEventConsumption{},

@@ -12,7 +12,6 @@ import (
 
 const (
 	CodeRequestInvalid       = "MSG_REQUEST_INVALID"
-	CodeRecipientUnavailable = "MSG_RECIPIENT_UNAVAILABLE"
 	CodePermissionDenied     = "MSG_PERMISSION_DENIED"
 	CodeScopeDenied          = "MSG_SCOPE_DENIED"
 	CodeNotFound             = "MSG_NOT_FOUND"
@@ -37,7 +36,6 @@ const (
 func MessageErrorDefinitions() []httpresponse.ErrorDefinition {
 	return []httpresponse.ErrorDefinition{
 		messageError(CodeRequestInvalid, http.StatusBadRequest, "message request is invalid"),
-		messageError(CodeRecipientUnavailable, http.StatusUnprocessableEntity, "message recipient is unavailable"),
 		messageError(CodePermissionDenied, http.StatusForbidden, "message permission is denied"),
 		messageError(CodeScopeDenied, http.StatusForbidden, "message organization is outside the allowed scope"),
 		messageError(CodeNotFound, http.StatusNotFound, "message resource was not found"),
@@ -70,8 +68,6 @@ func classifyMessageError(err error) httpresponse.ErrorDefinition {
 		return messageError(CodeInternalError, http.StatusInternalServerError, "message operation failed")
 	case errors.Is(err, application.ErrInboxRequestInvalid):
 		return messageError(CodeRequestInvalid, http.StatusBadRequest, "message request is invalid")
-	case errors.Is(err, application.ErrRecipientUnavailable):
-		return messageError(CodeRecipientUnavailable, http.StatusUnprocessableEntity, "message recipient is unavailable")
 	case errors.Is(err, application.ErrPermissionDenied), errors.Is(err, application.ErrRevokeNotAllowed):
 		return messageError(CodePermissionDenied, http.StatusForbidden, "message permission is denied")
 	case errors.Is(err, application.ErrOrganizationNotManaged):
@@ -84,7 +80,7 @@ func classifyMessageError(err error) httpresponse.ErrorDefinition {
 		return messageError(CodeCategoryInUse, http.StatusConflict, "message category is in use")
 	case errors.Is(err, application.ErrCategoryUnavailable):
 		return messageError(CodeCategoryUnavailable, http.StatusUnprocessableEntity, "message category is unavailable")
-	case errors.Is(err, application.ErrBroadcastAudienceInvalid), errors.Is(err, domain.ErrAudienceRuleInvalid):
+	case errors.Is(err, application.ErrAudienceInvalid), errors.Is(err, domain.ErrAudienceRuleInvalid):
 		return messageError(CodeAudienceInvalid, http.StatusUnprocessableEntity, "message audience is invalid")
 	case errors.Is(err, application.ErrAudienceBatchTooLarge), errors.Is(err, domain.ErrAudienceCapacityExceeded):
 		return messageError(CodeAudienceTooLarge, http.StatusUnprocessableEntity, "message audience is too large")
@@ -102,8 +98,6 @@ func classifyMessageError(err error) httpresponse.ErrorDefinition {
 		return messageError(CodeTextInvalid, http.StatusUnprocessableEntity, "message text is invalid")
 	case errors.Is(err, domain.ErrMessageIdentityInvalid), errors.Is(err, domain.ErrMessageStatusInvalid), errors.Is(err, domain.ErrMessageDatesInvalid):
 		return messageError(CodeMessageInvalid, http.StatusUnprocessableEntity, "message is invalid")
-	case errors.Is(err, domain.ErrPrivateRecipientInvalid):
-		return messageError(CodeRecipientUnavailable, http.StatusUnprocessableEntity, "message recipient is unavailable")
 	case errors.Is(err, application.ErrWebSocketTicketInvalid):
 		return messageError(CodeTicketInvalid, http.StatusUnauthorized, "message WebSocket ticket is invalid")
 	case errors.Is(err, application.ErrWebSocketOriginInvalid), errors.Is(err, application.ErrWebSocketUserInactive):

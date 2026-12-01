@@ -33,7 +33,7 @@ func (service *Service) ListAnnouncements(ctx context.Context, request ManagedMe
 	if err != nil {
 		return nil, 0, err
 	}
-	return service.messages.ListMessages(ctx, MessageListQuery{OrganizationIDs: organizationIDs, Kinds: []domain.MessageKind{domain.MessageKindAnnouncement}, Statuses: append([]domain.MessageStatus(nil), request.Statuses...), CategoryID: request.CategoryID, Keyword: request.Keyword, Offset: request.Offset, Limit: request.Limit})
+	return service.messages.ListMessages(ctx, MessageListQuery{OrganizationIDs: organizationIDs, Statuses: append([]domain.MessageStatus(nil), request.Statuses...), CategoryID: request.CategoryID, Keyword: request.Keyword, Offset: request.Offset, Limit: request.Limit})
 }
 
 func (service *Service) GetAnnouncement(ctx context.Context, actorID, messageID uint) (domain.Message, error) {

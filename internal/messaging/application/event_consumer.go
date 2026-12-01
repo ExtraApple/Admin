@@ -179,11 +179,15 @@ func (consumer *EventConsumer) Process(ctx context.Context, event domain.Message
 		}
 
 		snapshotErr := consumer.snapshotTransactions.RunRepeatableRead(ctx, func(snapshotCtx context.Context) error {
+			var skipped bool
 			var resolveErr error
-			userIDs, resolveErr = consumer.resolveAudience(snapshotCtx, event.MessageCopyID)
+			userIDs, skipped, resolveErr = consumer.resolveAudience(snapshotCtx, event.MessageCopyID)
 			if resolveErr != nil {
 				consumer.logFailure(event, "audience_resolve", eventConsumerFailureCode(resolveErr), 0)
 				return resolveErr
+			}
+			if skipped {
+				consumer.logger.Info("messaging_consumer_skipped_non_announcement", runtimeField("consumer", consumer.consumerName), runtimeField("event_id", event.EventID), runtimeField("message_copy_id", event.MessageCopyID))
 			}
 			if len(userIDs) > consumer.maxAudienceUsers {
 				consumer.logFailure(event, "audience_snapshot", FailureAudienceCapacityExceeded, 0, runtimeField("audience_observed_count", len(userIDs)))
@@ -265,10 +269,17 @@ func (consumer *EventConsumer) Process(ctx context.Context, event domain.Message
 	return EventConsumerResult{Completed: finalization.Completed, Superseded: finalization.Status == domain.EventConsumptionStatusSuperseded, AudienceObservedCount: observed}, nil
 }
 
-func (consumer *EventConsumer) resolveAudience(ctx context.Context, messageCopyID uint) ([]uint, error) {
+func (consumer *EventConsumer) resolveAudience(ctx context.Context, messageCopyID uint) ([]uint, bool, error) {
+	message, err := consumer.messages.FindMessage(ctx, messageCopyID)
+	if err != nil {
+		return nil, false, err
+	}
+	if message.Kind != domain.MessageKindAnnouncement {
+		return nil, true, nil
+	}
 	rules, err := consumer.messages.ListAudienceRules(ctx, messageCopyID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	ids := make(map[uint]struct{})
 	for _, rule := range rules {
@@ -279,10 +290,10 @@ func (consumer *EventConsumer) resolveAudience(ctx context.Context, messageCopyI
 		case domain.AudienceTypeRole:
 			users, err = consumer.organizations.RoleMemberUserIDs(ctx, rule.OrganizationID, rule.RoleID)
 		default:
-			return nil, fmt.Errorf("unsupported audience type %q", rule.Type)
+			return nil, false, fmt.Errorf("unsupported audience type %q", rule.Type)
 		}
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		for _, userID := range users {
 			if userID == 0 {
@@ -290,7 +301,7 @@ func (consumer *EventConsumer) resolveAudience(ctx context.Context, messageCopyI
 			}
 			user, lookupErr := consumer.identity.LookupUser(ctx, userID)
 			if lookupErr != nil {
-				return nil, lookupErr
+				return nil, false, lookupErr
 			}
 			if user.ID == userID && user.Enabled {
 				ids[userID] = struct{}{}
@@ -302,5 +313,5 @@ func (consumer *EventConsumer) resolveAudience(ctx context.Context, messageCopyI
 		result = append(result, userID)
 	}
 	sort.Slice(result, func(left, right int) bool { return result[left] < result[right] })
-	return result, nil
+	return result, false, nil
 }

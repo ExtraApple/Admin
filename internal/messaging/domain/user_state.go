@@ -28,24 +28,13 @@ func ValidateMessageUserState(state MessageUserState) error {
 		return ErrMessageUserStateInvalid
 	}
 	switch state.Kind {
-	case "", MessageKindBroadcast, MessageKindAnnouncement:
+	case "", MessageKindAnnouncement:
 		return nil
 	default:
 		return ErrMessageUserStateInvalid
 	}
 }
 
-func ShouldInitializeMessageUnread(kind MessageKind, publishedAt, audienceEnteredAt time.Time) bool {
-	if kind != MessageKindAnnouncement {
-		return true
-	}
+func ShouldInitializeMessageUnread(publishedAt, audienceEnteredAt time.Time) bool {
 	return !publishedAt.Before(audienceEnteredAt)
-}
-
-func MarkPrivateRecipientDeleted(recipient *PrivateRecipient, deletedAt time.Time) error {
-	if recipient == nil || ValidatePrivateRecipient(*recipient) != nil || deletedAt.IsZero() {
-		return ErrPrivateRecipientInvalid
-	}
-	recipient.DeletedAt = &deletedAt
-	return nil
 }

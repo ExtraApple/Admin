@@ -16,6 +16,8 @@ var (
 	ErrConsumerDeadLetterInvalid = errors.New("messaging consumer dead letter is invalid")
 )
 
+const DefaultInboxRetentionLimit = 100
+
 // Repository is Messaging's persistence seam. Application modules depend on
 // the narrow facet they need; only composition requires the complete store.
 type Repository interface {
@@ -71,7 +73,6 @@ type DueAnnouncementQuery struct {
 type MessagePersistence struct {
 	Message   domain.Message
 	Audiences []domain.AudienceRule
-	Recipient *domain.PrivateRecipient
 	Event     *domain.MessageEvent
 }
 
@@ -86,7 +87,6 @@ type MessageChange struct {
 
 type MessageListQuery struct {
 	OrganizationIDs     []uint
-	Kinds               []domain.MessageKind
 	Statuses            []domain.MessageStatus
 	CategoryID          uint
 	Keyword             string
@@ -99,15 +99,7 @@ type InboxStore interface {
 	ListInbox(context.Context, InboxQuery) ([]InboxMessage, int64, error)
 	FindInboxMessage(context.Context, InboxIdentity) (InboxMessage, bool, error)
 	MarkInboxRead(context.Context, InboxIdentity, time.Time) (bool, error)
-	DeletePrivateInbox(context.Context, InboxIdentity, time.Time) (bool, error)
 	CountUnreadInbox(context.Context, InboxQuery) (UnreadInboxCount, error)
-}
-
-// NotificationStore exposes only private recipient IDs needed to build an
-// in-process notification projection. Dynamic audiences are resolved through
-// OrganizationAudienceReader at projection time.
-type NotificationStore interface {
-	ListPrivateNotificationUserIDs(context.Context, uint) ([]uint, error)
 }
 
 // InboxQuery receives the user's current organization membership and role
@@ -118,7 +110,6 @@ type InboxQuery struct {
 	UserID        uint
 	Memberships   []OrganizationMembership
 	RoleIDs       []uint
-	Kinds         []domain.MessageKind
 	CategoryID    uint
 	Read          *bool
 	Keyword       string
@@ -135,13 +126,12 @@ type InboxIdentity struct {
 }
 
 type InboxMessage struct {
-	Message        domain.Message
-	ReadAt         *time.Time
-	PrivateDeleted bool
+	Message domain.Message
+	ReadAt  *time.Time
 }
 
 type UnreadInboxCount struct {
-	Private, Broadcast, Announcement, Total int64
+	Announcement, Total int64
 }
 
 type OutboxStore interface {

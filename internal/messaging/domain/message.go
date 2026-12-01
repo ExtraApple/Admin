@@ -45,21 +45,12 @@ type AudienceRule struct {
 	RoleID         uint
 }
 
-type PrivateRecipient struct {
-	MessageID   uint
-	SenderID    uint
-	RecipientID uint
-	ReadAt      *time.Time
-	DeletedAt   *time.Time
-}
-
 var (
 	ErrMessageIdentityInvalid  = errors.New("message identity is invalid")
 	ErrMessageContentEmpty     = errors.New("message content is empty")
 	ErrMessageStatusInvalid    = errors.New("message status is invalid for message kind")
 	ErrMessageDatesInvalid     = errors.New("message dates are invalid")
 	ErrAudienceRuleInvalid     = errors.New("message audience rule is invalid")
-	ErrPrivateRecipientInvalid = errors.New("private recipient is invalid")
 )
 
 func ValidateMessage(message Message) error {
@@ -74,9 +65,6 @@ func ValidateMessage(message Message) error {
 	}
 	if !validMessageStatus(message.Status) {
 		return ErrInvalidMessageStatus
-	}
-	if (message.Kind == MessageKindPrivate || message.Kind == MessageKindBroadcast) && message.Status != MessageStatusPublished && message.Status != MessageStatusRevoked {
-		return ErrMessageStatusInvalid
 	}
 	if message.ExpiresAt != nil && message.PublishAt != nil && message.ExpiresAt.Before(*message.PublishAt) {
 		return ErrMessageDatesInvalid
@@ -109,11 +97,4 @@ func ValidateAudienceRule(rule AudienceRule) error {
 	default:
 		return ErrAudienceRuleInvalid
 	}
-}
-
-func ValidatePrivateRecipient(recipient PrivateRecipient) error {
-	if recipient.MessageID == 0 || recipient.SenderID == 0 || recipient.RecipientID == 0 || recipient.SenderID == recipient.RecipientID {
-		return ErrPrivateRecipientInvalid
-	}
-	return nil
 }

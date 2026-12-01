@@ -29,6 +29,9 @@ func (service *Service) RevokeManagedMessage(ctx context.Context, request Manage
 	if err != nil {
 		return domain.Message{}, err
 	}
+	if message.Kind != domain.MessageKindAnnouncement {
+		return domain.Message{}, ErrNotFound
+	}
 	actorScope, err := service.authorization.OrganizationScope(ctx, request.ActorID)
 	if err != nil {
 		return domain.Message{}, err
@@ -41,14 +44,8 @@ func (service *Service) RevokeManagedMessage(ctx context.Context, request Manage
 		if !containsOrganizationID(managedOrganizationIDs, message.OrganizationID) {
 			return domain.Message{}, ErrOrganizationNotManaged
 		}
-		if message.Kind != domain.MessageKindAnnouncement || message.SenderID != request.ActorID {
-			senderScope, err := service.authorization.OrganizationScope(ctx, message.SenderID)
-			if err != nil {
-				return domain.Message{}, err
-			}
-			if senderScope.All || len(senderScope.OrganizationIDs) != 0 {
-				return domain.Message{}, ErrRevokeNotAllowed
-			}
+		if message.SenderID != request.ActorID {
+			return domain.Message{}, ErrRevokeNotAllowed
 		}
 	}
 	if message.Status != domain.MessageStatusPublished {

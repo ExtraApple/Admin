@@ -71,17 +71,28 @@ func TestMessagingAppHTTPResolvesSystemWideOrganizationScope(t *testing.T) {
 		t.Fatalf("system-wide category list status=%d body=%s", listCategories.Code, listCategories.Body.String())
 	}
 
-	broadcast := requestJSON(http.MethodPost, "/api/admin/messages/broadcast", `{"category_code":"notice","title":"All users","markdown":"Broadcast body","all_users":true}`)
-	if broadcast.Code != http.StatusOK {
-		t.Fatalf("system-wide broadcast status=%d body=%s", broadcast.Code, broadcast.Body.String())
+	removedRoutes := []struct {
+		method, path string
+	}{
+		{http.MethodPost, "/api/user/messages/private"},
+		{http.MethodDelete, "/api/user/messages/1/inbox"},
+		{http.MethodPost, "/api/user/messages/1/revoke"},
+		{http.MethodPost, "/api/user/messages/images"},
+		{http.MethodGet, "/api/admin/messages"},
+		{http.MethodPost, "/api/admin/messages/broadcast"},
+		{http.MethodPost, "/api/admin/messages/1/revoke"},
 	}
-	var broadcastPayload struct {
-		Data []json.RawMessage `json:"data"`
+	for _, removed := range removedRoutes {
+		resp := requestJSON(removed.method, removed.path, "")
+		if resp.Code != http.StatusNotFound && resp.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("removed route %s %s status=%d body=%s, want 404 or 405", removed.method, removed.path, resp.Code, resp.Body.String())
+		}
 	}
-	if err := json.Unmarshal(broadcast.Body.Bytes(), &broadcastPayload); err != nil || len(broadcastPayload.Data) != 2 {
-		t.Fatalf("system-wide broadcast payload=%s err=%v", broadcast.Body.String(), err)
+	for _, descriptor := range application.Catalog().Snapshot() {
+		if descriptor.DefaultPermissionCode == "admin.messages.broadcast.manage" {
+			t.Fatalf("Route Catalog still exposes removed permission code on %s %s", descriptor.Method, descriptor.Path)
+		}
 	}
-
 	announcement := requestJSON(http.MethodPost, "/api/admin/announcements", `{"category_code":"notice","title":"System notice","markdown":"Announcement body","all_users":true}`)
 	if announcement.Code != http.StatusOK {
 		t.Fatalf("system-wide announcement status=%d body=%s", announcement.Code, announcement.Body.String())
@@ -116,7 +127,6 @@ func seedMessagingSystemWideFixture(t *testing.T, db *gorm.DB) {
 	}
 	for _, code := range []string{
 		"admin.messages.category.manage",
-		"admin.messages.broadcast.manage",
 		"admin.messages.announcement.manage",
 	} {
 		permission := authgorm.Permission{Name: code, Code: code, Group: "messaging"}

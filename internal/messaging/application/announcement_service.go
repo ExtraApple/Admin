@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,6 +12,21 @@ import (
 )
 
 const PermissionAnnouncementManage = "admin.messages.announcement.manage"
+
+type DynamicAudienceTarget struct {
+	OrganizationID uint
+	Type           domain.AudienceType
+	RoleID         uint
+}
+
+type ManagedMessageListRequest struct {
+	ActorID    uint
+	Statuses   []domain.MessageStatus
+	CategoryID uint
+	Keyword    string
+	Offset     int
+	Limit      int
+}
 
 type CreateAnnouncementRequest struct {
 	ActorID      uint
@@ -34,7 +50,7 @@ func (service *Service) CreateAnnouncement(ctx context.Context, request CreateAn
 	if err := service.requirePermission(ctx, request.ActorID, PermissionAnnouncementManage); err != nil {
 		return nil, err
 	}
-	audiencesByOrganization, err := service.resolveBroadcastAudiences(ctx, request.ActorID, request.Targets, request.AllUsers)
+	audiencesByOrganization, err := service.resolveAnnouncementAudiences(ctx, request.ActorID, request.Targets, request.AllUsers)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +58,6 @@ func (service *Service) CreateAnnouncement(ctx context.Context, request CreateAn
 	if err != nil {
 		return nil, err
 	}
-	now := service.clock.Now().UTC()
 	status := domain.MessageStatusDraft
 	publishAt := copyUTC(request.PublishAt)
 	expiresAt := copyUTC(request.ExpiresAt)
@@ -73,11 +88,7 @@ func (service *Service) CreateAnnouncement(ctx context.Context, request CreateAn
 				ExpiresAt:        expiresAt,
 				AggregateVersion: 1,
 			}
-			var event *domain.MessageEvent
-			if status == domain.MessageStatusPublished {
-				event = &domain.MessageEvent{EventID: uuid.NewString(), EventName: domain.EventNameMessagePublished, EventVersion: 1, OrganizationID: organizationID, OccurredAt: now, AggregateVersion: 1}
-			}
-			copy, err := service.messages.PersistMessage(tx, MessagePersistence{Message: message, Audiences: audiencesByOrganization[organizationID], Event: event})
+			copy, err := service.messages.PersistMessage(tx, MessagePersistence{Message: message, Audiences: audiencesByOrganization[organizationID]})
 			if err != nil {
 				return err
 			}
@@ -254,7 +265,7 @@ func (service *Service) EditAnnouncement(ctx context.Context, request EditAnnoun
 	if err != nil {
 		return domain.Message{}, err
 	}
-	audiencesByOrganization, err := service.resolveBroadcastAudiences(ctx, request.ActorID, request.Targets, request.AllUsers)
+	audiencesByOrganization, err := service.resolveAnnouncementAudiences(ctx, request.ActorID, request.Targets, request.AllUsers)
 	if err != nil {
 		return domain.Message{}, err
 	}
@@ -303,4 +314,100 @@ func (service *Service) EditAnnouncement(ctx context.Context, request EditAnnoun
 		return domain.Message{}, err
 	}
 	return changed, nil
+}
+
+func (service *Service) resolveAnnouncementAudiences(ctx context.Context, actorID uint, targets []DynamicAudienceTarget, allUsers bool) (map[uint][]domain.AudienceRule, error) {
+	scope, err := service.authorization.OrganizationScope(ctx, actorID)
+	if err != nil {
+		return nil, err
+	}
+	if allUsers {
+		if len(targets) != 0 || !scope.All {
+			return nil, ErrOrganizationNotManaged
+		}
+		allOrganizations, ok := service.organizations.(AllOrganizationAudienceReader)
+		if !ok {
+			return nil, ErrMessagingDependency
+		}
+		organizationIDs, err := allOrganizations.AllOrganizationIDs(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(organizationIDs) == 0 {
+			return nil, ErrAudienceInvalid
+		}
+		result := make(map[uint][]domain.AudienceRule, len(organizationIDs))
+		for _, organizationID := range uniqueOrganizationIDs(organizationIDs) {
+			if organizationID == 0 {
+				continue
+			}
+			result[organizationID] = []domain.AudienceRule{{OrganizationID: organizationID, Type: domain.AudienceTypeAll}}
+		}
+		if len(result) == 0 {
+			return nil, ErrAudienceInvalid
+		}
+		return result, nil
+	}
+	if len(targets) == 0 {
+		return nil, ErrAudienceInvalid
+	}
+	managed, err := service.managedOrganizationIDs(ctx, actorID)
+	if err != nil {
+		return nil, err
+	}
+	managedSet := make(map[uint]struct{}, len(managed))
+	for _, organizationID := range managed {
+		managedSet[organizationID] = struct{}{}
+	}
+	result := make(map[uint][]domain.AudienceRule, len(targets))
+	seen := make(map[uint]map[audienceRuleKey]struct{}, len(targets))
+	for _, target := range targets {
+		if target.Type == domain.AudienceTypeAll {
+			return nil, ErrAudienceInvalid
+		}
+		rule := domain.AudienceRule{OrganizationID: target.OrganizationID, Type: target.Type, RoleID: target.RoleID}
+		if err := domain.ValidateAudienceRule(rule); err != nil {
+			return nil, ErrAudienceInvalid
+		}
+		if _, ok := managedSet[rule.OrganizationID]; !ok {
+			return nil, ErrOrganizationNotManaged
+		}
+		key := audienceRuleKey{typ: rule.Type, roleID: rule.RoleID}
+		if seen[rule.OrganizationID] == nil {
+			seen[rule.OrganizationID] = make(map[audienceRuleKey]struct{})
+		}
+		if _, duplicate := seen[rule.OrganizationID][key]; duplicate {
+			continue
+		}
+		seen[rule.OrganizationID][key] = struct{}{}
+		result[rule.OrganizationID] = append(result[rule.OrganizationID], rule)
+	}
+	return result, nil
+}
+
+type audienceRuleKey struct {
+	typ    domain.AudienceType
+	roleID uint
+}
+
+func sortedAudienceOrganizationIDs(audiences map[uint][]domain.AudienceRule) []uint {
+	organizationIDs := make([]uint, 0, len(audiences))
+	for organizationID := range audiences {
+		organizationIDs = append(organizationIDs, organizationID)
+	}
+	sort.Slice(organizationIDs, func(left, right int) bool { return organizationIDs[left] < organizationIDs[right] })
+	return organizationIDs
+}
+
+func uniqueOrganizationIDs(ids []uint) []uint {
+	seen := make(map[uint]struct{}, len(ids))
+	result := make([]uint, 0, len(ids))
+	for _, id := range ids {
+		if _, duplicate := seen[id]; id == 0 || duplicate {
+			continue
+		}
+		seen[id] = struct{}{}
+		result = append(result, id)
+	}
+	return result
 }

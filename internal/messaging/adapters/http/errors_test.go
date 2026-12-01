@@ -20,6 +20,7 @@ func TestClassifyMessageErrorUsesStableMSGDefinitions(t *testing.T) {
 		{name: "permission", err: application.ErrPermissionDenied, code: CodePermissionDenied, status: http.StatusForbidden},
 		{name: "not found", err: application.ErrNotFound, code: CodeNotFound, status: http.StatusNotFound},
 		{name: "conflict", err: application.ErrMessageImmutable, code: CodeStateConflict, status: http.StatusConflict},
+		{name: "audience", err: application.ErrAudienceInvalid, code: CodeAudienceInvalid, status: http.StatusUnprocessableEntity},
 		{name: "content", err: domain.ErrMessageContentUnsafe, code: CodeContentUnsafe, status: http.StatusUnprocessableEntity},
 		{name: "internal", err: errors.New("database details must not escape"), code: CodeInternalError, status: http.StatusInternalServerError},
 	}
@@ -39,6 +40,9 @@ func TestMessagingErrorDefinitionsAreValidAndMSGOwned(t *testing.T) {
 		t.Fatal("MessageErrorDefinitions() returned no definitions")
 	}
 	for _, definition := range definitions {
+		if definition.Code == "MSG_RECIPIENT_UNAVAILABLE" {
+			t.Fatal("MessageErrorDefinitions() must not expose removed MSG_RECIPIENT_UNAVAILABLE")
+		}
 		if err := definition.Validate(); err != nil || len(definition.Code) < 4 || definition.Code[:4] != "MSG_" {
 			t.Fatalf("invalid messaging definition = %#v, err=%v", definition, err)
 		}

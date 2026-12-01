@@ -49,13 +49,6 @@ func toMessageDTOs(items []application.InboxMessage) []MessageDTO {
 	return result
 }
 
-type SendPrivateMessageRequest struct {
-	RecipientID uint   `json:"recipient_id" binding:"required"`
-	Title       string `json:"title" binding:"required"`
-	Markdown    string `json:"markdown" binding:"required"`
-	ImageIDs    []uint `json:"image_ids,omitempty"`
-}
-
 type InboxResponse struct {
 	Items  []MessageDTO `json:"items"`
 	Total  int64        `json:"total"`
@@ -64,8 +57,6 @@ type InboxResponse struct {
 }
 
 type UnreadCountResponse struct {
-	Private      int64 `json:"private"`
-	Broadcast    int64 `json:"broadcast"`
 	Announcement int64 `json:"announcement"`
 	Total        int64 `json:"total"`
 }
@@ -88,14 +79,6 @@ func dynamicAudienceTargets(targets []DynamicAudienceTarget) []application.Dynam
 	return result
 }
 
-type CreateBroadcastRequest struct {
-	CategoryCode string                  `json:"category_code" binding:"required"`
-	Title        string                  `json:"title" binding:"required"`
-	Markdown     string                  `json:"markdown" binding:"required"`
-	Targets      []DynamicAudienceTarget `json:"targets"`
-	AllUsers     bool                    `json:"all_users,omitempty"`
-	ImageIDs     []uint                  `json:"image_ids,omitempty"`
-}
 type CreateAnnouncementRequest struct {
 	CategoryCode string                  `json:"category_code" binding:"required"`
 	Title        string                  `json:"title" binding:"required"`

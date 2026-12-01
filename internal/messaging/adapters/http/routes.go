@@ -8,11 +8,9 @@ import (
 	"net/http"
 	"reflect"
 	"strconv"
-	"strings"
 	"time"
 
 	"admin/internal/messaging/application"
-	"admin/internal/messaging/domain"
 	"admin/internal/platform/httpresponse"
 	"admin/internal/routecatalog"
 	"admin/internal/uploadsecurity"
@@ -34,14 +32,10 @@ type handler struct {
 func Routes(service *application.Service) []routecatalog.Descriptor {
 	h := &handler{service: service}
 	return []routecatalog.Descriptor{
-		messageRoute(http.MethodPost, "/api/user/messages/private", "Send Private Message", routecatalog.Authenticated, h.sendPrivate, SendPrivateMessageRequest{}, MessageDTO{}),
 		messageRoute(http.MethodGet, "/api/user/messages", "List User Messages", routecatalog.Authenticated, h.listInbox, nil, InboxResponse{}),
 		messageRoute(http.MethodGet, "/api/user/messages/unread-count", "Count Unread Messages", routecatalog.Authenticated, h.unreadCount, nil, UnreadCountResponse{}),
 		messageRoute(http.MethodGet, "/api/user/messages/:id", "Get User Message", routecatalog.Authenticated, h.getMessage, nil, MessageDTO{}),
 		messageRoute(http.MethodPut, "/api/user/messages/:id/read", "Mark Message Read", routecatalog.Authenticated, h.markRead, nil, nil),
-		messageRoute(http.MethodDelete, "/api/user/messages/:id/inbox", "Delete Private Inbox", routecatalog.Authenticated, h.deleteInbox, nil, nil),
-		messageRoute(http.MethodPost, "/api/user/messages/:id/revoke", "Revoke Private Message", routecatalog.Authenticated, h.revokePrivate, nil, MessageDTO{}),
-		messageImageRoute(http.MethodPost, "/api/user/messages/images", "Upload User Message Image", routecatalog.Authenticated, h.uploadImage),
 		messageImageReadRoute(http.MethodGet, "/api/user/messages/:id/images/:image_id", "Read User Message Image", routecatalog.Authenticated, h.readImage),
 	}
 }
@@ -197,24 +191,6 @@ func messageErrorDefinitionsForStatus(status int) []httpresponse.ErrorDefinition
 	return result
 }
 
-func (h *handler) sendPrivate(c *gin.Context) {
-	var request SendPrivateMessageRequest
-	if err := c.ShouldBindJSON(&request); err != nil {
-		writeMessageError(c, application.ErrInboxRequestInvalid)
-		return
-	}
-	if h.service == nil {
-		writeMessageError(c, application.ErrMessagingDependency)
-		return
-	}
-	message, err := h.service.SendPrivateMessage(c.Request.Context(), application.SendPrivateMessageRequest{SenderID: c.GetUint("userID"), RecipientID: request.RecipientID, Title: request.Title, Markdown: request.Markdown, ImageIDs: append([]uint(nil), request.ImageIDs...)})
-	if err != nil {
-		writeMessageError(c, err)
-		return
-	}
-	messageSuccess(c, toMessageDTO(application.InboxMessage{Message: message}))
-}
-
 func (h *handler) listInbox(c *gin.Context) {
 	if h.service == nil {
 		writeMessageError(c, application.ErrMessagingDependency)
@@ -243,7 +219,7 @@ func (h *handler) unreadCount(c *gin.Context) {
 		writeMessageError(c, err)
 		return
 	}
-	messageSuccess(c, UnreadCountResponse{Private: counts.Private, Broadcast: counts.Broadcast, Announcement: counts.Announcement, Total: counts.Total})
+	messageSuccess(c, UnreadCountResponse{Announcement: counts.Announcement, Total: counts.Total})
 }
 
 func (h *handler) getMessage(c *gin.Context) {
@@ -263,18 +239,6 @@ func (h *handler) getMessage(c *gin.Context) {
 }
 
 func (h *handler) markRead(c *gin.Context) {
-	h.markInboxMutation(c, func(request application.InboxIdentityRequest) error {
-		return h.service.MarkInboxRead(c.Request.Context(), request)
-	})
-}
-
-func (h *handler) deleteInbox(c *gin.Context) {
-	h.markInboxMutation(c, func(request application.InboxIdentityRequest) error {
-		return h.service.DeletePrivateInbox(c.Request.Context(), request)
-	})
-}
-
-func (h *handler) markInboxMutation(c *gin.Context, operation func(application.InboxIdentityRequest) error) {
 	messageID, ok := messagePathID(c)
 	if !ok || h.service == nil {
 		if h.service == nil {
@@ -282,29 +246,12 @@ func (h *handler) markInboxMutation(c *gin.Context, operation func(application.I
 		}
 		return
 	}
-	if err := operation(application.InboxIdentityRequest{UserID: c.GetUint("userID"), MessageID: messageID}); err != nil {
+	if err := h.service.MarkInboxRead(c.Request.Context(), application.InboxIdentityRequest{UserID: c.GetUint("userID"), MessageID: messageID}); err != nil {
 		writeMessageError(c, err)
 		return
 	}
 	messageSuccess(c, nil)
 }
-
-func (h *handler) revokePrivate(c *gin.Context) {
-	messageID, ok := messagePathID(c)
-	if !ok || h.service == nil {
-		if h.service == nil {
-			writeMessageError(c, application.ErrMessagingDependency)
-		}
-		return
-	}
-	message, err := h.service.RevokeOwnPrivateMessage(c.Request.Context(), application.RevokeMessageRequest{ActorID: c.GetUint("userID"), MessageID: messageID})
-	if err != nil {
-		writeMessageError(c, err)
-		return
-	}
-	messageSuccess(c, toMessageDTO(application.InboxMessage{Message: message}))
-}
-
 func (h *handler) uploadImage(c *gin.Context) {
 	file, cleanup, err := parseMessageImage(c)
 	defer cleanup()
@@ -388,31 +335,8 @@ func parseInboxQuery(c *gin.Context, userID uint) (application.InboxQueryRequest
 	if err != nil {
 		return application.InboxQueryRequest{}, err
 	}
-	kinds, err := messageKindsQuery(c)
-	if err != nil {
-		return application.InboxQueryRequest{}, err
-	}
-	return application.InboxQueryRequest{UserID: userID, Kinds: kinds, CategoryID: categoryID, Read: read, Keyword: c.Query("keyword"), Offset: (page - 1) * limit, Limit: limit}, nil
+	return application.InboxQueryRequest{UserID: userID, CategoryID: categoryID, Read: read, Keyword: c.Query("keyword"), Offset: (page - 1) * limit, Limit: limit}, nil
 }
-
-func messageKindsQuery(c *gin.Context) ([]domain.MessageKind, error) {
-	values := c.QueryArray("kind")
-	result := make([]domain.MessageKind, 0, len(values))
-	for _, value := range values {
-		for _, part := range strings.Split(value, ",") {
-			kind := domain.MessageKind(strings.TrimSpace(part))
-			switch kind {
-			case domain.MessageKindPrivate, domain.MessageKindBroadcast, domain.MessageKindAnnouncement:
-				result = append(result, kind)
-			case "":
-			default:
-				return nil, application.ErrInboxRequestInvalid
-			}
-		}
-	}
-	return result, nil
-}
-
 func positiveQueryInt(c *gin.Context, name string, defaultValue int) (int, error) {
 	value := c.DefaultQuery(name, strconv.Itoa(defaultValue))
 	parsed, err := strconv.Atoi(value)

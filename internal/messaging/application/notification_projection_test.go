@@ -2,11 +2,14 @@ package application_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
+	messaginggorm "admin/internal/messaging/adapters/gorm"
 	"admin/internal/messaging/application"
 	"admin/internal/messaging/domain"
+	"admin/testsupport/testutil"
 )
 
 type notificationMessageStoreFake struct {
@@ -44,9 +47,6 @@ func (store notificationInboxStoreFake) FindInboxMessage(_ context.Context, iden
 func (notificationInboxStoreFake) MarkInboxRead(context.Context, application.InboxIdentity, time.Time) (bool, error) {
 	panic("unused")
 }
-func (notificationInboxStoreFake) DeletePrivateInbox(context.Context, application.InboxIdentity, time.Time) (bool, error) {
-	panic("unused")
-}
 func (notificationInboxStoreFake) CountUnreadInbox(context.Context, application.InboxQuery) (application.UnreadInboxCount, error) {
 	panic("unused")
 }
@@ -81,17 +81,9 @@ func (notificationIdentityFake) LookupVerifiedEmail(context.Context, uint) (appl
 	panic("unused")
 }
 
-type notificationStoreFake struct {
-	privateUserIDs []uint
-}
-
-func (store notificationStoreFake) ListPrivateNotificationUserIDs(context.Context, uint) ([]uint, error) {
-	return append([]uint(nil), store.privateUserIDs...), nil
-}
-
 func TestNotificationProjectionReturnsOnlyCurrentUnreadDynamicAudience(t *testing.T) {
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
-	message := domain.Message{ID: 41, LogicalID: "logical-41", OrganizationID: 10, SenderID: 7, Kind: domain.MessageKindBroadcast, Status: domain.MessageStatusPublished, Title: "Release", BodyHTML: "<p>Hello <strong>world</strong></p>", PublishAt: projectionTimePtr(now.Add(-time.Hour)), AggregateVersion: 2}
+	message := domain.Message{ID: 41, LogicalID: "logical-41", OrganizationID: 10, SenderID: 7, Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusPublished, Title: "Release", BodyHTML: "<p>Hello <strong>world</strong></p>", PublishAt: projectionTimePtr(now.Add(-time.Hour)), AggregateVersion: 2}
 	service := application.NewService(application.Dependencies{
 		Messages: notificationMessageStoreFake{message: message, rules: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}}},
 		Inbox: notificationInboxStoreFake{items: map[uint]application.InboxMessage{
@@ -115,7 +107,7 @@ func TestNotificationProjectionReturnsOnlyCurrentUnreadDynamicAudience(t *testin
 
 func TestNotificationProjectionDeduplicatesOverlappingAudienceRulesPerCopy(t *testing.T) {
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
-	message := domain.Message{ID: 42, LogicalID: "logical-overlap", OrganizationID: 10, SenderID: 7, Kind: domain.MessageKindBroadcast, Status: domain.MessageStatusPublished, Title: "Overlap", BodyHTML: "<p>Body</p>", PublishAt: projectionTimePtr(now.Add(-time.Hour)), AggregateVersion: 1}
+	message := domain.Message{ID: 42, LogicalID: "logical-overlap", OrganizationID: 10, SenderID: 7, Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusPublished, Title: "Overlap", BodyHTML: "<p>Body</p>", PublishAt: projectionTimePtr(now.Add(-time.Hour)), AggregateVersion: 1}
 	service := application.NewService(application.Dependencies{
 		Messages: notificationMessageStoreFake{message: message, rules: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}, {OrganizationID: 10, Type: domain.AudienceTypeRole, RoleID: 3}}},
 		Inbox:    notificationInboxStoreFake{items: map[uint]application.InboxMessage{7: {Message: message}, 9: {Message: message}}},
@@ -133,24 +125,55 @@ func TestNotificationProjectionDeduplicatesOverlappingAudienceRulesPerCopy(t *te
 		t.Fatalf("overlapping projections = %#v, %v", projections, err)
 	}
 }
-func TestNotificationProjectionAllowsPrivateCreatedButRejectsOtherLifecycleEvents(t *testing.T) {
+func TestNotificationProjectionAllowsOnlyAnnouncementPublishedWithinRetentionWindow(t *testing.T) {
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
-	message := domain.Message{ID: 41, LogicalID: "logical-private", OrganizationID: 10, SenderID: 7, Kind: domain.MessageKindPrivate, Status: domain.MessageStatusPublished, Title: "Private", BodyHTML: "<p>Body</p>", PublishAt: projectionTimePtr(now.Add(-time.Hour)), AggregateVersion: 1}
+	message := domain.Message{ID: 41, LogicalID: "logical-announcement", OrganizationID: 10, SenderID: 7, Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusPublished, Title: "Announcement", BodyHTML: "<p>Body</p>", PublishAt: projectionTimePtr(now.Add(-time.Hour)), AggregateVersion: 1}
 	service := application.NewService(application.Dependencies{
-		Messages:      notificationMessageStoreFake{message: message},
+		Messages:      notificationMessageStoreFake{message: message, rules: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}}},
 		Inbox:         notificationInboxStoreFake{items: map[uint]application.InboxMessage{8: {Message: message}}},
-		Organizations: notificationOrganizationFake{},
+		Organizations: notificationOrganizationFake{memberships: map[uint][]application.OrganizationMembership{8: {{OrganizationID: 10}}}, members: map[uint][]uint{10: {8}}},
 		Identity:      notificationIdentityFake{users: map[uint]application.IdentityUser{8: {ID: 8, DisplayName: "Bob", Enabled: true}}},
-		Notifications: notificationStoreFake{privateUserIDs: []uint{8}},
 		Clock:         application.ClockFunc(func() time.Time { return now }),
 	})
-	created, err := service.ProjectNotificationRecipients(context.Background(), application.NotificationProjectionRequest{Event: domain.MessageEvent{EventID: "event-private", EventName: domain.EventNameMessageCreated, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}})
-	if err != nil || len(created) != 1 || created[0].UserID != 8 {
-		t.Fatalf("private created projection = %#v, %v", created, err)
+	for _, ignoredEvent := range []domain.EventName{domain.EventNameMessageEdited, domain.EventNameMessageRevoked, domain.EventNameMessageExpired} {
+		ignored, err := service.ProjectNotificationRecipients(context.Background(), application.NotificationProjectionRequest{Event: domain.MessageEvent{EventID: "event-" + string(ignoredEvent), EventName: ignoredEvent, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}})
+		if err != nil || len(ignored) != 0 {
+			t.Fatalf("%s projection = %#v, %v; want empty", ignoredEvent, ignored, err)
+		}
 	}
-	ignored, err := service.ProjectNotificationRecipients(context.Background(), application.NotificationProjectionRequest{Event: domain.MessageEvent{EventID: "event-private-revoked", EventName: domain.EventNameMessageRevoked, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now, AggregateVersion: 2}})
-	if err != nil || len(ignored) != 0 {
-		t.Fatalf("private revoked projection = %#v, %v", ignored, err)
+
+	// Verify an announcement that has slid out of a user's 100-item retention window is excluded from projection.
+	db := testutil.OpenIsolatedSQLite(t)
+	if err := db.AutoMigrate(messaginggorm.Models()...); err != nil {
+		t.Fatalf("migrate Messaging models: %v", err)
+	}
+	repository := messaginggorm.NewRepository(db)
+	baseTime := now.Add(-4 * time.Hour)
+	var first domain.Message
+	for i := 1; i <= 101; i++ {
+		publishedAt := baseTime.Add(time.Duration(i) * time.Minute)
+		persisted, err := repository.PersistMessage(context.Background(), application.MessagePersistence{
+			Message:   domain.Message{LogicalID: fmt.Sprintf("logical-proj-%03d", i), OrganizationID: 10, SenderID: 7, Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusPublished, Title: fmt.Sprintf("Notice %03d", i), BodyHTML: "<p>Body</p>", PublishAt: &publishedAt, AggregateVersion: 1},
+			Audiences: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}},
+			Event:     &domain.MessageEvent{EventID: fmt.Sprintf("event-proj-%03d", i), EventName: domain.EventNameMessagePublished, EventVersion: 1, OrganizationID: 10, OccurredAt: publishedAt, AggregateVersion: 1},
+		})
+		if err != nil {
+			t.Fatalf("persist announcement %d: %v", i, err)
+		}
+		if i == 1 {
+			first = persisted
+		}
+	}
+	realService := application.NewService(application.Dependencies{
+		Messages:      repository,
+		Inbox:         repository,
+		Organizations: notificationOrganizationFake{memberships: map[uint][]application.OrganizationMembership{8: {{OrganizationID: 10, JoinedAt: baseTime.Add(-time.Hour)}}}, members: map[uint][]uint{10: {8}}},
+		Identity:      notificationIdentityFake{users: map[uint]application.IdentityUser{8: {ID: 8, DisplayName: "Bob", Enabled: true}}},
+		Clock:         application.ClockFunc(func() time.Time { return now }),
+	})
+	slidOut, err := realService.ProjectNotificationRecipients(context.Background(), application.NotificationProjectionRequest{Event: domain.MessageEvent{EventID: "event-proj-001", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: first.ID, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}})
+	if err != nil || len(slidOut) != 0 {
+		t.Fatalf("slid-out announcement projection = %#v, %v; want empty", slidOut, err)
 	}
 }
 

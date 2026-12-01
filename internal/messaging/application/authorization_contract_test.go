@@ -22,7 +22,7 @@ var _ application.AuthorizationReader = authorizationReaderFake{}
 
 func TestAuthorizationContractSeparatesPermissionAndOrganizationScope(t *testing.T) {
 	reader := authorizationReaderFake{}
-	allowed, err := reader.HasPermission(context.Background(), 7, "admin.messages.broadcast.manage")
+	allowed, err := reader.HasPermission(context.Background(), 7, "admin.messages.announcement.manage")
 	if err != nil || !allowed {
 		t.Fatalf("HasPermission() = %v, %v", allowed, err)
 	}

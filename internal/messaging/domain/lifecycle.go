@@ -5,8 +5,6 @@ import "errors"
 type MessageKind string
 
 const (
-	MessageKindPrivate      MessageKind = "private"
-	MessageKindBroadcast    MessageKind = "broadcast"
 	MessageKindAnnouncement MessageKind = "announcement"
 )
 
@@ -27,34 +25,23 @@ var (
 )
 
 func InitialMessageStatus(kind MessageKind) (MessageStatus, error) {
-	switch kind {
-	case MessageKindPrivate, MessageKindBroadcast:
-		return MessageStatusPublished, nil
-	case MessageKindAnnouncement:
-		return MessageStatusDraft, nil
-	default:
+	if kind != MessageKindAnnouncement {
 		return "", ErrInvalidMessageKind
 	}
+	return MessageStatusDraft, nil
 }
 
 func CanTransitionMessage(kind MessageKind, from, to MessageStatus) bool {
 	if !validMessageKind(kind) || !validMessageStatus(from) || !validMessageStatus(to) || from == to {
 		return false
 	}
-	switch kind {
-	case MessageKindPrivate, MessageKindBroadcast:
-		return from == MessageStatusPublished && to == MessageStatusRevoked
-	case MessageKindAnnouncement:
-		switch from {
-		case MessageStatusDraft:
-			return to == MessageStatusScheduled || to == MessageStatusPublished
-		case MessageStatusScheduled:
-			return to == MessageStatusPublished || to == MessageStatusExpired
-		case MessageStatusPublished:
-			return to == MessageStatusExpired || to == MessageStatusRevoked
-		default:
-			return false
-		}
+	switch from {
+	case MessageStatusDraft:
+		return to == MessageStatusScheduled || to == MessageStatusPublished
+	case MessageStatusScheduled:
+		return to == MessageStatusPublished || to == MessageStatusExpired
+	case MessageStatusPublished:
+		return to == MessageStatusExpired || to == MessageStatusRevoked
 	default:
 		return false
 	}
@@ -74,12 +61,7 @@ func TransitionMessage(kind MessageKind, from, to MessageStatus) (MessageStatus,
 }
 
 func validMessageKind(kind MessageKind) bool {
-	switch kind {
-	case MessageKindPrivate, MessageKindBroadcast, MessageKindAnnouncement:
-		return true
-	default:
-		return false
-	}
+	return kind == MessageKindAnnouncement
 }
 
 func validMessageStatus(status MessageStatus) bool {

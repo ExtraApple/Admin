@@ -15,9 +15,6 @@ import (
 func AdminRoutes(service *application.Service) []routecatalog.Descriptor {
 	h := &adminHandler{service: service, user: &handler{service: service}}
 	return []routecatalog.Descriptor{
-		adminRoute(http.MethodGet, "/api/admin/messages", "List Broadcast Messages", application.PermissionBroadcastManage, h.listBroadcasts, nil, ManagedMessageListResponse{}),
-		adminRoute(http.MethodPost, "/api/admin/messages/broadcast", "Create Broadcast Message", application.PermissionBroadcastManage, h.createBroadcast, CreateBroadcastRequest{}, []MessageDTO{}),
-		adminRoute(http.MethodPost, "/api/admin/messages/:id/revoke", "Revoke Managed Message", application.PermissionMessageRevokeAll, h.revokeMessage, nil, MessageDTO{}),
 		adminRoute(http.MethodGet, "/api/admin/announcements", "List Announcements", application.PermissionAnnouncementManage, h.listAnnouncements, nil, ManagedMessageListResponse{}),
 		adminRoute(http.MethodPost, "/api/admin/announcements", "Create Announcement", application.PermissionAnnouncementManage, h.createAnnouncement, CreateAnnouncementRequest{}, []MessageDTO{}),
 		adminRoute(http.MethodGet, "/api/admin/announcements/:id", "Get Announcement", application.PermissionAnnouncementManage, h.getAnnouncement, nil, MessageDTO{}),
@@ -54,34 +51,6 @@ func adminImageRoute(fn gin.HandlerFunc) routecatalog.Descriptor {
 type adminHandler struct {
 	service *application.Service
 	user    *handler
-}
-
-func (h *adminHandler) listBroadcasts(c *gin.Context) {
-	request, err := parseManagedMessageList(c, c.GetUint("userID"))
-	if err != nil {
-		writeMessageError(c, err)
-		return
-	}
-	messages, total, err := h.service.ListBroadcasts(c.Request.Context(), request)
-	if err != nil {
-		writeMessageError(c, err)
-		return
-	}
-	messageSuccess(c, ManagedMessageListResponse{Items: toDomainMessageDTOs(messages), Total: total, Offset: request.Offset, Limit: request.Limit})
-}
-
-func (h *adminHandler) createBroadcast(c *gin.Context) {
-	var request CreateBroadcastRequest
-	if err := c.ShouldBindJSON(&request); err != nil {
-		writeMessageError(c, application.ErrInboxRequestInvalid)
-		return
-	}
-	messages, err := h.service.CreateBroadcast(c.Request.Context(), application.CreateBroadcastRequest{ActorID: c.GetUint("userID"), CategoryCode: request.CategoryCode, Title: request.Title, Markdown: request.Markdown, Targets: dynamicAudienceTargets(request.Targets), AllUsers: request.AllUsers, ImageIDs: append([]uint(nil), request.ImageIDs...)})
-	if err != nil {
-		writeMessageError(c, err)
-		return
-	}
-	messageSuccess(c, toDomainMessageDTOs(messages))
 }
 
 func (h *adminHandler) listAnnouncements(c *gin.Context) {

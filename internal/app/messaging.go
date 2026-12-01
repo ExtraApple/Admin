@@ -62,7 +62,7 @@ func newMessagingComposition(resources Resources, config platformconfig.Config, 
 		replayService = messagingapplication.NewConsumerDeadLetterReplayService(messagingapplication.ConsumerDeadLetterReplayConfig{Store: repository, Publisher: messagingrabbitmq.NewConsumerReplayPublisher(factory), WorkerID: workerID, Logger: runtimeLogger})
 	}
 	service := messagingapplication.NewService(messagingapplication.Dependencies{
-		Messages: repository, Categories: repository, Inbox: repository, Notifications: repository,
+		Messages: repository, Categories: repository, Inbox: repository,
 		Outboxes: repository, ConsumerDeadLetters: repository, ConsumerDeadLetterReplay: replayService,
 		Identity: identityReader, Organizations: organizationReader,
 		Authorization: messagingAuthorizationReader{service: authorization}, Files: messagingFilesReader{service: files.service},

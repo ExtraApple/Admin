@@ -63,7 +63,7 @@ func TestAnnouncementServiceBindsReferencedImagesInMessageTransaction(t *testing
 	if _, err := repository.CreateCategory(context.Background(), domain.MessageCategory{OrganizationID: 10, Code: "notice", Name: "Notice", Enabled: true}); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
-	files := &privateMessageFilesFake{}
+	files := &testMessageFilesFake{}
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	service := application.NewService(application.Dependencies{
 		Messages: repository, Categories: repository,
@@ -89,7 +89,7 @@ func TestAnnouncementServiceBindsReferencedImagesWhenPublishing(t *testing.T) {
 	if _, err := repository.CreateCategory(context.Background(), domain.MessageCategory{OrganizationID: 10, Code: "notice", Name: "Notice", Enabled: true}); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
-	files := &privateMessageFilesFake{}
+	files := &testMessageFilesFake{}
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	service := application.NewService(application.Dependencies{
 		Messages: repository, Categories: repository,

@@ -26,9 +26,9 @@ func TestRepositoryPersistsMessageRelationsAndCategoryConstraints(t *testing.T) 
 	}
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	message, err := repository.PersistMessage(ctx, application.MessagePersistence{
-		Message:   newMessage("logical-private", 10, 7, category.ID, domain.MessageKindPrivate, now),
-		Recipient: &domain.PrivateRecipient{SenderID: 7, RecipientID: 8},
-		Event:     event("event-private", 0, 10, 1, now),
+		Message:   newMessage("logical-announcement", 10, 7, category.ID, domain.MessageKindAnnouncement, now),
+		Audiences: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}},
+		Event:     event("event-announcement", 0, 10, 1, now),
 	})
 	if err != nil {
 		t.Fatalf("PersistMessage() = %v", err)
@@ -36,19 +36,12 @@ func TestRepositoryPersistsMessageRelationsAndCategoryConstraints(t *testing.T) 
 	if message.ID == 0 || message.AggregateVersion != 1 {
 		t.Fatalf("persisted message = %#v", message)
 	}
-	var recipient messaginggorm.MessageRecipient
-	if err := db.First(&recipient, "message_id = ? AND recipient_id = ?", message.ID, 8).Error; err != nil {
-		t.Fatalf("load recipient relation: %v", err)
-	}
-	if recipient.ReadAt != nil || recipient.DeletedAt != nil {
-		t.Fatalf("recipient state = %#v", recipient)
-	}
-	userIDs, err := repository.ListPrivateNotificationUserIDs(ctx, message.ID)
-	if err != nil || len(userIDs) != 1 || userIDs[0] != 8 {
-		t.Fatalf("ListPrivateNotificationUserIDs() = %#v, %v", userIDs, err)
+	rules, err := repository.ListAudienceRules(ctx, message.ID)
+	if err != nil || len(rules) != 1 || rules[0].Type != domain.AudienceTypeOrganization {
+		t.Fatalf("ListAudienceRules() = %#v, %v", rules, err)
 	}
 	var outbox messaginggorm.MessageOutbox
-	if err := db.First(&outbox, "event_id = ?", "event-private").Error; err != nil {
+	if err := db.First(&outbox, "event_id = ?", "event-announcement").Error; err != nil {
 		t.Fatalf("load outbox: %v", err)
 	}
 	if outbox.MessageCopyID != message.ID || outbox.Status != domain.OutboxStatusPending {
@@ -63,39 +56,42 @@ func TestRepositoryPersistsMessageRelationsAndCategoryConstraints(t *testing.T) 
 func TestRepositoryInitializesDynamicInboxStatesFromMembershipTime(t *testing.T) {
 	repository, _ := openRepository(t)
 	ctx := context.Background()
-	publishedAt := time.Date(2026, 8, 20, 10, 0, 0, 0, time.UTC)
+	publishedBeforeJoin := time.Date(2026, 8, 20, 10, 0, 0, 0, time.UTC)
+	joinedAt := publishedBeforeJoin.Add(time.Hour)
+	publishedAfterJoin := joinedAt.Add(time.Hour)
 	if _, err := repository.PersistMessage(ctx, application.MessagePersistence{
-		Message:   newMessage("logical-broadcast", 10, 7, 0, domain.MessageKindBroadcast, publishedAt),
+		Message:   newMessage("logical-historical", 10, 7, 0, domain.MessageKindAnnouncement, publishedBeforeJoin),
 		Audiences: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeAll}},
-		Event:     event("event-broadcast", 0, 10, 1, publishedAt),
+		Event:     event("event-historical", 0, 10, 1, publishedBeforeJoin),
 	}); err != nil {
-		t.Fatalf("persist broadcast: %v", err)
+		t.Fatalf("persist historical announcement: %v", err)
 	}
 	if _, err := repository.PersistMessage(ctx, application.MessagePersistence{
-		Message:   newMessage("logical-announcement", 10, 7, 0, domain.MessageKindAnnouncement, publishedAt),
+		Message:   newMessage("logical-fresh", 10, 7, 0, domain.MessageKindAnnouncement, publishedAfterJoin),
 		Audiences: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeAll}},
-		Event:     event("event-announcement", 0, 10, 1, publishedAt),
+		Event:     event("event-fresh", 0, 10, 1, publishedAfterJoin),
 	}); err != nil {
-		t.Fatalf("persist announcement: %v", err)
+		t.Fatalf("persist fresh announcement: %v", err)
 	}
-	inbox, total, err := repository.ListInbox(ctx, application.InboxQuery{UserID: 8, Memberships: []application.OrganizationMembership{{OrganizationID: 10, JoinedAt: publishedAt.Add(time.Hour)}}, Now: publishedAt.Add(2 * time.Hour)})
+	query := application.InboxQuery{UserID: 8, Memberships: []application.OrganizationMembership{{OrganizationID: 10, JoinedAt: joinedAt}}, Now: publishedAfterJoin.Add(time.Hour)}
+	inbox, total, err := repository.ListInbox(ctx, query)
 	if err != nil || total != 2 || len(inbox) != 2 {
 		t.Fatalf("ListInbox() = %#v, total=%d, err=%v", inbox, total, err)
 	}
 	for _, item := range inbox {
-		switch item.Message.Kind {
-		case domain.MessageKindAnnouncement:
+		switch item.Message.LogicalID {
+		case "logical-historical":
 			if item.ReadAt == nil {
 				t.Fatalf("historical announcement state = %#v, want read", item)
 			}
-		case domain.MessageKindBroadcast:
+		case "logical-fresh":
 			if item.ReadAt != nil {
-				t.Fatalf("broadcast state = %#v, want unread", item)
+				t.Fatalf("fresh announcement state = %#v, want unread", item)
 			}
 		}
 	}
-	counts, err := repository.CountUnreadInbox(ctx, application.InboxQuery{UserID: 8, Memberships: []application.OrganizationMembership{{OrganizationID: 10, JoinedAt: publishedAt.Add(time.Hour)}}, Now: publishedAt.Add(2 * time.Hour)})
-	if err != nil || counts.Broadcast != 1 || counts.Announcement != 0 || counts.Total != 1 {
+	counts, err := repository.CountUnreadInbox(ctx, query)
+	if err != nil || counts.Announcement != 1 || counts.Total != 1 {
 		t.Fatalf("CountUnreadInbox() = %#v, %v", counts, err)
 	}
 }
@@ -105,7 +101,7 @@ func TestRepositoryClaimsOnlyNextOutboxVersionAndRecoversExpiredLease(t *testing
 	ctx := context.Background()
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	message, err := repository.PersistMessage(ctx, application.MessagePersistence{
-		Message: newMessage("logical-outbox", 10, 7, 0, domain.MessageKindBroadcast, now),
+		Message: newMessage("logical-outbox", 10, 7, 0, domain.MessageKindAnnouncement, now),
 		Event:   event("event-v1", 0, 10, 1, now),
 	})
 	if err != nil {
@@ -209,7 +205,7 @@ func newMessage(logicalID string, organizationID, senderID, categoryID uint, kin
 }
 
 func event(eventID string, messageCopyID, organizationID uint, aggregateVersion uint64, occurredAt time.Time) *domain.MessageEvent {
-	return &domain.MessageEvent{EventID: eventID, EventName: domain.EventNameMessageCreated, EventVersion: 1, MessageCopyID: messageCopyID, OrganizationID: organizationID, OccurredAt: occurredAt, AggregateVersion: aggregateVersion}
+	return &domain.MessageEvent{EventID: eventID, EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: messageCopyID, OrganizationID: organizationID, OccurredAt: occurredAt, AggregateVersion: aggregateVersion}
 }
 
 func TestRepositoryFiltersPaginatesAndFencesConsumerLease(t *testing.T) {
@@ -217,13 +213,13 @@ func TestRepositoryFiltersPaginatesAndFencesConsumerLease(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	for index, title := range []string{"alpha", "beta"} {
-		message := newMessage("logical-filter-"+title, 10, 7, 0, domain.MessageKindBroadcast, now.Add(time.Duration(index)*time.Minute))
+		message := newMessage("logical-filter-"+title, 10, 7, 0, domain.MessageKindAnnouncement, now.Add(time.Duration(index)*time.Minute))
 		message.Title = title
 		if _, err := repository.PersistMessage(ctx, application.MessagePersistence{Message: message, Audiences: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeAll}}, Event: event("event-filter-"+title, 0, 10, 1, now.Add(time.Duration(index)*time.Minute))}); err != nil {
 			t.Fatalf("persist %s: %v", title, err)
 		}
 	}
-	inbox, total, err := repository.ListInbox(ctx, application.InboxQuery{UserID: 8, Memberships: []application.OrganizationMembership{{OrganizationID: 10, JoinedAt: now.Add(-time.Hour)}}, Kinds: []domain.MessageKind{domain.MessageKindBroadcast}, Keyword: "alpha", Now: now.Add(2 * time.Minute), Limit: 1})
+	inbox, total, err := repository.ListInbox(ctx, application.InboxQuery{UserID: 8, Memberships: []application.OrganizationMembership{{OrganizationID: 10, JoinedAt: now.Add(-time.Hour)}}, Keyword: "alpha", Now: now.Add(2 * time.Minute), Limit: 1})
 	if err != nil || total != 1 || len(inbox) != 1 || inbox[0].Message.Title != "alpha" {
 		t.Fatalf("filtered inbox = %#v, total=%d, err=%v", inbox, total, err)
 	}
@@ -356,25 +352,30 @@ func TestRepositoryReusesOnlyMarkedCompleteAudienceSnapshots(t *testing.T) {
 		t.Fatalf("incomplete snapshot users = %#v, %v", userIDs, err)
 	}
 }
-func TestRepositoryHidesExpiredAndNoLongerEligibleDynamicMessages(t *testing.T) {
+func TestRepositoryRedactsExpiredPlaceholderAndHidesIneligibleDynamicMessages(t *testing.T) {
 	repository, _ := openRepository(t)
 	ctx := context.Background()
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	expiresAt := now.Add(-time.Minute)
 	message, err := repository.PersistMessage(ctx, application.MessagePersistence{Message: func() domain.Message {
-		value := newMessage("logical-expired", 10, 7, 0, domain.MessageKindBroadcast, now.Add(-time.Hour))
+		value := newMessage("logical-expired", 10, 7, 0, domain.MessageKindAnnouncement, now.Add(-time.Hour))
 		value.ExpiresAt = &expiresAt
 		return value
 	}(), Audiences: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeAll}}, Event: event("event-expired", 0, 10, 1, now.Add(-time.Hour))})
 	if err != nil {
 		t.Fatalf("persist expired message: %v", err)
 	}
-	visible, total, err := repository.ListInbox(ctx, application.InboxQuery{UserID: 8, Memberships: []application.OrganizationMembership{{OrganizationID: 10, JoinedAt: now.Add(-time.Hour)}}, Now: now})
-	if err != nil || total != 0 || len(visible) != 0 {
-		t.Fatalf("expired inbox = %#v total=%d err=%v", visible, total, err)
-	}
 	if message.ID == 0 {
 		t.Fatal("persisted message ID is zero")
+	}
+	memberships := []application.OrganizationMembership{{OrganizationID: 10, JoinedAt: now.Add(-2 * time.Hour)}}
+	visible, total, err := repository.ListInbox(ctx, application.InboxQuery{UserID: 8, Memberships: memberships, Now: now})
+	if err != nil || total != 1 || len(visible) != 1 || visible[0].Message.Status != domain.MessageStatusExpired || visible[0].Message.BodyHTML != "" {
+		t.Fatalf("expired inbox = %#v total=%d err=%v, want redacted expired placeholder", visible, total, err)
+	}
+	counts, err := repository.CountUnreadInbox(ctx, application.InboxQuery{UserID: 8, Memberships: memberships, Now: now})
+	if err != nil || counts.Announcement != 0 || counts.Total != 0 {
+		t.Fatalf("expired unread count = %#v err=%v, want 0", counts, err)
 	}
 	visible, total, err = repository.ListInbox(ctx, application.InboxQuery{UserID: 8, Now: now})
 	if err != nil || total != 0 || len(visible) != 0 {

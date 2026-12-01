@@ -4,6 +4,8 @@
 
 已接受（需求层决策；HTTP、WebSocket 和数据结构由后续 OpenSpec Change 细化）。
 
+局部替代说明：私信、管理员群发、收件箱删除及收件箱保留窗口相关条款已由 [ADR 0015](0015-announcement-only-messaging-and-inbox-retention-window.md) 替代；动态受众、跨组织独立副本、组织分类、WebSocket 刷新通道、富文本/图片/外链安全、RabbitMQ Outbox/Consumer 拓扑与邮箱验证条款继续有效。
+
 ## 背景
 
 Admin 现有 OpenSpec 没有内部消息规格，`TODO.md` 只列出发送、收件箱、分类、已读、撤销和收件箱删除。组织成员和数据范围已经存在，消息需求同时包含一对一私信、管理员群发、通知公告、组织级分类和实时推送。

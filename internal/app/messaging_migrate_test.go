@@ -20,6 +20,9 @@ func TestMigrateCollectsMessagingModelsAndConstraints(t *testing.T) {
 			t.Fatalf("migration did not create table for %T", model)
 		}
 	}
+	if db.Migrator().HasTable("message_recipients") {
+		t.Fatal("fresh migration must not create legacy message_recipients table")
+	}
 	if !db.Migrator().HasTable("email_verification_credentials") || !db.Migrator().HasColumn(&identitymodule.User{}, "pending_email") || !db.Migrator().HasColumn(&identitymodule.User{}, "email_verified_at") {
 		t.Fatal("migration did not create Identity email verification state")
 	}
@@ -28,8 +31,8 @@ func TestMigrateCollectsMessagingModelsAndConstraints(t *testing.T) {
 		name  string
 	}{
 		{messaginggorm.MessageCategory{}, "ux_message_category_org_code"},
+		{messaginggorm.Message{}, "idx_messages_inbox_window"},
 		{messaginggorm.MessageAudience{}, "ux_message_audience_rule"},
-		{messaginggorm.MessageRecipient{}, "ux_message_recipient"},
 		{messaginggorm.MessageUserState{}, "ux_message_user_state"},
 		{messaginggorm.MessageOutbox{}, "ux_message_outbox_copy_version"},
 		{messaginggorm.MessageEventConsumption{}, "ux_message_consumption_consumer_event"},

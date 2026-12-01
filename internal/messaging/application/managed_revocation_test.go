@@ -24,7 +24,7 @@ func (reader revocationAuthorizationFake) OrganizationScope(_ context.Context, u
 	return reader.scopes[userID], nil
 }
 
-func TestManagedRevocationAllowsOrganizationAdminsOnlyForOrdinarySendersAndSuperAdminsGlobally(t *testing.T) {
+func TestManagedRevocationAllowsSuperAdminGloballyAndRejectsNonAnnouncementOrUnpublished(t *testing.T) {
 	db := testutil.OpenIsolatedSQLite(t)
 	if err := db.AutoMigrate(messaginggorm.Models()...); err != nil {
 		t.Fatalf("migrate Messaging models: %v", err)
@@ -33,28 +33,36 @@ func TestManagedRevocationAllowsOrganizationAdminsOnlyForOrdinarySendersAndSuper
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	service := application.NewService(application.Dependencies{
 		Messages:      repository,
-		Authorization: revocationAuthorizationFake{scopes: map[uint]application.MessageOrganizationScope{1: {All: true}, 7: {OrganizationIDs: []uint{10}}, 8: {}, 9: {OrganizationIDs: []uint{10}}, 10: {All: true}}},
+		Authorization: revocationAuthorizationFake{scopes: map[uint]application.MessageOrganizationScope{1: {All: true}, 7: {OrganizationIDs: []uint{10}}}},
 		Organizations: adminOrganizationFake{descendants: []uint{10}},
 		Transactions:  platformdatabase.NewTransactionRunner(db),
 		Clock:         application.ClockFunc(func() time.Time { return now }),
 	})
-	ordinary := persistPrivateForRevocation(t, repository, "ordinary-private", 8, 11, now)
-	revoked, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: ordinary.ID})
+
+	otherOrgAnnouncement := persistAnnouncementForRevocation(t, repository, "other-org-announcement", 20, 9, domain.MessageStatusPublished, now)
+	revoked, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 1, MessageID: otherOrgAnnouncement.ID})
 	if err != nil || revoked.Status != domain.MessageStatusRevoked || revoked.AggregateVersion != 2 || revoked.RevokedAt == nil {
-		t.Fatalf("organization-admin revoke = %#v, %v", revoked, err)
+		t.Fatalf("super-admin revoke = %#v, %v", revoked, err)
 	}
 
-	administrator := persistPrivateForRevocation(t, repository, "administrator-private", 9, 11, now)
-	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: administrator.ID}); err != application.ErrRevokeNotAllowed {
-		t.Fatalf("organization-admin revoke administrator error = %v, want ErrRevokeNotAllowed", err)
+	draft := persistAnnouncementForRevocation(t, repository, "draft-announcement", 10, 7, domain.MessageStatusDraft, now)
+	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 1, MessageID: draft.ID}); err != application.ErrRevokeNotAllowed {
+		t.Fatalf("revoke draft error = %v, want ErrRevokeNotAllowed", err)
 	}
-	superAdministrator := persistPrivateForRevocation(t, repository, "super-private", 10, 11, now)
-	if revoked, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 1, MessageID: superAdministrator.ID}); err != nil || revoked.Status != domain.MessageStatusRevoked {
-		t.Fatalf("super-admin revoke = %#v, %v", revoked, err)
+
+	legacyBroadcast := messaginggorm.Message{
+		LogicalID: "legacy-broadcast", OrganizationID: 10, SenderID: 7, Kind: domain.MessageKind("broadcast"),
+		Status: domain.MessageStatusPublished, Title: "Legacy", BodyHTML: "<p>Body</p>", PublishAt: &now, AggregateVersion: 1,
+	}
+	if err := db.Create(&legacyBroadcast).Error; err != nil {
+		t.Fatalf("seed legacy broadcast: %v", err)
+	}
+	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 1, MessageID: legacyBroadcast.ID}); err != application.ErrNotFound {
+		t.Fatalf("revoke legacy broadcast error = %v, want ErrNotFound", err)
 	}
 }
 
-func TestManagedRevocationAllowsAnnouncementPublisherButNotOtherAdministrator(t *testing.T) {
+func TestManagedRevocationAllowsAnnouncementPublisherOnlyInManagedScope(t *testing.T) {
 	db := testutil.OpenIsolatedSQLite(t)
 	if err := db.AutoMigrate(messaginggorm.Models()...); err != nil {
 		t.Fatalf("migrate Messaging models: %v", err)
@@ -63,40 +71,46 @@ func TestManagedRevocationAllowsAnnouncementPublisherButNotOtherAdministrator(t 
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	service := application.NewService(application.Dependencies{
 		Messages:      repository,
-		Authorization: revocationAuthorizationFake{scopes: map[uint]application.MessageOrganizationScope{1: {All: true}, 7: {OrganizationIDs: []uint{10}}, 9: {OrganizationIDs: []uint{10}}}},
+		Authorization: revocationAuthorizationFake{scopes: map[uint]application.MessageOrganizationScope{1: {All: true}, 7: {OrganizationIDs: []uint{10}}, 8: {}, 9: {OrganizationIDs: []uint{10}}}},
 		Organizations: adminOrganizationFake{descendants: []uint{10}},
 		Transactions:  platformdatabase.NewTransactionRunner(db),
 		Clock:         application.ClockFunc(func() time.Time { return now }),
 	})
-	own := persistAnnouncementForRevocation(t, repository, "own-announcement", 7, now)
+
+	own := persistAnnouncementForRevocation(t, repository, "own-announcement", 10, 7, domain.MessageStatusPublished, now)
 	if revoked, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: own.ID}); err != nil || revoked.Status != domain.MessageStatusRevoked {
 		t.Fatalf("announcement publisher revoke = %#v, %v", revoked, err)
 	}
 
-	other := persistAnnouncementForRevocation(t, repository, "other-announcement", 9, now)
-	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: other.ID}); err != application.ErrRevokeNotAllowed {
-		t.Fatalf("organization-admin revoke other announcement error = %v, want ErrRevokeNotAllowed", err)
+	otherAdmin := persistAnnouncementForRevocation(t, repository, "other-admin-announcement", 10, 9, domain.MessageStatusPublished, now)
+	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: otherAdmin.ID}); err != application.ErrRevokeNotAllowed {
+		t.Fatalf("organization-admin revoke other administrator announcement error = %v, want ErrRevokeNotAllowed", err)
+	}
+
+	// Even if sender has empty org scope (former ordinary user), org admin cannot revoke another sender's announcement.
+	otherSender := persistAnnouncementForRevocation(t, repository, "other-sender-announcement", 10, 8, domain.MessageStatusPublished, now)
+	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: otherSender.ID}); err != application.ErrRevokeNotAllowed {
+		t.Fatalf("organization-admin revoke other sender announcement error = %v, want ErrRevokeNotAllowed", err)
+	}
+
+	unmanagedOrg := persistAnnouncementForRevocation(t, repository, "unmanaged-org-announcement", 20, 7, domain.MessageStatusPublished, now)
+	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: unmanagedOrg.ID}); err != application.ErrOrganizationNotManaged {
+		t.Fatalf("organization-admin revoke unmanaged org announcement error = %v, want ErrOrganizationNotManaged", err)
 	}
 }
 
-func persistAnnouncementForRevocation(t *testing.T, repository *messaginggorm.Repository, logicalID string, senderID uint, now time.Time) domain.Message {
+func persistAnnouncementForRevocation(t *testing.T, repository *messaginggorm.Repository, logicalID string, organizationID, senderID uint, status domain.MessageStatus, now time.Time) domain.Message {
 	t.Helper()
-	message, err := repository.PersistMessage(context.Background(), application.MessagePersistence{
-		Message:   domain.Message{LogicalID: logicalID, OrganizationID: 10, SenderID: senderID, Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusPublished, Title: "Announcement", BodyHTML: "<p>Body</p>", PublishAt: &now, AggregateVersion: 1},
-		Audiences: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}},
-		Event:     &domain.MessageEvent{EventID: logicalID + "-event", EventName: domain.EventNameMessagePublished, EventVersion: 1, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1},
-	})
+	persistence := application.MessagePersistence{
+		Message:   domain.Message{LogicalID: logicalID, OrganizationID: organizationID, SenderID: senderID, Kind: domain.MessageKindAnnouncement, Status: status, Title: "Announcement", BodyHTML: "<p>Body</p>", PublishAt: &now, AggregateVersion: 1},
+		Audiences: []domain.AudienceRule{{OrganizationID: organizationID, Type: domain.AudienceTypeOrganization}},
+	}
+	if status == domain.MessageStatusPublished {
+		persistence.Event = &domain.MessageEvent{EventID: logicalID + "-event", EventName: domain.EventNameMessagePublished, EventVersion: 1, OrganizationID: organizationID, OccurredAt: now, AggregateVersion: 1}
+	}
+	message, err := repository.PersistMessage(context.Background(), persistence)
 	if err != nil {
 		t.Fatalf("persist announcement: %v", err)
-	}
-	return message
-}
-
-func persistPrivateForRevocation(t *testing.T, repository *messaginggorm.Repository, logicalID string, senderID, recipientID uint, now time.Time) domain.Message {
-	t.Helper()
-	message, err := repository.PersistMessage(context.Background(), application.MessagePersistence{Message: domain.Message{LogicalID: logicalID, OrganizationID: 10, SenderID: senderID, Kind: domain.MessageKindPrivate, Status: domain.MessageStatusPublished, Title: "Private", BodyHTML: "<p>Body</p>", PublishAt: &now, AggregateVersion: 1}, Recipient: &domain.PrivateRecipient{SenderID: senderID, RecipientID: recipientID}, Event: &domain.MessageEvent{EventID: logicalID + "-event", EventName: domain.EventNameMessageCreated, EventVersion: 1, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}})
-	if err != nil {
-		t.Fatalf("persist private message: %v", err)
 	}
 	return message
 }

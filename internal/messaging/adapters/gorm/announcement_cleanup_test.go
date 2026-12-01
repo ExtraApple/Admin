@@ -21,7 +21,7 @@ func TestDueAnnouncementCandidatesSeparatePublishAndExpireWindows(t *testing.T) 
 		{Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusPublished, PublishAt: &past, ExpiresAt: &now},
 		{Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusScheduled, PublishAt: &future},
 		{Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusDraft, PublishAt: &past, ExpiresAt: &now},
-		{Kind: domain.MessageKindBroadcast, Status: domain.MessageStatusPublished, PublishAt: &past, ExpiresAt: &now},
+		{Kind: domain.MessageKind("broadcast"), Status: domain.MessageStatusPublished, PublishAt: &past, ExpiresAt: &now},
 		{Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusScheduled, ExpiresAt: &now},
 		{Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusScheduled, PublishAt: &past, ExpiresAt: &future},
 		{Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusRevoked, PublishAt: &past, ExpiresAt: &now},

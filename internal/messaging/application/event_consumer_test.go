@@ -10,13 +10,20 @@ import (
 	"admin/internal/messaging/domain"
 )
 
-type consumerMessageStoreFake struct{ rules []domain.AudienceRule }
+type consumerMessageStoreFake struct {
+	kind  domain.MessageKind
+	rules []domain.AudienceRule
+}
 
 func (store consumerMessageStoreFake) PersistMessage(context.Context, application.MessagePersistence) (domain.Message, error) {
 	panic("unused")
 }
-func (store consumerMessageStoreFake) FindMessage(context.Context, uint) (domain.Message, error) {
-	return domain.Message{}, nil
+func (store consumerMessageStoreFake) FindMessage(_ context.Context, id uint) (domain.Message, error) {
+	kind := store.kind
+	if kind == "" {
+		kind = domain.MessageKindAnnouncement
+	}
+	return domain.Message{ID: id, Kind: kind}, nil
 }
 func (store consumerMessageStoreFake) ListMessages(context.Context, application.MessageListQuery) ([]domain.Message, int64, error) {
 	panic("unused")
@@ -241,5 +248,37 @@ func TestEventConsumerReusesCompletedSnapshotInsteadOfResolvingCurrentAudience(t
 	event := domain.MessageEvent{EventID: "event-retry", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}
 	if result, err := consumer.Process(context.Background(), event); err != nil || !result.Completed || len(store.batches) != 0 || len(stream.refreshes) != 1 || stream.refreshes[0].UserID != 2 {
 		t.Fatalf("Process() result=%#v err=%v batches=%#v refreshes=%#v", result, err, store.batches, stream.refreshes)
+	}
+}
+
+func TestEventConsumerSkipsLegacyNonAnnouncementMessagesCleanly(t *testing.T) {
+	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
+	for _, legacyKind := range []domain.MessageKind{"private", "broadcast"} {
+		t.Run(string(legacyKind), func(t *testing.T) {
+			store := &consumerStoreFake{claim: application.EventConsumption{ConsumerName: "websocket", EventID: "event-legacy-" + string(legacyKind), MessageCopyID: 41, AggregateVersion: 1, Status: domain.EventConsumptionStatusSnapshotting, WorkerID: "worker-a", SnapshotFence: 1, LeaseExpiresAt: timePtr(now.Add(time.Minute))}, acquired: true}
+			stream := &refreshStreamFake{}
+			logger := &runtimeLoggerFake{}
+			consumer := application.NewEventConsumer(application.EventConsumerConfig{
+				ConsumerName: "websocket", WorkerID: "worker-a", Lease: 30 * time.Second, BatchSize: 500, MaxAudienceUsers: 100000,
+				Messages:      consumerMessageStoreFake{kind: legacyKind, rules: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}}},
+				Organizations: consumerOrganizationFake{members: map[uint][]uint{10: {2, 3}}},
+				Identity:      consumerIdentityFake{users: map[uint]application.IdentityUser{2: {ID: 2, Enabled: true}, 3: {ID: 3, Enabled: true}}},
+				Store: store, Stream: stream, Logger: logger, Clock: application.ClockFunc(func() time.Time { return now }),
+			})
+			event := domain.MessageEvent{EventID: "event-legacy-" + string(legacyKind), EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}
+			result, err := consumer.Process(context.Background(), event)
+			if err != nil || !result.Completed || result.AudienceObservedCount != 0 || len(store.batches) != 0 || len(stream.refreshes) != 0 {
+				t.Fatalf("legacy %s Process() = %#v err=%v batches=%#v refreshes=%#v", legacyKind, result, err, store.batches, stream.refreshes)
+			}
+			foundSkipLog := false
+			for _, record := range logger.records {
+				if record.message == "messaging_consumer_skipped_non_announcement" {
+					foundSkipLog = true
+				}
+			}
+			if !foundSkipLog {
+				t.Fatalf("expected controlled skip diagnostic log, got %#v", logger.records)
+			}
+		})
 	}
 }

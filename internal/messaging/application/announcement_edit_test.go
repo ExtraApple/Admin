@@ -73,7 +73,7 @@ func TestAnnouncementServiceBindsReferencedImagesWhenEditing(t *testing.T) {
 	if _, err := service.PublishAnnouncement(context.Background(), application.PublishAnnouncementRequest{ActorID: 7, MessageID: created[0].ID}); err != nil {
 		t.Fatalf("PublishAnnouncement() = %v", err)
 	}
-	files := &privateMessageFilesFake{}
+	files := &testMessageFilesFake{}
 	editService := application.NewService(application.Dependencies{
 		Messages: repository, Categories: repository,
 		Authorization: categoryAuthorizationFake{allowed: true, scope: application.MessageOrganizationScope{OrganizationIDs: []uint{10}}},

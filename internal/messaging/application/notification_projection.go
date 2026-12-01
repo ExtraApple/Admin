@@ -69,7 +69,7 @@ func (service *Service) ProjectNotificationRecipients(ctx context.Context, reque
 		return []NotificationProjection{}, nil
 	}
 
-	userIDs, roleIDs, err := service.notificationAudience(ctx, message, request.Event.EventName)
+	userIDs, roleIDs, err := service.notificationAudience(ctx, message)
 	if err != nil {
 		return nil, err
 	}
@@ -82,18 +82,19 @@ func (service *Service) ProjectNotificationRecipients(ctx context.Context, reque
 		if user.ID == 0 || !user.Enabled {
 			continue
 		}
-		memberships := []OrganizationMembership(nil)
-		if message.Kind != domain.MessageKindPrivate {
-			memberships, err = service.organizations.Memberships(ctx, userID)
-			if err != nil {
-				return nil, err
-			}
-		}
-		inbox, visible, err := service.inbox.FindInboxMessage(ctx, InboxIdentity{UserID: userID, MessageID: message.ID, Memberships: memberships, RoleIDs: roleIDs, Now: service.clock.Now().UTC()})
+		memberships, err := service.organizations.Memberships(ctx, userID)
 		if err != nil {
 			return nil, err
 		}
-		if !visible || inbox.PrivateDeleted || inbox.ReadAt != nil {
+		userRoleIDs, err := service.currentRoleIDs(ctx, userID, roleIDs)
+		if err != nil {
+			return nil, err
+		}
+		inbox, visible, err := service.inbox.FindInboxMessage(ctx, InboxIdentity{UserID: userID, MessageID: message.ID, Memberships: memberships, RoleIDs: userRoleIDs, Now: service.clock.Now().UTC()})
+		if err != nil {
+			return nil, err
+		}
+		if !visible || inbox.Message.Kind != domain.MessageKindAnnouncement || inbox.Message.Status != domain.MessageStatusPublished || inbox.ReadAt != nil {
 			continue
 		}
 		projections = append(projections, NotificationProjection{
@@ -111,24 +112,10 @@ func (service *Service) ProjectNotificationRecipients(ctx context.Context, reque
 }
 
 func notificationLifecycleAllowed(kind domain.MessageKind, eventName domain.EventName) bool {
-	switch {
-	case kind == domain.MessageKindPrivate && eventName == domain.EventNameMessageCreated:
-		return true
-	case (kind == domain.MessageKindBroadcast || kind == domain.MessageKindAnnouncement) && eventName == domain.EventNameMessagePublished:
-		return true
-	default:
-		return false
-	}
+	return kind == domain.MessageKindAnnouncement && eventName == domain.EventNameMessagePublished
 }
 
-func (service *Service) notificationAudience(ctx context.Context, message domain.Message, eventName domain.EventName) ([]uint, []uint, error) {
-	if message.Kind == domain.MessageKindPrivate && eventName == domain.EventNameMessageCreated {
-		if service.notifications == nil {
-			return nil, nil, ErrMessagingDependency
-		}
-		userIDs, err := service.notifications.ListPrivateNotificationUserIDs(ctx, message.ID)
-		return uniqueNotificationUserIDs(userIDs), nil, err
-	}
+func (service *Service) notificationAudience(ctx context.Context, message domain.Message) ([]uint, []uint, error) {
 	rules, err := service.messages.ListAudienceRules(ctx, message.ID)
 	if err != nil {
 		return nil, nil, err
@@ -167,21 +154,6 @@ func (service *Service) notificationAudience(ctx context.Context, message domain
 	}
 	sort.Slice(roleIDs, func(i, j int) bool { return roleIDs[i] < roleIDs[j] })
 	return userIDs, roleIDs, nil
-}
-
-func uniqueNotificationUserIDs(userIDs []uint) []uint {
-	set := make(map[uint]struct{}, len(userIDs))
-	for _, userID := range userIDs {
-		if userID != 0 {
-			set[userID] = struct{}{}
-		}
-	}
-	result := make([]uint, 0, len(set))
-	for userID := range set {
-		result = append(result, userID)
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i] < result[j] })
-	return result
 }
 
 func notificationPlainText(bodyHTML string) string {

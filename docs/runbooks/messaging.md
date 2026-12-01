@@ -99,3 +99,23 @@ Outbox 第五次发布失败进入 dead；网络恢复不会自动复活 dead，
 重放持有 30 秒投影租约，Confirm 成功后标记 `replayed`；发布失败或租约失效返回 `pending`。同一事件再次第五次失败时复用原投影并递增 `replay_cycle`，不创建重复投影。旧聚合版本会被 Consumer 标记为 `superseded`，不会倒置刷新。
 
 处置请求只返回受控元数据。正文、HTML、图片、外链 URL、Token、凭据和 Broker 原始错误不得出现在 HTTP 响应、审计记录或运行日志。
+
+## 领域收敛与非破坏性升级（ADR 0015）
+
+自 ADR 0015 起，内部消息模块仅保留单一**通知公告（Announcement）**形态与单用户 100 条滑动**收件箱保留窗口（Inbox Retention Window）**，用户收件箱为只读入口（仅支持列表、详情、标记已读、未读统计、图片读取与 WebSocket 实时刷新）。
+
+### 已移除路由与权限码
+
+- **已移除用户路由**：`POST /api/user/messages/private`、`DELETE /api/user/messages/:id/inbox`、`POST /api/user/messages/:id/revoke`、`POST /api/user/messages/images`
+- **已移除管理路由**：`GET /api/admin/messages`、`POST /api/admin/messages/broadcast`、`POST /api/admin/messages/:id/revoke`
+- **已移除权限码**：`admin.messages.broadcast.manage`
+- **已移除错误码**：`MSG_RECIPIENT_UNAVAILABLE`
+- **收敛响应**：`GET /api/user/messages/unread-count` 仅返回 `{ announcement, total }`（`total == announcement <= 100`）；`GET /api/user/messages` 移除 `kind` 查询参数
+
+### 既有环境数据库与元数据演进
+
+1. **非破坏性迁移**：`app.Migrate` 不再为全新数据库创建 `message_recipients` 表，且**不会**在已有数据库上自动执行 `DROP TABLE message_recipients` 或 `DELETE FROM messages WHERE kind <> 'announcement'`。所有运行时读/写查询（收件箱、未读统计、管理列表、公告维护、撤销、通知投影与消费刷新）均显式限定 `kind = 'announcement'`，自动隔离历史非公告行；队列中偶发的历史非公告事件会被消费端记录受控诊断后安全跳过。
+2. **可选人工归档与清理**（仅在确认不再需要历史审计追溯或已完成离线备份后执行）：
+   - 备份并归档 `message_recipients` 与 `messages WHERE kind IN ('private', 'broadcast')` 相关行；
+   - 确认所有实例均已升级至新版本且无在途历史消费者任务后，由 DBA 按变更窗口人工清理 `message_recipients` 表或历史非公告行；
+   - 通过后台「API 管理 / 权限管理」排查并停用或清理旧环境遗留的已移除路由元数据及 `admin.messages.broadcast.manage` 权限绑定。
