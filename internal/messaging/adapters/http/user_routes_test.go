@@ -56,6 +56,9 @@ func (store *userHandlerInboxStoreFake) MarkInboxRead(context.Context, applicati
 func (*userHandlerInboxStoreFake) CountUnreadInbox(context.Context, application.InboxQuery) (application.UnreadInboxCount, error) {
 	return application.UnreadInboxCount{Announcement: 1, Total: 1}, nil
 }
+func (*userHandlerInboxStoreFake) ListInboxCategoryIDs(context.Context, application.InboxQuery) ([]uint, error) {
+	return nil, nil
+}
 
 type userHandlerFilesFake struct {
 	upload  application.MessageImageUpload
@@ -169,6 +172,33 @@ func TestUserMessageHandlerMapsImageAccessErrorsToStableContracts(t *testing.T) 
 				t.Fatalf("image error response=%d body=%s", response.Code, response.Body.String())
 			}
 		})
+	}
+}
+
+type userHandlerNamedOrganizationFake struct {
+	userHandlerOrganizationFake
+}
+
+func (userHandlerNamedOrganizationFake) OrganizationNames(context.Context, []uint) (map[uint]string, error) {
+	return map[uint]string{10: "总部"}, nil
+}
+
+func TestUserMessageHandlerListsUserCategoriesWithOrganizationName(t *testing.T) {
+	categories := &adminCategoryStoreFake{list: []domain.MessageCategory{{ID: 3, OrganizationID: 10, Code: "ops", Name: "运维公告", Sort: 1, Enabled: true}}}
+	service := application.NewService(application.Dependencies{
+		Inbox:         &userHandlerInboxStoreFake{},
+		Categories:    categories,
+		Organizations: userHandlerNamedOrganizationFake{},
+	})
+	descriptor := findMessageRoute(t, Routes(service), http.MethodGet, "/api/user/messages/categories")
+	context, response := newGinRequest(t, http.MethodGet, "/api/user/messages/categories", "")
+	context.Set("userID", uint(7))
+	descriptor.Handler(context)
+	var payload struct {
+		Data CategoryListResponse `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil || response.Code != http.StatusOK || payload.Data.Total != 1 || len(payload.Data.Items) != 1 || payload.Data.Items[0].OrganizationName != "总部" || payload.Data.Items[0].Name != "运维公告" {
+		t.Fatalf("categories response=%d body=%s err=%v", response.Code, response.Body.String(), err)
 	}
 }
 

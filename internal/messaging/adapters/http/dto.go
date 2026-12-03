@@ -13,12 +13,15 @@ type MessageDTO struct {
 	ID               uint       `json:"id"`
 	LogicalID        string     `json:"logical_id"`
 	OrganizationID   uint       `json:"organization_id"`
+	OrganizationName string     `json:"organization_name"`
 	SenderID         uint       `json:"sender_id"`
 	CategoryID       uint       `json:"category_id"`
+	CategoryName     string     `json:"category_name"`
 	Kind             string     `json:"kind"`
 	Status           string     `json:"status"`
 	Title            string     `json:"title"`
 	BodyHTML         string     `json:"body_html"`
+	ImageIDs         []uint     `json:"image_ids,omitempty"`
 	PublishAt        *time.Time `json:"publish_at,omitempty"`
 	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
 	RevokedAt        *time.Time `json:"revoked_at,omitempty"`
@@ -30,13 +33,19 @@ type MessageDTO struct {
 func toMessageDTO(item application.InboxMessage) MessageDTO {
 	message := item.Message
 	bodyHTML := message.BodyHTML
+	var imageIDs []uint
+	if message.Status == domain.MessageStatusPublished && len(item.ImageIDs) > 0 {
+		imageIDs = append([]uint(nil), item.ImageIDs...)
+	}
 	if message.Status == domain.MessageStatusRevoked || message.Status == domain.MessageStatusExpired {
 		bodyHTML = ""
+		imageIDs = nil
 	}
 	return MessageDTO{
-		ID: message.ID, LogicalID: message.LogicalID, OrganizationID: message.OrganizationID, SenderID: message.SenderID,
-		CategoryID: message.CategoryID, Kind: string(message.Kind), Status: string(message.Status), Title: message.Title,
-		BodyHTML: bodyHTML, PublishAt: message.PublishAt, ExpiresAt: message.ExpiresAt, RevokedAt: message.RevokedAt,
+		ID: message.ID, LogicalID: message.LogicalID, OrganizationID: message.OrganizationID, OrganizationName: item.OrganizationName,
+		SenderID: message.SenderID, CategoryID: message.CategoryID, CategoryName: item.CategoryName, Kind: string(message.Kind),
+		Status: string(message.Status), Title: message.Title, BodyHTML: bodyHTML, ImageIDs: imageIDs,
+		PublishAt: message.PublishAt, ExpiresAt: message.ExpiresAt, RevokedAt: message.RevokedAt,
 		ReadAt: item.ReadAt, Read: item.ReadAt != nil, AggregateVersion: message.AggregateVersion,
 	}
 }
@@ -103,12 +112,19 @@ type PublishAnnouncementRequest struct {
 	ImageIDs []uint `json:"image_ids,omitempty"`
 }
 type MessageCategoryDTO struct {
-	ID             uint   `json:"id"`
-	OrganizationID uint   `json:"organization_id"`
-	Code           string `json:"code"`
-	Name           string `json:"name"`
-	Sort           int    `json:"sort"`
-	Enabled        bool   `json:"enabled"`
+	ID               uint   `json:"id"`
+	OrganizationID   uint   `json:"organization_id"`
+	OrganizationName string `json:"organization_name,omitempty"`
+	Code             string `json:"code"`
+	Name             string `json:"name"`
+	Sort             int    `json:"sort"`
+	Enabled          bool   `json:"enabled"`
+}
+
+func toUserCategoryDTO(item application.UserMessageCategory) MessageCategoryDTO {
+	dto := toCategoryDTO(item.Category)
+	dto.OrganizationName = item.OrganizationName
+	return dto
 }
 
 type CreateMessageCategoryRequest struct {

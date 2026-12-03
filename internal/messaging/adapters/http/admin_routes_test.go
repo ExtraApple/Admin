@@ -77,6 +77,9 @@ func (store *adminCategoryStoreFake) FindCategoryByCode(context.Context, uint, s
 func (store *adminCategoryStoreFake) ListCategories(context.Context, application.CategoryListQuery) ([]domain.MessageCategory, int64, error) {
 	return store.list, int64(len(store.list)), nil
 }
+func (store *adminCategoryStoreFake) ListCategoriesByIDs(context.Context, []uint) ([]domain.MessageCategory, error) {
+	return store.list, nil
+}
 func (store *adminCategoryStoreFake) UpdateCategory(_ context.Context, category domain.MessageCategory) error {
 	store.category = category
 	return nil

@@ -1,11 +1,12 @@
 package application
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"time"
-
 	"admin/internal/messaging/domain"
 )
 
@@ -132,8 +133,12 @@ func (service *Service) ListInbox(ctx context.Context, request InboxQueryRequest
 	if err != nil {
 		return InboxResult{}, err
 	}
-	items, total, err := service.inbox.ListInbox(ctx, InboxQuery{UserID: request.UserID, Memberships: memberships, RoleIDs: roleIDs, CategoryID: request.CategoryID, Read: request.Read, Keyword: request.Keyword, Now: service.clock.Now().UTC(), Offset: request.Offset, Limit: request.Limit})
+	now := service.clock.Now().UTC()
+	items, total, err := service.inbox.ListInbox(ctx, InboxQuery{UserID: request.UserID, Memberships: memberships, RoleIDs: roleIDs, CategoryID: request.CategoryID, Read: request.Read, Keyword: request.Keyword, Now: now, Offset: request.Offset, Limit: request.Limit})
 	if err != nil {
+		return InboxResult{}, err
+	}
+	if err := service.enrichInboxMessages(ctx, items, now); err != nil {
 		return InboxResult{}, err
 	}
 	return InboxResult{Items: items, Total: total}, nil
@@ -162,7 +167,206 @@ func (service *Service) GetInboxMessage(ctx context.Context, request InboxIdenti
 	if !visible {
 		return InboxMessage{}, ErrNotFound
 	}
-	return item, nil
+	items := []InboxMessage{item}
+	if err := service.enrichInboxMessages(ctx, items, now); err != nil {
+		return InboxMessage{}, err
+	}
+	return items[0], nil
+}
+
+type UserCategoryListRequest struct {
+	UserID  uint
+	RoleIDs []uint
+}
+
+func (service *Service) ListUserCategories(ctx context.Context, request UserCategoryListRequest) ([]UserMessageCategory, error) {
+	if service == nil || service.categories == nil || service.inbox == nil || service.organizations == nil {
+		return nil, ErrMessagingDependency
+	}
+	if request.UserID == 0 {
+		return nil, ErrInboxRequestInvalid
+	}
+	memberships, err := service.organizations.Memberships(ctx, request.UserID)
+	if err != nil {
+		return nil, err
+	}
+	membershipOrgIDs := make([]uint, 0, len(memberships))
+	orgSeen := make(map[uint]struct{}, len(memberships))
+	for _, membership := range memberships {
+		if membership.OrganizationID == 0 {
+			continue
+		}
+		if _, ok := orgSeen[membership.OrganizationID]; ok {
+			continue
+		}
+		orgSeen[membership.OrganizationID] = struct{}{}
+		membershipOrgIDs = append(membershipOrgIDs, membership.OrganizationID)
+	}
+	if len(membershipOrgIDs) == 0 {
+		return []UserMessageCategory{}, nil
+	}
+	roleIDs, err := service.currentRoleIDs(ctx, request.UserID, request.RoleIDs)
+	if err != nil {
+		return nil, err
+	}
+	enabledCategories, _, err := service.categories.ListCategories(ctx, CategoryListQuery{OrganizationIDs: membershipOrgIDs, EnabledOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	windowCategoryIDs, err := service.inbox.ListInboxCategoryIDs(ctx, InboxQuery{UserID: request.UserID, Memberships: memberships, RoleIDs: roleIDs, Now: service.clock.Now().UTC()})
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[uint]domain.MessageCategory, len(enabledCategories)+len(windowCategoryIDs))
+	for _, category := range enabledCategories {
+		byID[category.ID] = category
+	}
+	missingIDs := make([]uint, 0, len(windowCategoryIDs))
+	for _, categoryID := range windowCategoryIDs {
+		if categoryID == 0 {
+			continue
+		}
+		if _, exists := byID[categoryID]; !exists {
+			missingIDs = append(missingIDs, categoryID)
+		}
+	}
+	if len(missingIDs) > 0 {
+		extraCategories, err := service.categories.ListCategoriesByIDs(ctx, missingIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, category := range extraCategories {
+			byID[category.ID] = category
+		}
+	}
+	merged := make([]domain.MessageCategory, 0, len(byID))
+	orgIDs := make([]uint, 0, len(byID))
+	orgIDSeen := make(map[uint]struct{}, len(byID))
+	for _, category := range byID {
+		merged = append(merged, category)
+		if category.OrganizationID != 0 {
+			if _, ok := orgIDSeen[category.OrganizationID]; !ok {
+				orgIDSeen[category.OrganizationID] = struct{}{}
+				orgIDs = append(orgIDs, category.OrganizationID)
+			}
+		}
+	}
+	slices.SortFunc(merged, func(a, b domain.MessageCategory) int {
+		if a.OrganizationID != b.OrganizationID {
+			return cmp.Compare(a.OrganizationID, b.OrganizationID)
+		}
+		if a.Sort != b.Sort {
+			return cmp.Compare(a.Sort, b.Sort)
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	var orgNames map[uint]string
+	if len(orgIDs) > 0 {
+		if reader, ok := service.organizations.(OrganizationNamesReader); ok {
+			orgNames, err = reader.OrganizationNames(ctx, orgIDs)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	result := make([]UserMessageCategory, len(merged))
+	for index, category := range merged {
+		result[index] = UserMessageCategory{Category: category, OrganizationName: orgNames[category.OrganizationID]}
+	}
+	return result, nil
+}
+
+func (service *Service) enrichInboxMessages(ctx context.Context, items []InboxMessage, now time.Time) error {
+	if len(items) == 0 {
+		return nil
+	}
+	categoryIDs := make([]uint, 0, len(items))
+	categorySeen := make(map[uint]struct{}, len(items))
+	organizationIDs := make([]uint, 0, len(items))
+	organizationSeen := make(map[uint]struct{}, len(items))
+	publishedLogicalIDs := make([]string, 0, len(items))
+	logicalSeen := make(map[string]struct{}, len(items))
+	for index := range items {
+		message := items[index].Message
+		if message.CategoryID != 0 {
+			if _, ok := categorySeen[message.CategoryID]; !ok {
+				categorySeen[message.CategoryID] = struct{}{}
+				categoryIDs = append(categoryIDs, message.CategoryID)
+			}
+		}
+		if message.OrganizationID != 0 {
+			if _, ok := organizationSeen[message.OrganizationID]; !ok {
+				organizationSeen[message.OrganizationID] = struct{}{}
+				organizationIDs = append(organizationIDs, message.OrganizationID)
+			}
+		}
+		if isEffectivelyPublished(message, now) {
+			if message.LogicalID != "" {
+				if _, ok := logicalSeen[message.LogicalID]; !ok {
+					logicalSeen[message.LogicalID] = struct{}{}
+					publishedLogicalIDs = append(publishedLogicalIDs, message.LogicalID)
+				}
+			}
+		} else {
+			items[index].ImageIDs = nil
+		}
+	}
+	var categoryNames map[uint]string
+	if len(categoryIDs) > 0 && service.categories != nil {
+		categories, err := service.categories.ListCategoriesByIDs(ctx, categoryIDs)
+		if err != nil {
+			return err
+		}
+		categoryNames = make(map[uint]string, len(categories))
+		for _, category := range categories {
+			categoryNames[category.ID] = category.Name
+		}
+	}
+	var organizationNames map[uint]string
+	if len(organizationIDs) > 0 {
+		if reader, ok := service.organizations.(OrganizationNamesReader); ok {
+			names, err := reader.OrganizationNames(ctx, organizationIDs)
+			if err != nil {
+				return err
+			}
+			organizationNames = names
+		}
+	}
+	var boundImageIDs map[string][]uint
+	if len(publishedLogicalIDs) > 0 {
+		if reader, ok := service.files.(MessageImageIDsReader); ok {
+			images, err := reader.ListBoundMessageImageIDs(ctx, publishedLogicalIDs)
+			if err != nil {
+				return err
+			}
+			boundImageIDs = images
+		}
+	}
+	for index := range items {
+		message := items[index].Message
+		if categoryNames != nil {
+			items[index].CategoryName = categoryNames[message.CategoryID]
+		}
+		if organizationNames != nil {
+			items[index].OrganizationName = organizationNames[message.OrganizationID]
+		}
+		if isEffectivelyPublished(message, now) {
+			if boundImageIDs != nil {
+				if ids := boundImageIDs[message.LogicalID]; len(ids) > 0 {
+					items[index].ImageIDs = append([]uint(nil), ids...)
+				} else {
+					items[index].ImageIDs = nil
+				}
+			}
+		} else {
+			items[index].ImageIDs = nil
+		}
+	}
+	return nil
+}
+
+func isEffectivelyPublished(message domain.Message, now time.Time) bool {
+	return message.Status == domain.MessageStatusPublished && (message.ExpiresAt == nil || message.ExpiresAt.After(now))
 }
 
 type InboxIdentityRequest struct {

@@ -1,10 +1,11 @@
 import { useCallback, useMemo, useState } from 'react';
-import { FileClock, Menu as MenuIcon, Network, Route, Shield, ShieldCheck, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
+import { Bell, FileClock, Menu as MenuIcon, Network, Route, Shield, ShieldCheck, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
 import type { UserContext } from './models';
 import { canAccessAuditLogs, canAccessAuthorizationOverview, canAccessAuthorizationRisks, canAccessModule, hasPermission, type ManagementModule } from './navigation';
 
-export type WorkbenchGroupId = 'authorization-review' | 'identity-organization' | 'configuration-management' | 'audit';
+export type WorkbenchGroupId = 'message-center' | 'authorization-review' | 'identity-organization' | 'configuration-management' | 'audit';
 export type WorkbenchModuleKey =
+  | 'messages'
   | 'authorization-overview'
   | 'authorization-risks'
   | 'roles'
@@ -31,6 +32,11 @@ type NavigationItem = WorkbenchItem & {
 type NavigationGroup = Omit<WorkbenchGroup, 'items'> & { items: NavigationItem[] };
 
 const navigationGroups: NavigationGroup[] = [
+  {
+    id: 'message-center', label: '消息中心', items: [
+      { to: '/messages', label: '我的通知', icon: Bell, canAccess: context => !!context, matchDescendants: true },
+    ],
+  },
   {
     id: 'authorization-review', label: '授权核对', items: [
       { to: '/authorization-overview', label: '授权总览', icon: ShieldCheck, canAccess: canAccessAuthorizationOverview },
@@ -60,6 +66,7 @@ const navigationGroups: NavigationGroup[] = [
 const managementModules: ManagementModule[] = ['roles', 'users', 'organizations', 'menus', 'apis'];
 
 const moduleCatalog: Record<WorkbenchModuleKey, { label: string; rootPath: string; canAccess: (context: UserContext | null) => boolean }> = {
+  messages: { label: '我的通知', rootPath: '/messages', canAccess: context => !!context },
   'authorization-overview': { label: '授权总览', rootPath: '/authorization-overview', canAccess: canAccessAuthorizationOverview },
   'authorization-risks': { label: '风险清单', rootPath: '/authorization-risks', canAccess: canAccessAuthorizationRisks },
   roles: { label: '角色管理', rootPath: '/roles', canAccess: context => canAccessModule(context, 'roles') },
@@ -143,6 +150,23 @@ function matchWorkbenchRoute(pathname: string): MatchedRoute {
   }
 
   const segments = normalized.slice(1).split('/');
+  if (segments[0] === 'messages') {
+    if (segments.length === 1) {
+      return {
+        key: 'messages',
+        breadcrumbs: [root, { label: '消息中心' }, { label: '我的通知' }],
+        canAccess: context => !!context,
+      };
+    }
+    if (segments.length === 2 && /^[1-9]\d*$/.test(segments[1])) {
+      const id = decodeSegment(segments[1]);
+      return {
+        key: 'messages',
+        breadcrumbs: [root, { label: '消息中心' }, { label: '我的通知', to: '/messages' }, { label: `#${id}` }],
+        canAccess: context => !!context,
+      };
+    }
+  }
   if (segments[0] === 'roles') {
     if (segments.length === 1) {
       return { key: 'roles', breadcrumbs: [root, { label: '角色管理' }], canAccess: context => canAccessModule(context, 'roles') };
@@ -260,6 +284,7 @@ export function getWorkbenchGroups(context: UserContext | null): WorkbenchGroup[
 
 export function getInitialOpenGroups(groups: WorkbenchGroup[], _pathname?: string): Record<WorkbenchGroupId, boolean> {
   const openGroups: Record<WorkbenchGroupId, boolean> = {
+    'message-center': false,
     'authorization-review': false,
     'identity-organization': false,
     'configuration-management': false,

@@ -238,3 +238,59 @@ export interface AuthorizationRiskSummary { items: AuthorizationRisk[]; total: n
 export interface AuthorizationOverview { scope: AuthorizationOverviewScope; summary: AuthorizationOverviewSummary; risks: AuthorizationRiskSummary }
 export interface AuthorizationRiskPage { scope: AuthorizationOverviewScope; list: AuthorizationRisk[]; total: number; page: number; size: number }
 export interface AuthorizationRiskQuery { page?: number; size?: number; kind?: AuthorizationRiskKind; resource?: AuthorizationRiskResource; keyword?: string }
+
+export type MessageStatus = 'draft' | 'scheduled' | 'published' | 'expired' | 'revoked';
+export interface UserMessage {
+  id: number;
+  logical_id: string;
+  organization_id: number;
+  organization_name: string;
+  sender_id: number;
+  category_id: number;
+  category_name: string;
+  kind: 'announcement';
+  status: MessageStatus;
+  title: string;
+  body_html: string;
+  image_ids?: number[];
+  publish_at?: string;
+  expires_at?: string;
+  revoked_at?: string;
+  read_at?: string;
+  read: boolean;
+  aggregate_version: number;
+}
+export interface UserMessageInboxPage {
+  items: UserMessage[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+export interface UnreadMessageCount {
+  announcement: number;
+  total: number;
+}
+export interface UserMessageCategory {
+  id: number;
+  organization_id: number;
+  organization_name?: string;
+  code: string;
+  name: string;
+  sort: number;
+  enabled: boolean;
+}
+export interface UserMessageCategoryList {
+  items: UserMessageCategory[];
+  total: number;
+}
+export interface MessageWebSocketTicket {
+  ticket: string;
+  expires_in: number;
+}
+export interface UserMessageQuery {
+  page?: number;
+  size?: number;
+  read?: boolean;
+  category_id?: number;
+  keyword?: string;
+}

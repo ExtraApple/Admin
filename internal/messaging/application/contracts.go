@@ -40,6 +40,12 @@ type UserRoleIDsReader interface {
 	RoleIDs(context.Context, uint) ([]uint, error)
 }
 
+// OrganizationNamesReader is an optional facet used to resolve display names
+// for organizations referenced by visible inbox announcements and categories.
+type OrganizationNamesReader interface {
+	OrganizationNames(context.Context, []uint) (map[uint]string, error)
+}
+
 // OrganizationMembership captures the current membership instant used to
 // initialize first-visible announcement state.
 type OrganizationMembership struct {
@@ -66,6 +72,12 @@ type MessageImageFiles interface {
 	UploadMessageImage(context.Context, MessageImageUpload) (TemporaryMessageImage, error)
 	BindMessageImages(context.Context, MessageImageBinding) error
 	OpenMessageImage(context.Context, VisibleMessageImage) (MessageImageContent, error)
+}
+
+// MessageImageIDsReader is an optional facet used to resolve ordered validated
+// bound image IDs for published announcements without exposing storage details.
+type MessageImageIDsReader interface {
+	ListBoundMessageImageIDs(context.Context, []string) (map[string][]uint, error)
 }
 
 // MessageImageUpload is an unbound image owned by its uploader until binding.

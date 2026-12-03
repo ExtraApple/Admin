@@ -22,7 +22,7 @@ const configurationAdministrator: UserContext = {
   permissions: [...administrator.permissions, 'admin.menus.get', 'admin.apis.get'],
   menus: [...administrator.menus, moduleMenu('menus'), moduleMenu('apis')],
 };
-const allClosed = { 'authorization-review': false, 'identity-organization': false, 'configuration-management': false, 'audit': false };
+const allClosed = { 'message-center': false, 'authorization-review': false, 'identity-organization': false, 'configuration-management': false, 'audit': false };
 
 function visibleEntries(context: UserContext | null) {
   return getWorkbenchGroups(context).map(group => ({ id: group.id, routes: group.items.map(item => item.to) }));
@@ -43,17 +43,21 @@ describe('permission-filtered workbench groups', () => {
     expect(groups.some(group => group.id === 'authorization-review')).toBe(expected.length > 0);
   });
 
-  it('requires both module read permission and its real visible menu, then removes empty groups', () => {
+  it('requires both module read permission and its real visible menu, then removes empty management groups while keeping message-center for all authenticated users', () => {
     const usersOnly = { ...restrictedContext, permissions: ['admin.users.get', 'admin.roles.get'], menus: [moduleMenu('users'), moduleMenu('organizations')] };
     expect(visibleEntries(usersOnly)).toEqual([
+      { id: 'message-center', routes: ['/messages'] },
       { id: 'identity-organization', routes: ['/users'] },
     ]);
-    expect(visibleEntries(restrictedContext)).toEqual([]);
+    expect(visibleEntries(restrictedContext)).toEqual([
+      { id: 'message-center', routes: ['/messages'] },
+    ]);
     expect(getWorkbenchGroups(null)).toEqual([]);
   });
 
   it('exposes configuration management only with the real menu and module permissions', () => {
     expect(visibleEntries(configurationAdministrator)).toEqual([
+      { id: 'message-center', routes: ['/messages'] },
       { id: 'authorization-review', routes: ['/authorization-overview', '/authorization-risks'] },
       { id: 'identity-organization', routes: ['/roles', '/users', '/organizations'] },
       { id: 'configuration-management', routes: ['/menus', '/apis'] },
@@ -71,11 +75,11 @@ describe('permission-filtered workbench groups', () => {
     { description: 'lookalike backend path', permissions: ['admin.users.get'], menus: [moduleMenu('users', { path: '/system/users-disabled' })] },
     { description: 'ungranted menu permission', permissions: ['admin.users.get'], menus: [moduleMenu('users', { permission_code: 'admin.users.private.get' })] },
   ])('hides the identity group for $description', ({ permissions, menus }) => {
-    expect(getWorkbenchGroups({ ...restrictedContext, permissions, menus }).map(group => group.id)).toEqual([]);
+    expect(getWorkbenchGroups({ ...restrictedContext, permissions, menus }).map(group => group.id)).toEqual(['message-center']);
   });
 
   it('keeps backend admin fallback without inventing menus, and honors existing nested-menu access', () => {
-    expect(getWorkbenchGroups({ ...administrator, menus: [] }).map(group => group.id)).toEqual(['authorization-review', 'audit']);
+    expect(getWorkbenchGroups({ ...administrator, menus: [] }).map(group => group.id)).toEqual(['message-center', 'authorization-review', 'audit']);
     const nested = { ...restrictedContext, permissions: ['admin.users.get'], menus: [moduleMenu('users', { path: '/system', type: 1, permission_code: '', children: [moduleMenu('users')] })] };
     expect(getWorkbenchGroups(nested).find(group => group.id === 'identity-organization')?.items.map(item => item.to)).toEqual(['/users']);
   });
@@ -84,21 +88,30 @@ describe('permission-filtered workbench groups', () => {
 describe('workbench initialization, breadcrumbs, and route resolution', () => {
   it('opens all visible groups by default and keeps hidden groups closed regardless of route', () => {
     expect(getInitialOpenGroups(getWorkbenchGroups(administrator), '/users/7')).toEqual({
+      'message-center': true,
       'authorization-review': true,
       'identity-organization': true,
       'configuration-management': false,
       audit: true,
     });
     expect(getInitialOpenGroups(getWorkbenchGroups(configurationAdministrator), '/profile')).toEqual({
+      'message-center': true,
       'authorization-review': true,
       'identity-organization': true,
       'configuration-management': true,
       audit: true,
     });
-    expect(getInitialOpenGroups(getWorkbenchGroups(restrictedContext), '/unknown')).toEqual(allClosed);
+    expect(getInitialOpenGroups(getWorkbenchGroups(restrictedContext), '/unknown')).toEqual({
+      ...allClosed,
+      'message-center': true,
+    });
+    expect(getInitialOpenGroups(getWorkbenchGroups(null), '/unknown')).toEqual(allClosed);
   });
 
   it.each([
+    ['/messages', [{ label: '工作台', to: '/' }, { label: '消息中心' }, { label: '我的通知' }]],
+    ['/messages/42', [{ label: '工作台', to: '/' }, { label: '消息中心' }, { label: '我的通知', to: '/messages' }, { label: '#42' }]],
+    ['/messages/not-an-id', [{ label: '工作台', to: '/' }, { label: '页面不存在' }]],
     ['/authorization-overview', [{ label: '工作台', to: '/' }, { label: '授权总览' }]],
     ['/authorization-risks', [{ label: '工作台', to: '/' }, { label: '风险清单' }]],
     ['/roles', [{ label: '工作台', to: '/' }, { label: '角色管理' }]],
@@ -137,6 +150,10 @@ describe('workbench initialization, breadcrumbs, and route resolution', () => {
     expect(resolveWorkbenchModule('/roles/3/unknown', administrator)).toBeNull();
     expect(resolveWorkbenchModule('/apis/42', configurationAdministrator)).toBeNull();
     expect(resolveWorkbenchModule('/profile', restrictedContext)?.key).toBe('profile');
+    expect(resolveWorkbenchModule('/messages', restrictedContext)?.key).toBe('messages');
+    expect(resolveWorkbenchModule('/messages/42', restrictedContext)?.key).toBe('messages');
+    expect(resolveWorkbenchModule('/messages/abc', restrictedContext)).toBeNull();
+    expect(resolveWorkbenchModule('/messages', null)).toBeNull();
     expect(resolveWorkbenchModule('/roles/new', listOnlyRoles)).toBeNull();
     expect(resolveWorkbenchModule('/roles/new', { ...listOnlyRoles, permissions: ['admin.roles.get', 'admin.roles.post'] })?.key).toBe('roles');
     expect(resolveWorkbenchModule('/users/new', { ...restrictedContext, permissions: ['admin.users.get'], menus: [moduleMenu('users')] })).toBeNull();
@@ -225,8 +242,9 @@ describe('mounted workbench navigation state', () => {
 
   it('retains manual collapse choices when permissions temporarily disappear and return', () => {
     render(restrictedContext, '/profile');
-    expect(container.querySelector('button[data-group]')).toBeNull();
+    expect(Array.from(container.querySelectorAll('button[data-group]')).map(el => el.getAttribute('data-group'))).toEqual(['message-center']);
     render(administrator, '/users/7');
+    expectExpanded('message-center', true);
     expectExpanded('authorization-review', true);
     expectExpanded('identity-organization', true);
     act(() => button('identity-organization').click());

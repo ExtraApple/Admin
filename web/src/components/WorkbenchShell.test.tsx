@@ -144,6 +144,8 @@ function buildRouter(initialEntries: string[]) {
       path: '/',
       element: <WorkbenchShell />,
       children: [
+        { path: 'messages', element: <h1>我的通知内容</h1> },
+        { path: 'messages/:id', element: <h1>通知详情内容</h1> },
         { path: 'authorization-overview', element: <h1>授权总览内容</h1> },
         { path: 'roles', element: <h1>角色列表内容</h1> },
         { path: 'roles/:id', element: <h1>角色详情内容</h1> },
@@ -173,7 +175,22 @@ describe('WorkbenchShell navigation, breadcrumbs, and opened-page tab bar', () =
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('avatar', { headers: { 'Content-Type': 'image/png' } })));
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/user/messages/unread-count')) {
+        return new Response(JSON.stringify({ code: 200, error_code: '', msg: 'success', data: { announcement: 2, total: 2 } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/user/messages/ws-ticket')) {
+        return new Response(JSON.stringify({ code: 503, error_code: 'MSG_WEBSOCKET_UNAVAILABLE', msg: 'message WebSocket is unavailable', data: null }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('avatar', { headers: { 'Content-Type': 'image/png' } });
+    }));
     window.AdminWorkbenchTheme = {
       getSnapshot: () => themeSnapshot,
       subscribe: () => () => {},
@@ -379,5 +396,24 @@ describe('WorkbenchShell navigation, breadcrumbs, and opened-page tab bar', () =
     });
     const disabledPinItem = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(el => el.textContent?.trim() === '固定当前页签')!;
     expect(disabledPinItem.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('renders topbar notification bell dot without numeric badge, sidebar message-center without badge, and messages breadcrumbs/tab', async () => {
+    const router = buildRouter(['/messages/42?read=false']);
+    await act(async () => shellRoot.render(<RouterProvider router={router} />));
+
+    const crumbs = Array.from(shellContainer.querySelectorAll('.ui-breadcrumb-list li:not([aria-hidden="true"])')).map(el => el.textContent);
+    expect(crumbs).toEqual(['工作台', '消息中心', '我的通知', '#42']);
+    expect(tabKeys()).toEqual(['messages']);
+
+    const sidebarMessagesLink = shellContainer.querySelector<HTMLAnchorElement>('a[href="/messages"]')!;
+    expect(sidebarMessagesLink.textContent?.trim()).toBe('我的通知');
+    expect(sidebarMessagesLink.getAttribute('aria-current')).toBe('page');
+
+    const bellButton = shellContainer.querySelector<HTMLButtonElement>('.msg-bell-trigger')!;
+    expect(bellButton.dataset.unread).toBe('true');
+    expect(bellButton.textContent?.trim()).toBe('');
+    expect(bellButton.getAttribute('aria-label')).toBe('通知公告，2 条未读');
+    expect(bellButton.querySelector('[data-testid="message-bell-dot"]')).not.toBeNull();
   });
 });

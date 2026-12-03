@@ -75,6 +75,27 @@ describe('workbench opened-page tab state machine', () => {
     expect(tabs).toEqual([{ key: 'profile', label: '个人资料', rootPath: '/profile', url: '/profile', pinned: false }]);
   });
 
+  it('deduplicates /messages and /messages/:id under one module tab, replaces no-management fallback, and survives permission revocations', () => {
+    let tabs: WorkbenchTab[] = [];
+    tabs = syncVisitedTab(tabs, resolveWorkbenchTab('/', '', plainUser));
+    expect(tabs.map(tab => tab.key)).toEqual(['no-management']);
+
+    tabs = syncVisitedTab(tabs, resolveWorkbenchTab('/messages', '?read=false', plainUser));
+    expect(tabs).toEqual([{ key: 'messages', label: '我的通知', rootPath: '/messages', url: '/messages?read=false', pinned: false }]);
+
+    tabs = syncVisitedTab(tabs, resolveWorkbenchTab('/messages/42', '?read=false&page=2', plainUser));
+    expect(tabs).toEqual([{ key: 'messages', label: '我的通知', rootPath: '/messages', url: '/messages/42?read=false&page=2', pinned: false }]);
+
+    // Revisiting /no-management while messages tab exists keeps only messages.
+    tabs = syncVisitedTab(tabs, resolveWorkbenchTab('/no-management', '', plainUser));
+    expect(tabs.map(tab => tab.key)).toEqual(['messages']);
+
+    // Messages tab can be pinned and survives losing management permissions.
+    tabs = togglePinTab(tabs, 'messages');
+    expect(tabs[0].pinned).toBe(true);
+    expect(pruneUnauthorizedTabs(tabs, plainUser)).toEqual(tabs);
+  });
+
   it('prevents closing the last remaining tab and disables batch close', () => {
     const single: WorkbenchTab[] = [{ key: 'roles', label: '角色管理', rootPath: '/roles', url: '/roles', pinned: false }];
     expect(canCloseTab(single, 'roles')).toBe(false);

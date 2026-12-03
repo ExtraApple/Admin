@@ -38,6 +38,10 @@ func (store *visibleImageInboxFake) CountUnreadInbox(context.Context, applicatio
 	panic("unused")
 }
 
+func (*visibleImageInboxFake) ListInboxCategoryIDs(context.Context, application.InboxQuery) ([]uint, error) {
+	return nil, nil
+}
+
 type visibleMessageImageFilesFake struct {
 	request application.VisibleMessageImage
 	calls   int

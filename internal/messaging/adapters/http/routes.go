@@ -33,6 +33,7 @@ func Routes(service *application.Service) []routecatalog.Descriptor {
 	h := &handler{service: service}
 	return []routecatalog.Descriptor{
 		messageRoute(http.MethodGet, "/api/user/messages", "List User Messages", routecatalog.Authenticated, h.listInbox, nil, InboxResponse{}),
+		messageRoute(http.MethodGet, "/api/user/messages/categories", "List User Message Categories", routecatalog.Authenticated, h.listUserCategories, nil, CategoryListResponse{}),
 		messageRoute(http.MethodGet, "/api/user/messages/unread-count", "Count Unread Messages", routecatalog.Authenticated, h.unreadCount, nil, UnreadCountResponse{}),
 		messageRoute(http.MethodGet, "/api/user/messages/:id", "Get User Message", routecatalog.Authenticated, h.getMessage, nil, MessageDTO{}),
 		messageRoute(http.MethodPut, "/api/user/messages/:id/read", "Mark Message Read", routecatalog.Authenticated, h.markRead, nil, nil),
@@ -207,6 +208,23 @@ func (h *handler) listInbox(c *gin.Context) {
 		return
 	}
 	messageSuccess(c, InboxResponse{Items: toMessageDTOs(result.Items), Total: result.Total, Offset: request.Offset, Limit: request.Limit})
+}
+
+func (h *handler) listUserCategories(c *gin.Context) {
+	if h.service == nil {
+		writeMessageError(c, application.ErrMessagingDependency)
+		return
+	}
+	categories, err := h.service.ListUserCategories(c.Request.Context(), application.UserCategoryListRequest{UserID: c.GetUint("userID")})
+	if err != nil {
+		writeMessageError(c, err)
+		return
+	}
+	items := make([]MessageCategoryDTO, len(categories))
+	for index, item := range categories {
+		items[index] = toUserCategoryDTO(item)
+	}
+	messageSuccess(c, CategoryListResponse{Items: items, Total: int64(len(items))})
 }
 
 func (h *handler) unreadCount(c *gin.Context) {

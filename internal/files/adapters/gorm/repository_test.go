@@ -2,9 +2,9 @@ package gormadapter_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
-
 	"admin/internal/files"
 	gormadapter "admin/internal/files/adapters/gorm"
 	"admin/internal/files/application"
@@ -94,5 +94,48 @@ func TestRepositoryHidesMessageImagesFromOrdinaryFindByID(t *testing.T) {
 	}
 	if _, err := repository.FindByID(context.Background(), image.ID); err != application.ErrFileNotFound {
 		t.Fatalf("ordinary find error = %v, want ErrFileNotFound", err)
+	}
+}
+
+func TestRepositoryListsBoundValidatedMessageImageIDsInAscendingOrder(t *testing.T) {
+	db := testutil.OpenIsolatedSQLite(t)
+	if err := db.AutoMigrate(files.Models()...); err != nil {
+		t.Fatalf("migrate Files models: %v", err)
+	}
+	repository := gormadapter.NewRepository(db)
+	ctx := context.Background()
+
+	empty, err := repository.ListBoundMessageImageIDs(ctx, []string{"", ""})
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty ListBoundMessageImageIDs = %#v err=%v", empty, err)
+	}
+
+	validA1 := domain.File{Name: "a1.jpg", Bucket: "files", ObjectName: "message-images/a1.jpg", ContentType: "image/jpeg", Purpose: string(uploadsecurity.PurposeMessageImage), LogicalMessageID: "logical-a", ValidationStatus: domain.ValidationStatusValidated}
+	validA2 := domain.File{Name: "a2.png", Bucket: "files", ObjectName: "message-images/a2.png", ContentType: "image/png", Purpose: string(uploadsecurity.PurposeMessageImage), LogicalMessageID: "logical-a", ValidationStatus: domain.ValidationStatusValidated}
+	validB1 := domain.File{Name: "b1.webp", Bucket: "files", ObjectName: "message-images/b1.webp", ContentType: "image/webp", Purpose: string(uploadsecurity.PurposeMessageImage), LogicalMessageID: "logical-b", ValidationStatus: domain.ValidationStatusValidated}
+	unvalidated := domain.File{Name: "unv.png", Bucket: "files", ObjectName: "message-images/unv.png", ContentType: "image/png", Purpose: string(uploadsecurity.PurposeMessageImage), LogicalMessageID: "logical-a", ValidationStatus: domain.ValidationStatusLegacyUnverified}
+	nonImage := domain.File{Name: "doc.pdf", Bucket: "files", ObjectName: "message-images/doc.pdf", ContentType: "application/pdf", Purpose: string(uploadsecurity.PurposeMessageImage), LogicalMessageID: "logical-a", ValidationStatus: domain.ValidationStatusValidated}
+	managed := domain.File{Name: "m.png", Bucket: "files", ObjectName: "m.png", ContentType: "image/png", Purpose: string(uploadsecurity.PurposeManagedFile), LogicalMessageID: "logical-a", ValidationStatus: domain.ValidationStatusValidated}
+	queued := domain.File{Name: "q.png", Bucket: "files", ObjectName: "message-images/q.png", ContentType: "image/png", Purpose: string(uploadsecurity.PurposeMessageImage), LogicalMessageID: "logical-a", ValidationStatus: domain.ValidationStatusValidated}
+	unbound := domain.File{Name: "u.png", Bucket: "files", ObjectName: "message-images/u.png", ContentType: "image/png", Purpose: string(uploadsecurity.PurposeMessageImage), LogicalMessageID: "", ValidationStatus: domain.ValidationStatusValidated}
+	for _, file := range []*domain.File{&validA1, &validA2, &validB1, &unvalidated, &nonImage, &managed, &queued, &unbound} {
+		if err := repository.CreateMessageImage(ctx, file); err != nil {
+			t.Fatalf("create file %s: %v", file.Name, err)
+		}
+	}
+	if err := db.Create(&files.MessageImageCleanupJob{FileID: queued.ID, Bucket: queued.Bucket, ObjectName: queued.ObjectName, ObjectKeyHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Status: "pending"}).Error; err != nil {
+		t.Fatalf("create cleanup job: %v", err)
+	}
+
+	got, err := repository.ListBoundMessageImageIDs(ctx, []string{"logical-a", "logical-b", "logical-a", "", "logical-missing"})
+	if err != nil {
+		t.Fatalf("ListBoundMessageImageIDs() err = %v", err)
+	}
+	want := map[string][]uint{
+		"logical-a": {validA1.ID, validA2.ID},
+		"logical-b": {validB1.ID},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ListBoundMessageImageIDs() = %#v, want %#v", got, want)
 	}
 }

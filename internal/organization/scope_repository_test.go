@@ -85,3 +85,24 @@ func TestScopeReaderReturnsOnlySortedUniqueCurrentMembersOfRequestedRoots(t *tes
 		}
 	}
 }
+
+func TestScopeReaderResolvesOrganizationNamesByIDs(t *testing.T) {
+	fixture := newTopologyFixture(t)
+	ctx := context.Background()
+	reader := organization.NewScopeReader(fixture.repository, organization.NewHierarchy(fixture.repository))
+	empty, err := reader.OrganizationNames(ctx, []uint{0})
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty OrganizationNames = %#v err=%v", empty, err)
+	}
+	got, err := reader.OrganizationNames(ctx, []uint{fixture.child.ID, fixture.root.ID, fixture.child.ID, 999999})
+	if err != nil {
+		t.Fatalf("OrganizationNames() err = %v", err)
+	}
+	want := map[uint]string{
+		fixture.root.ID:  fixture.root.Name,
+		fixture.child.ID: fixture.child.Name,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("OrganizationNames() = %#v, want %#v", got, want)
+	}
+}

@@ -27,6 +27,7 @@ func TestMessagingRouteDescriptorsCoverAllConfiguredHTTPAndWebSocketEntrypoints(
 	}
 	want := map[string]bool{
 		"GET /api/user/messages":                          true,
+		"GET /api/user/messages/categories":               true,
 		"GET /api/user/messages/unread-count":             true,
 		"GET /api/user/messages/:id":                      true,
 		"PUT /api/user/messages/:id/read":                 true,
@@ -72,6 +73,22 @@ func TestMessagingRouteDescriptorsCoverAllConfiguredHTTPAndWebSocketEntrypoints(
 	ticket := findMessageRoute(t, catalog.Snapshot(), http.MethodPost, "/api/user/messages/ws-ticket")
 	if ticket.Access != routecatalog.Authenticated {
 		t.Fatalf("ticket route access = %v, want Authenticated", ticket.Access)
+	}
+	categories := findMessageRoute(t, catalog.Snapshot(), http.MethodGet, "/api/user/messages/categories")
+	if categories.Access != routecatalog.Authenticated {
+		t.Fatalf("categories route access = %v, want Authenticated", categories.Access)
+	}
+	categoriesIndex, detailIndex := -1, -1
+	for index, descriptor := range Routes(nil) {
+		if descriptor.Method == http.MethodGet && descriptor.Path == "/api/user/messages/categories" {
+			categoriesIndex = index
+		}
+		if descriptor.Method == http.MethodGet && descriptor.Path == "/api/user/messages/:id" {
+			detailIndex = index
+		}
+	}
+	if categoriesIndex < 0 || detailIndex < 0 || categoriesIndex >= detailIndex {
+		t.Fatalf("categories route must be registered before :id route: categories=%d detail=%d", categoriesIndex, detailIndex)
 	}
 	for _, descriptor := range catalog.Snapshot() {
 		if descriptor.Access < routecatalog.Public || descriptor.Access > routecatalog.PermissionControlled {

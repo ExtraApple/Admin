@@ -8,6 +8,6 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // Trailing slashes keep the SPA route /apis from matching the /api proxy.
-  server: { proxy: { '/api/': { target, changeOrigin: true }, '/avatars/': { target, changeOrigin: true }, '/docs/': { target, changeOrigin: true } } },
+  server: { proxy: { '/api/': { target, changeOrigin: true, ws: true }, '/avatars/': { target, changeOrigin: true }, '/docs/': { target, changeOrigin: true } } },
   test: { environment: 'node', clearMocks: true },
 });

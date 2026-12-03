@@ -23,7 +23,13 @@ import type {
   MenuCreateInput,
   MenuSyncRequest,
   MenuUpdateInput,
+  MessageWebSocketTicket,
+  UnreadMessageCount,
   UserInfo,
+  UserMessage,
+  UserMessageCategoryList,
+  UserMessageInboxPage,
+  UserMessageQuery,
 } from './models';
 export interface FieldError { field: string; error_code: string; message: string }
 export interface SafeErrorData { remaining_attempts?: number; retry_after_seconds?: number }
@@ -160,6 +166,16 @@ function menuPath(id: number): string {
 function apiPath(id: number): string {
   return `/api/admin/apis/${encodeURIComponent(String(id))}`;
 }
+function userMessagesPath(query: UserMessageQuery = {}): string {
+  const params = new URLSearchParams();
+  if (query.page && query.page > 0) params.set('page', String(query.page));
+  if (query.size && query.size > 0) params.set('size', String(query.size));
+  if (typeof query.read === 'boolean') params.set('read', String(query.read));
+  if (query.category_id && query.category_id > 0) params.set('category_id', String(query.category_id));
+  if (query.keyword?.trim()) params.set('keyword', query.keyword.trim());
+  const search = params.toString();
+  return search ? `/api/user/messages?${search}` : '/api/user/messages';
+}
 
 export const api = {
   get: <T>(path: string) => request<T>(path, 'GET', undefined, 'json'),
@@ -207,5 +223,19 @@ export const api = {
     resend: () => request<void>('/api/user/email-verifications', 'POST', undefined, 'json'),
     confirm: (token: string) => request<UserInfo>('/api/user/email-verifications/confirm', 'POST', { token }, 'json'),
     cancel: (pendingEmail: string) => request<UserInfo>('/api/user/email-verifications/cancel', 'POST', { pending_email: pendingEmail }, 'json'),
+  },
+  messages: {
+    list: (query: UserMessageQuery = {}, options?: Pick<RequestOptions, 'signal'>) =>
+      request<UserMessageInboxPage>(userMessagesPath(query), 'GET', undefined, 'json', options),
+    get: (id: number, options?: Pick<RequestOptions, 'signal'>) =>
+      request<UserMessage>(`/api/user/messages/${encodeURIComponent(String(id))}`, 'GET', undefined, 'json', options),
+    markRead: (id: number, options?: Pick<RequestOptions, 'signal'>) =>
+      request<void>(`/api/user/messages/${encodeURIComponent(String(id))}/read`, 'PUT', undefined, 'json', options),
+    unreadCount: (options?: Pick<RequestOptions, 'signal'>) =>
+      request<UnreadMessageCount>('/api/user/messages/unread-count', 'GET', undefined, 'json', options),
+    categories: (options?: Pick<RequestOptions, 'signal'>) =>
+      request<UserMessageCategoryList>('/api/user/messages/categories', 'GET', undefined, 'json', options),
+    issueWebSocketTicket: (options?: Pick<RequestOptions, 'signal'>) =>
+      request<MessageWebSocketTicket>('/api/user/messages/ws-ticket', 'POST', undefined, 'json', options),
   },
 };

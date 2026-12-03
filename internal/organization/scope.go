@@ -15,6 +15,7 @@ type ScopeReader interface {
 	CurrentMemberUserIDs(context.Context, uint) ([]uint, error)
 	CurrentMemberUserIDsByOrganizations(context.Context, []uint) ([]uint, error)
 	WithLockedHierarchy(context.Context, func(context.Context) error) error
+	OrganizationNames(context.Context, []uint) (map[uint]string, error)
 }
 
 type scopeReader struct {
@@ -102,4 +103,20 @@ func (reader *scopeReader) CurrentMemberUserIDs(ctx context.Context, organizatio
 
 func (reader *scopeReader) CurrentMemberUserIDsByOrganizations(ctx context.Context, organizationIDs []uint) ([]uint, error) {
 	return reader.repository.CurrentMemberUserIDsByOrganizations(ctx, organizationIDs)
+}
+
+func (reader *scopeReader) OrganizationNames(ctx context.Context, ids []uint) (map[uint]string, error) {
+	ids = uniqueIDs(ids)
+	if len(ids) == 0 {
+		return map[uint]string{}, nil
+	}
+	units, err := reader.repository.ListUnitsByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[uint]string, len(units))
+	for _, unit := range units {
+		names[unit.ID] = unit.Name
+	}
+	return names, nil
 }

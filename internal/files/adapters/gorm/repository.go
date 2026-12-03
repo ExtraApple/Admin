@@ -80,6 +80,44 @@ func (r *Repository) FindMessageImage(ctx context.Context, id uint) (domain.File
 	return toDomain(record), nil
 }
 
+func (r *Repository) ListBoundMessageImageIDs(ctx context.Context, logicalMessageIDs []string) (map[string][]uint, error) {
+	uniqueIDs := make([]string, 0, len(logicalMessageIDs))
+	seen := make(map[string]struct{}, len(logicalMessageIDs))
+	for _, id := range logicalMessageIDs {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		uniqueIDs = append(uniqueIDs, id)
+	}
+	result := make(map[string][]uint, len(uniqueIDs))
+	if len(uniqueIDs) == 0 {
+		return result, nil
+	}
+	var records []files.File
+	if err := r.connection(ctx).Model(&files.File{}).
+		Select("id, logical_message_id").
+		Where("purpose = ?", "message_image").
+		Where("logical_message_id IN ?", uniqueIDs).
+		Where("validation_status = ?", domain.ValidationStatusValidated).
+		Where("content_type IN ?", []string{"image/jpeg", "image/png", "image/webp"}).
+		Where("NOT EXISTS (SELECT 1 FROM message_image_cleanup_jobs AS job WHERE job.file_id = files.id)").
+		Order("id asc").
+		Find(&records).Error; err != nil {
+		return nil, err
+	}
+	for _, record := range records {
+		if record.ID == 0 || record.LogicalMessageID == "" {
+			continue
+		}
+		result[record.LogicalMessageID] = append(result[record.LogicalMessageID], record.ID)
+	}
+	return result, nil
+}
+
 func (r *Repository) BindMessageImages(ctx context.Context, request application.MessageImageBindRequest) error {
 	if request.ActorID == 0 || request.MessageLogicalID == "" || len(request.ImageIDs) == 0 {
 		return application.ErrStateConflict

@@ -165,6 +165,19 @@ func TestRepositoryEnforces100ItemInboxRetentionWindowAcrossQueriesAndIsolation(
 	if err != nil || categoryTotal != 0 || len(byCategory) != 0 {
 		t.Fatalf("category filter recalled slid-out announcement: items=%#v total=%d err=%v", byCategory, categoryTotal, err)
 	}
+	windowCategoryIDs, err := repository.ListInboxCategoryIDs(ctx, application.InboxQuery{UserID: 8, Memberships: org10Memberships, Now: now})
+	if err != nil {
+		t.Fatalf("ListInboxCategoryIDs() err = %v", err)
+	}
+	for _, id := range windowCategoryIDs {
+		if id == specialCategory.ID {
+			t.Fatalf("ListInboxCategoryIDs recalled slid-out category %d: %#v", specialCategory.ID, windowCategoryIDs)
+		}
+	}
+	lookedUp, err := repository.ListCategoriesByIDs(ctx, []uint{specialCategory.ID, specialCategory.ID, 0})
+	if err != nil || len(lookedUp) != 1 || lookedUp[0].ID != specialCategory.ID {
+		t.Fatalf("ListCategoriesByIDs() = %#v err=%v", lookedUp, err)
+	}
 
 	// 3. FindInboxMessage and MarkInboxRead reject the slid-out oldest announcement, while allowing newest.
 	if _, visible, err := repository.FindInboxMessage(ctx, application.InboxIdentity{UserID: 8, MessageID: oldest.ID, Memberships: org10Memberships, Now: now}); err != nil || visible {

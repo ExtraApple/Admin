@@ -532,3 +532,30 @@ func TestMessageImageCleanupNeverRetriesNewJobInSameRound(t *testing.T) {
 		t.Fatalf("same-round retry cursor picked up a new registration: %+v", scan.Retry)
 	}
 }
+
+func TestServiceListsBoundMessageImageIDsAndHandlesEmptyInput(t *testing.T) {
+	db := testutil.OpenIsolatedSQLite(t)
+	if err := db.AutoMigrate(files.Models()...); err != nil {
+		t.Fatal(err)
+	}
+	r := adapter.NewRepository(db)
+	ctx := context.Background()
+	logicalID := uuid.NewString()
+	first := domain.File{Name: "1.png", Bucket: "files", ObjectName: "message-images/1.png", ContentType: "image/png", Purpose: "message_image", LogicalMessageID: logicalID, ValidationStatus: domain.ValidationStatusValidated}
+	second := domain.File{Name: "2.webp", Bucket: "files", ObjectName: "message-images/2.webp", ContentType: "image/webp", Purpose: "message_image", LogicalMessageID: logicalID, ValidationStatus: domain.ValidationStatusValidated}
+	if err := r.CreateMessageImage(ctx, &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.CreateMessageImage(ctx, &second); err != nil {
+		t.Fatal(err)
+	}
+	service := application.NewService(application.Dependencies{MessageImages: r})
+	empty, err := service.ListBoundMessageImageIDs(ctx, []string{""})
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty ListBoundMessageImageIDs = %#v err=%v", empty, err)
+	}
+	bound, err := service.ListBoundMessageImageIDs(ctx, []string{logicalID, logicalID})
+	if err != nil || len(bound[logicalID]) != 2 || bound[logicalID][0] != first.ID || bound[logicalID][1] != second.ID {
+		t.Fatalf("ListBoundMessageImageIDs = %#v err=%v", bound, err)
+	}
+}

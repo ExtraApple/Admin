@@ -581,6 +581,10 @@ func (reader messagingOrganizationReader) RoleIDs(ctx context.Context, userID ui
 	return roleReader.RoleIDsByUser(ctx, userID)
 }
 
+func (reader messagingOrganizationReader) OrganizationNames(ctx context.Context, ids []uint) (map[uint]string, error) {
+	return reader.scope.OrganizationNames(ctx, ids)
+}
+
 type messagingAuthorizationReader struct{ service *authapplication.Service }
 
 func (reader messagingAuthorizationReader) HasPermission(ctx context.Context, userID uint, permissionCode string) (bool, error) {
@@ -623,6 +627,14 @@ func (reader messagingFilesReader) OpenMessageImage(ctx context.Context, input m
 	return messagingapplication.MessageImageContent{Reader: image.Reader, ContentType: image.ContentType, Size: image.Size}, nil
 }
 
+func (reader messagingFilesReader) ListBoundMessageImageIDs(ctx context.Context, logicalMessageIDs []string) (map[string][]uint, error) {
+	ids, err := reader.service.ListBoundMessageImageIDs(ctx, logicalMessageIDs)
+	if err != nil {
+		return nil, translateMessagingImageError(err)
+	}
+	return ids, nil
+}
+
 func translateMessagingImageError(err error) error {
 	code, ok := uploadsecurity.CodeOf(err)
 	if !ok {
@@ -640,3 +652,5 @@ var _ messagingapplication.IdentityReader = messagingIdentityReader{}
 var _ messagingapplication.OrganizationAudienceReader = messagingOrganizationReader{}
 var _ messagingapplication.AuthorizationReader = messagingAuthorizationReader{}
 var _ messagingapplication.MessageImageFiles = messagingFilesReader{}
+var _ messagingapplication.OrganizationNamesReader = messagingOrganizationReader{}
+var _ messagingapplication.MessageImageIDsReader = messagingFilesReader{}

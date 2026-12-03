@@ -80,6 +80,21 @@ func (repository *Repository) ListCategories(ctx context.Context, query applicat
 	return categoriesToDomain(records), total, nil
 }
 
+func (repository *Repository) ListCategoriesByIDs(ctx context.Context, ids []uint) ([]messagingdomain.MessageCategory, error) {
+	unique := uniqueUintIDs(ids)
+	if len(unique) == 0 {
+		return []messagingdomain.MessageCategory{}, nil
+	}
+	var records []MessageCategory
+	if err := repository.connection(ctx).Model(&MessageCategory{}).
+		Where("id IN ?", unique).
+		Order("organization_id asc, sort asc, id asc").
+		Find(&records).Error; err != nil {
+		return nil, err
+	}
+	return categoriesToDomain(records), nil
+}
+
 func (repository *Repository) UpdateCategory(ctx context.Context, category messagingdomain.MessageCategory) error {
 	if category.ID == 0 {
 		return application.ErrNotFound
@@ -460,6 +475,24 @@ func (repository *Repository) CountUnreadInbox(ctx context.Context, query applic
 		}
 	}
 	return application.UnreadInboxCount{Announcement: unreadAnnouncements, Total: unreadAnnouncements}, nil
+}
+
+func (repository *Repository) ListInboxCategoryIDs(ctx context.Context, query application.InboxQuery) ([]uint, error) {
+	if query.UserID == 0 {
+		return []uint{}, nil
+	}
+	query.Now = inboxNow(query.Now)
+	records, err := repository.visibleInboxMessages(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uint, 0, len(records))
+	for _, record := range records {
+		if record.CategoryID != 0 {
+			ids = append(ids, record.CategoryID)
+		}
+	}
+	return uniqueUintIDs(ids), nil
 }
 
 func (repository *Repository) visibleInboxMessages(ctx context.Context, query application.InboxQuery) ([]Message, error) {

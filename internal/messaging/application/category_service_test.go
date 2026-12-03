@@ -50,6 +50,16 @@ func (store *categoryStoreFake) ListCategories(_ context.Context, query applicat
 	return result, int64(len(result)), nil
 }
 
+func (store *categoryStoreFake) ListCategoriesByIDs(_ context.Context, ids []uint) ([]domain.MessageCategory, error) {
+	result := make([]domain.MessageCategory, 0, len(ids))
+	for _, id := range ids {
+		if category, ok := store.categories[id]; ok {
+			result = append(result, category)
+		}
+	}
+	return result, nil
+}
+
 func (store *categoryStoreFake) UpdateCategory(_ context.Context, category domain.MessageCategory) error {
 	if _, ok := store.categories[category.ID]; !ok {
 		return application.ErrNotFound

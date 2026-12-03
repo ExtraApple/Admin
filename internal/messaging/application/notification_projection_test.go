@@ -50,6 +50,9 @@ func (notificationInboxStoreFake) MarkInboxRead(context.Context, application.Inb
 func (notificationInboxStoreFake) CountUnreadInbox(context.Context, application.InboxQuery) (application.UnreadInboxCount, error) {
 	panic("unused")
 }
+func (notificationInboxStoreFake) ListInboxCategoryIDs(context.Context, application.InboxQuery) ([]uint, error) {
+	panic("unused")
+}
 
 type notificationOrganizationFake struct {
 	memberships map[uint][]application.OrganizationMembership

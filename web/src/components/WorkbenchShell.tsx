@@ -16,6 +16,8 @@ import { Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGrou
 import type { UserContext } from '@/lib/models';
 import { ThemeSelector } from '@/components/ThemeSelector';
 import { SessionStatus } from '@/components/SessionStatus';
+import { MessageSyncProvider } from '@/lib/message-sync';
+import { MessageBellPopover } from '@/components/MessageBellPopover';
 import { WorkbenchTabBar } from '@/components/WorkbenchTabBar';
 const modules: ManagementModule[] = ['roles', 'users', 'organizations', 'menus', 'apis'];
 export function UserAvatar({ id, name, revision, onLoad, onError }: { id: number; name: string; revision?: number; onLoad?: () => void; onError?: () => void }) {
@@ -49,7 +51,7 @@ export function WorkbenchShell() {
     ? <Navigate to="/login" state={{ from: `${location.pathname}${location.search}${location.hash}` }} replace />
     : <main className="content"><SessionStatus /></main>;
   const suspended = phase !== 'authenticated';
-  return <><div hidden={suspended} inert={suspended}><SidebarProvider key={sessionId} className="app-shell"><WorkbenchLayout context={context} /></SidebarProvider></div>{suspended && <main className="content"><SessionStatus /></main>}</>;
+  return <><div hidden={suspended} inert={suspended}><MessageSyncProvider key={sessionId} active={!suspended}><SidebarProvider key={sessionId} className="app-shell"><WorkbenchLayout context={context} /></SidebarProvider></MessageSyncProvider></div>{suspended && <main className="content"><SessionStatus /></main>}</>;
 }
 
 function WorkbenchLayout({ context }: { context: UserContext }) {
@@ -131,7 +133,7 @@ function WorkbenchLayout({ context }: { context: UserContext }) {
                   <SidebarMenu>
                     {group.items.map(item => <SidebarMenuItem key={item.to}>
                       <SidebarMenuButton asChild>
-                        <NavLink to={item.to} end={group.id !== 'identity-organization' && group.id !== 'configuration-management'} onClick={clearPendingRemoval}><item.icon size={18} aria-hidden="true" /><span>{item.label}</span></NavLink>
+                        <NavLink to={item.to} end={group.id !== 'message-center' && group.id !== 'identity-organization' && group.id !== 'configuration-management'} onClick={clearPendingRemoval}><item.icon size={18} aria-hidden="true" /><span>{item.label}</span></NavLink>
                       </SidebarMenuButton>
                     </SidebarMenuItem>)}
                   </SidebarMenu>
@@ -164,6 +166,7 @@ function WorkbenchLayout({ context }: { context: UserContext }) {
             </Breadcrumb>
           </div>
           <div className="top-actions">
+            <MessageBellPopover onNavigate={clearPendingRemoval} />
             <ThemeSelector />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

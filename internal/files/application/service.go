@@ -182,6 +182,38 @@ func (s *Service) OpenMessageImage(ctx context.Context, request MessageImageOpen
 	return MessageImageContent{Reader: reader, ContentType: file.ContentType, Size: file.Size}, nil
 }
 
+func (s *Service) ListBoundMessageImageIDs(ctx context.Context, logicalMessageIDs []string) (map[string][]uint, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	uniqueIDs := make([]string, 0, len(logicalMessageIDs))
+	seen := make(map[string]struct{}, len(logicalMessageIDs))
+	for _, id := range logicalMessageIDs {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		uniqueIDs = append(uniqueIDs, id)
+	}
+	if len(uniqueIDs) == 0 {
+		return map[string][]uint{}, nil
+	}
+	if s == nil || s.deps.MessageImages == nil {
+		return nil, uploadsecurity.NewError(uploadsecurity.CodeInternalError, nil)
+	}
+	bound, err := s.deps.MessageImages.ListBoundMessageImageIDs(ctx, uniqueIDs)
+	if err != nil {
+		return nil, uploadsecurity.NewError(uploadsecurity.CodePersistenceFailed, err)
+	}
+	if bound == nil {
+		return map[string][]uint{}, nil
+	}
+	return bound, nil
+}
+
 func isMessageImageMIME(value string) bool {
 	canonicalType, ok := uploadsecurity.LookupTypeByMIME(value)
 	return ok && isMessageImageCanonicalType(canonicalType)

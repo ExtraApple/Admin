@@ -35,6 +35,7 @@ type CategoryStore interface {
 	FindCategory(context.Context, uint) (domain.MessageCategory, error)
 	FindCategoryByCode(context.Context, uint, string) (domain.MessageCategory, error)
 	ListCategories(context.Context, CategoryListQuery) ([]domain.MessageCategory, int64, error)
+	ListCategoriesByIDs(context.Context, []uint) ([]domain.MessageCategory, error)
 	UpdateCategory(context.Context, domain.MessageCategory) error
 	DeleteCategoryIfUnused(context.Context, uint) (bool, error)
 }
@@ -100,6 +101,7 @@ type InboxStore interface {
 	FindInboxMessage(context.Context, InboxIdentity) (InboxMessage, bool, error)
 	MarkInboxRead(context.Context, InboxIdentity, time.Time) (bool, error)
 	CountUnreadInbox(context.Context, InboxQuery) (UnreadInboxCount, error)
+	ListInboxCategoryIDs(context.Context, InboxQuery) ([]uint, error)
 }
 
 // InboxQuery receives the user's current organization membership and role
@@ -126,8 +128,16 @@ type InboxIdentity struct {
 }
 
 type InboxMessage struct {
-	Message domain.Message
-	ReadAt  *time.Time
+	Message          domain.Message
+	ReadAt           *time.Time
+	CategoryName     string
+	OrganizationName string
+	ImageIDs         []uint
+}
+
+type UserMessageCategory struct {
+	Category         domain.MessageCategory
+	OrganizationName string
 }
 
 type UnreadInboxCount struct {

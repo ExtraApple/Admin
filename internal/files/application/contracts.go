@@ -84,6 +84,7 @@ type Repository interface {
 type MessageImageRepository interface {
 	CreateMessageImage(context.Context, *domain.File) error
 	FindMessageImage(context.Context, uint) (domain.File, error)
+	ListBoundMessageImageIDs(context.Context, []string) (map[string][]uint, error)
 	BindMessageImages(context.Context, MessageImageBindRequest) error
 	MessageImageCleanupUpperID(context.Context, bool) (uint, error)
 	FindMessageImageCleanupCandidates(context.Context, time.Time, CleanupCursor, int) ([]domain.File, error)
