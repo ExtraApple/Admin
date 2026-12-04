@@ -112,7 +112,7 @@ required 漏装配、缺注解、注解拼写错误、类型别名、位置参�
 1. 管理员邮箱边界已与 Identity 现有安全行为统一：`user-management` 主规格不再承诺管理员代改邮箱，`UpdateByAdmin` 的不可达邮箱查重／赋值分支已删除；混合提交非空邮箱时整次拒绝，资料、邮箱状态和授权版本保持不变。
 2. 登录锁定主规格已补齐累计升级档位、24 小时失败计数续期、第 10 次和锁定到期不清零、成功登录清除规则；`docs/runbooks/login-security.md` 已按现有实现修订，未改变运行策略。
 3. 登出黑名单运维说明已改为从登出时起按 `jwt.expire` 配置固定时长保留，明确不等于 Token 剩余有效期；生产装配和主规格未修改。
-4. OpenAPI 生成失败已有真实 `Service.OpenAPI` HTTP handler 永久回归，验证 HTTP 500、四字段错误信封、`HTTP_INTERNAL_ERROR`、`data: null` 和内部错误不泄露；真实本地 HTTP 冒烟证据见 [`openapi-failure-smoke-2026-10-10.txt`](../../openspec/changes/archive/2026-10-11-close-known-contract-readiness-gaps/evidence/openapi-failure-smoke-2026-10-10.txt)。
+4. OpenAPI 生成失败已有真实 `Service.OpenAPI` HTTP handler 永久回归，验证 HTTP 500、四字段错误信封、`HTTP_INTERNAL_ERROR`、`data: null` 和内部错误不泄露；真实本地 HTTP 冒烟证据记录在历史归档 `2026-10-11-close-known-contract-readiness-gaps/evidence/openapi-failure-smoke-2026-10-10.txt`。
 5. README、模块导航和前端 ADR 的归档链接已修正；目标归档目录、任务文件、联合验收记录、响应基线、错误矩阵和 320px 截图均已解析确认存在。
 
 **本批实际验证**：
@@ -184,26 +184,26 @@ required 漏装配、缺注解、注解拼写错误、类型别名、位置参�
 
 | 来源 | Change |
 | --- | --- |
-| ID-SEED-COUNT：Seed读取失败误恢复密码；已实施／定向验收通过，主规格已同步，已归档 | [fix-admin-seed-query-error-handling](../../openspec/changes/archive/2026-10-20-fix-admin-seed-query-error-handling/proposal.md)；[新验收证据](evidence/id-seed-count-fix-2026-10-16.json) |
-| C5：管理端用户PUT邮箱规则互锁；已实施／定向验收通过，主规格已同步，已归档 | [fix-admin-user-update-validation](../../openspec/changes/archive/2026-10-20-fix-admin-user-update-validation/proposal.md)；[新验收证据](evidence/c5-admin-user-update-fix-2026-10-16.json) |
-| C1：菜单API原始零ID被过滤；已实施／定向验收通过，主规格已同步，已归档 | [fix-menu-api-binding-id-validation](../../openspec/changes/archive/2026-10-20-fix-menu-api-binding-id-validation/proposal.md)；[新验收证据](evidence/c1-menu-api-ids-fix-2026-10-16.json) |
-| C2：创建菜单显式停用变启用；已实施／定向验收通过，主规格已同步，已归档 | [fix-menu-create-status-preservation](../../openspec/changes/archive/2026-10-20-fix-menu-create-status-preservation/proposal.md)；[新验收证据](evidence/c2-menu-create-status-fix-2026-10-16.json) |
-| C3：菜单侧改码与直接绑定API失配；已实施／定向验收通过，主规格已同步，已归档 | [fix-menu-api-code-consistency](../../openspec/changes/archive/2026-10-20-fix-menu-api-code-consistency/proposal.md)；[新验收证据](evidence/c3-menu-api-code-fix-2026-10-16.json) |
-| C4：组织并发移动成环；已实施／定向验收通过，主规格已同步，已归档 | [fix-concurrent-organization-moves](../../openspec/changes/archive/2026-10-20-fix-concurrent-organization-moves/proposal.md)；[新验收证据](evidence/c4-organization-moves-fix-2026-10-17.json) |
-| C6：Access缺版本行错误分类；原产品已验收，新增W2/W3补证完成（16/16），主规格已同步，已归档 | [fix-access-version-auth-error-classification](../../openspec/changes/archive/2026-10-20-fix-access-version-auth-error-classification/tasks.md)；[原验收](evidence/c6-access-version-auth-fix-2026-10-17.json)；[W2/W3补证](evidence/authorization-followup-2026-10-20.json) |
+| ID-SEED-COUNT：Seed读取失败误恢复密码；已实施／定向验收通过，主规格已同步，已归档 | `fix-admin-seed-query-error-handling`；[新验收证据](evidence/id-seed-count-fix-2026-10-16.json) |
+| C5：管理端用户PUT邮箱规则互锁；已实施／定向验收通过，主规格已同步，已归档 | `fix-admin-user-update-validation`；[新验收证据](evidence/c5-admin-user-update-fix-2026-10-16.json) |
+| C1：菜单API原始零ID被过滤；已实施／定向验收通过，主规格已同步，已归档 | `fix-menu-api-binding-id-validation`；[新验收证据](evidence/c1-menu-api-ids-fix-2026-10-16.json) |
+| C2：创建菜单显式停用变启用；已实施／定向验收通过，主规格已同步，已归档 | `fix-menu-create-status-preservation`；[新验收证据](evidence/c2-menu-create-status-fix-2026-10-16.json) |
+| C3：菜单侧改码与直接绑定API失配；已实施／定向验收通过，主规格已同步，已归档 | `fix-menu-api-code-consistency`；[新验收证据](evidence/c3-menu-api-code-fix-2026-10-16.json) |
+| C4：组织并发移动成环；已实施／定向验收通过，主规格已同步，已归档 | `fix-concurrent-organization-moves`；[新验收证据](evidence/c4-organization-moves-fix-2026-10-17.json) |
+| C6：Access缺版本行错误分类；原产品已验收，新增W2/W3补证完成（16/16），主规格已同步，已归档 | `fix-access-version-auth-error-classification`；[原验收](evidence/c6-access-version-auth-fix-2026-10-17.json)；[W2/W3补证](evidence/authorization-followup-2026-10-20.json) |
 
 #### 已裁定、尚未发布的新目标
 
 | 目标来源与最小范围 | Change |
 | --- | --- |
-| P2-P6／R1-R3：关联输入与保护前提；原产品已验收、主规格已同步，W1角色权限排序补证完成（18/18），已归档 | [enforce-protected-authorization-assignments](../../openspec/changes/archive/2026-10-20-enforce-protected-authorization-assignments/tasks.md)；[原目标验收](evidence/protected-authorization-assignments-2026-10-17.json)；[W1补证](evidence/authorization-followup-2026-10-20.json) |
-| R4-R6：引用清理、custom阻删及提交顺序；已实施／定向验收通过，主规格已同步、已归档 | [enforce-authorization-reference-lifecycle](../../openspec/changes/archive/2026-10-20-enforce-authorization-reference-lifecycle/proposal.md)；[生命周期验收证据](evidence/authorization-reference-lifecycle-2026-10-18.json) |
-| N1配置／N3／N6配置：合法无变化不失效；已实施／定向验收通过，主规格已同步、已归档 | [preserve-sessions-on-noop-configuration](../../openspec/changes/archive/2026-10-20-preserve-sessions-on-noop-configuration/proposal.md)；[配置no-op验收](evidence/configuration-noop-2026-10-18.json) |
-| I1／I5／N1成员／N2／R6.e5：成员差量和CAS；已实施／定向验收通过，主规格已同步、已归档 | [invalidate-only-changed-memberships](../../openspec/changes/archive/2026-10-20-invalidate-only-changed-memberships/proposal.md)；[成员差量验收](evidence/membership-delta-2026-10-18.json) |
-| F2：API权限同步整请求全成全败；已实施／定向验收通过，主规格已同步、已归档 | [make-api-permission-sync-atomic](../../openspec/changes/archive/2026-10-20-make-api-permission-sync-atomic/proposal.md)；[整请求验收证据](evidence/api-permission-sync-atomic-2026-10-18.json) |
-| S1：可选授权属性显式清空；原产品已验收、主规格已同步，W1角色／权限列表补证完成（15/15），已归档 | [support-explicit-authorization-field-clearing](../../openspec/changes/archive/2026-10-20-support-explicit-authorization-field-clearing/tasks.md)；[原字段清空验收](evidence/authorization-field-clearing-2026-10-18.json)；[W1补证](evidence/authorization-followup-2026-10-20.json) |
-| S2／N4／Identity N6：昵称与同值资料豁免；已实施／定向验收通过，主规格已同步、已归档 | [preserve-sessions-on-nickname-updates](../../openspec/changes/archive/2026-10-20-preserve-sessions-on-nickname-updates/proposal.md)；[昵称会话验收](evidence/nickname-sessions-2026-10-18.json) |
-| I4：组织移动的有限层级范围依赖；已实施／定向验收通过，主规格已同步、已归档 | [invalidate-organization-hierarchy-dependents](../../openspec/changes/archive/2026-10-20-invalidate-organization-hierarchy-dependents/proposal.md)；[90条观察与十二对交错](evidence/organization-hierarchy-dependents-2026-10-18.json) |
+| P2-P6／R1-R3：关联输入与保护前提；原产品已验收、主规格已同步，W1角色权限排序补证完成（18/18），已归档 | `enforce-protected-authorization-assignments`；[原目标验收](evidence/protected-authorization-assignments-2026-10-17.json)；[W1补证](evidence/authorization-followup-2026-10-20.json) |
+| R4-R6：引用清理、custom阻删及提交顺序；已实施／定向验收通过，主规格已同步、已归档 | `enforce-authorization-reference-lifecycle`；[生命周期验收证据](evidence/authorization-reference-lifecycle-2026-10-18.json) |
+| N1配置／N3／N6配置：合法无变化不失效；已实施／定向验收通过，主规格已同步、已归档 | `preserve-sessions-on-noop-configuration`；[配置no-op验收](evidence/configuration-noop-2026-10-18.json) |
+| I1／I5／N1成员／N2／R6.e5：成员差量和CAS；已实施／定向验收通过，主规格已同步、已归档 | `invalidate-only-changed-memberships`；[成员差量验收](evidence/membership-delta-2026-10-18.json) |
+| F2：API权限同步整请求全成全败；已实施／定向验收通过，主规格已同步、已归档 | `make-api-permission-sync-atomic`；[整请求验收证据](evidence/api-permission-sync-atomic-2026-10-18.json) |
+| S1：可选授权属性显式清空；原产品已验收、主规格已同步，W1角色／权限列表补证完成（15/15），已归档 | `support-explicit-authorization-field-clearing`；[原字段清空验收](evidence/authorization-field-clearing-2026-10-18.json)；[W1补证](evidence/authorization-followup-2026-10-20.json) |
+| S2／N4／Identity N6：昵称与同值资料豁免；已实施／定向验收通过，主规格已同步、已归档 | `preserve-sessions-on-nickname-updates`；[昵称会话验收](evidence/nickname-sessions-2026-10-18.json) |
+| I4：组织移动的有限层级范围依赖；已实施／定向验收通过，主规格已同步、已归档 | `invalidate-organization-hierarchy-dependents`；[90条观察与十二对交错](evidence/organization-hierarchy-dependents-2026-10-18.json) |
 
 **实施与发布顺序**：每项design/tasks分别列功能整合前置与同名Requirement发布基线，不能把15项当作任意顺序独立归档。例如昵称目标先经过C5；C3的菜单联动正文保留C1；保护／生命周期先于消费其前提的差量与no-op目标；I4复用C4的稳定拓扑。后续delta包含前置完整正文，若主规格另有变化仍须合并保留，不能用旧全文覆盖已发布规则。
 

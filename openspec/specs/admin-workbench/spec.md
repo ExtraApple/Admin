@@ -196,11 +196,12 @@
 - **THEN** 页面 SHALL 保留当前位置，说明没有权限且不显示成功状态；直接访问未授权地址也 SHALL NOT 绕过限制
 
 ### Requirement: 工作台导航分组与响应式壳层
-工作台 SHALL 使用基于 shadcn/ui 与 Radix 的导航壳层，在不改变后端菜单、权限码和路由事实的前提下，按展示层分组呈现当前操作者可访问的工作台入口。展示层分组 SHALL 包含“授权核对”“身份与组织”“配置管理”和“审计”；配置管理只承载菜单管理与接口管理入口；审计只承载审计日志查询入口。工作台顶栏 SHALL 吸顶展示静态层级面包屑、全局操作及桌面端已打开页面栏。新建子路由 `/roles/new`、`/users/new` 与 `/organizations/new` SHALL 归属对应一级管理模块页签，并在面包屑中展示「新建角色」「新建用户」「新建组织」，不得被误解析为对象详情 `#new`。
+工作台 SHALL 使用基于 shadcn/ui 与 Radix 的导航壳层，在不改变后端菜单、权限码和路由事实的前提下，按展示层分组呈现当前操作者可访问的工作台入口。展示层分组 SHALL 包含“消息中心”“授权核对”“身份与组织”“配置管理”和“审计”；其中“消息中心”对所有已登录用户可见，承载“我的通知”（`/messages`）入口且不依赖管理菜单或管理权限，并按纯权限码向具备对应管理权限的管理员呈现“公告管理”（`/announcements`）与“消息分类”（`/message-categories`），侧边栏项 SHALL NOT 展示未读提醒角标；配置管理只承载菜单管理与接口管理入口；审计只承载审计日志查询入口。工作台顶栏 SHALL 吸顶展示静态层级面包屑、全局操作（含顶栏通知铃铛触发器、外观选择与账号菜单）及桌面端已打开页面栏。新建子路由 `/roles/new`、`/users/new`、`/organizations/new` 与 `/announcements/new` SHALL 归属对应一级管理模块页签，并在面包屑中展示「新建角色」「新建用户」「新建组织」「新建公告」，不得被误解析为对象详情 `#new`。
 
 #### Scenario: 按权限显示导航分组
 - **WHEN** 已认证用户打开工作台壳层
-- **THEN** 页面将可访问的侧栏入口归入“授权核对”“身份与组织”“配置管理”“审计”展示层分组
+- **THEN** 页面将可访问的侧栏入口归入“消息中心”“授权核对”“身份与组织”“配置管理”“审计”展示层分组
+- **AND** “消息中心”对所有已认证用户显示“我的通知”（`/messages`）入口（不依赖管理菜单或管理权限），并按 `admin.messages.announcement.manage` / `admin.messages.category.manage` 展示“公告管理”与“消息分类”入口，且侧边栏入口不展示未读角标
 - **AND** “授权核对”只包含用户有权限访问的授权总览和风险清单入口
 - **AND** “身份与组织”只包含用户有权限访问的角色、用户和组织入口
 - **AND** “配置管理”只包含用户有权限访问的菜单管理和接口管理入口
@@ -234,26 +235,26 @@
 - **AND** 路由切换不得自动改写用户已经设置的分组状态
 
 #### Scenario: 静态层级面包屑
-- **WHEN** 用户访问工作台一级页面、详情子页或独立编辑子页（如 `/roles/3/permissions`、`/users/12/roles`、`/organizations/5/move`）
-- **THEN** 顶栏 Breadcrumb SHALL 按路由静态生成完整层级路径，详情与编辑子页携带 `#ID`（如 `工作台 / 角色管理 / 角色详情 #3 / 编辑权限`），不等待异步实体名称回填而跳变
+- **WHEN** 用户访问工作台一级页面、详情子页或独立编辑子页（如 `/roles/3/permissions`、`/users/12/roles`、`/organizations/5/move`、`/messages`、`/messages/42`、`/announcements/42/edit`）
+- **THEN** 顶栏 Breadcrumb SHALL 按路由静态生成完整层级路径，详情与编辑子页携带 `#ID`（如 `工作台 / 角色管理 / 角色详情 #3 / 编辑权限`、`工作台 / 消息中心 / 我的通知`、`工作台 / 消息中心 / 我的通知 / #42`、`工作台 / 消息中心 / 公告管理 / 公告详情 #42 / 编辑公告`），不等待异步实体名称回填而跳变
 - **AND** 中间父级层级 SHALL 可点击返回对应列表或详情页，并遵守当前页面的未保存修改保护
 
 #### Scenario: 新建子路由面包屑与模块页签归属
-- **WHEN** 具备对应创建权限的管理员访问 `/roles/new`、`/users/new` 或 `/organizations/new`
-- **THEN** 顶栏面包屑 SHALL 分别展示「工作台 / 角色管理 / 新建角色」、「工作台 / 用户管理 / 新建用户」或「工作台 / 组织管理 / 新建组织」
-- **AND** 桌面端已打开页面栏 SHALL 将其归入对应的「角色管理」「用户管理」或「组织管理」单一模块页签，并按对应模块菜单与写权限判定页签可访问性
+- **WHEN** 具备对应创建权限的管理员访问 `/roles/new`、`/users/new`、`/organizations/new` 或 `/announcements/new`
+- **THEN** 顶栏面包屑 SHALL 分别展示「工作台 / 角色管理 / 新建角色」、「工作台 / 用户管理 / 新建用户」、「工作台 / 组织管理 / 新建组织」或「工作台 / 消息中心 / 公告管理 / 新建公告」
+- **AND** 桌面端已打开页面栏 SHALL 将其归入对应的「角色管理」「用户管理」「组织管理」或「公告管理」单一模块页签，并按对应模块权限判定页签可访问性
 
 #### Scenario: 桌面导航与吸顶双层顶栏
 - **WHEN** 视口宽度大于 850px
 - **THEN** 工作台默认显示宽度为 228px 的侧边导航和主内容区域，且侧边栏底部不重复显示账号名称区块
 - **AND** 侧边导航不提供折叠为纯图标栏的模式，但顶栏左上角 SHALL 提供完整收起／展开侧边栏的切换按钮，收起后释放侧边栏宽度给主内容区；收起状态仅保留在当前挂载周期内存中，不写入 Web Storage
 - **AND** 当前地址对应的导航入口在可见时保留 active 状态和键盘焦点样式
-- **AND** 顶栏与已打开页面栏组成双层吸顶顶栏（上层约 `52px` 承载侧栏切换、层级 Breadcrumb、外观选择与账号菜单；下层约 `38px–40px` 承载已打开页面栏），随主内容滚动保持可见
+- **AND** 顶栏与已打开页面栏组成双层吸顶顶栏（上层约 `52px` 承载侧栏切换、层级 Breadcrumb、通知铃铛触发器、外观选择与账号菜单；下层约 `38px–40px` 承载已打开页面栏），随主内容滚动保持可见
 
 #### Scenario: 移动导航 Sheet
 - **WHEN** 视口宽度小于或等于 850px
-- **THEN** 工作台使用 Sheet 承载与桌面端相同的权限过滤导航分组，并隐藏已打开页面栏
-- **AND** 顶部提供可访问的导航菜单触发按钮、静态层级 Breadcrumb、用户身份账号菜单和外观选择入口
+- **THEN** 工作台使用 Sheet 承载与桌面端相同的权限过滤导航分组（含“消息中心 → 我的通知”及有权限时的管理入口），并隐藏已打开页面栏
+- **AND** 顶部提供可访问的导航菜单触发按钮、静态层级 Breadcrumb、通知铃铛触发器、外观选择入口和用户身份账号菜单
 - **AND** Sheet 不重复承载退出或账号菜单操作
 - **AND** Sheet 与桌面端共享分组展开状态
 
@@ -272,15 +273,15 @@
 
 #### Scenario: 窄屏与桌面壳层可操作
 - **WHEN** 用户在 375px、850px 或 1440px 视口使用键盘或触摸操作工作台壳层
-- **THEN** 导航分组、导航入口、侧边栏切换／菜单按钮、层级 Breadcrumb、桌面端已打开页面栏及操作菜单、Sheet 关闭路径和退出入口均可访问
+- **THEN** 导航分组、导航入口、侧边栏切换／菜单按钮、层级 Breadcrumb、通知铃铛触发器与预览浮层、桌面端已打开页面栏及操作菜单、Sheet 关闭路径和退出入口均可访问
 - **AND** 页面不得产生页面级横向滚动
 - **AND** 壳层变更不得绕过现有认证、权限过滤或 React Router 路由守卫
 
 ### Requirement: 桌面端已打开页面栏
-工作台 SHALL 在桌面视口（宽度大于 850px）的双层吸顶顶栏下层提供纯路由快捷页签栏，不做页面组件 Keep-Alive 保活。页签 SHALL 按一级模块去重（最多涵盖授权总览、风险清单、角色管理、用户管理、组织管理、菜单管理、接口管理、审计日志与个人资料 9 个一级模块），并记录各模块最近停留的完整 URL（含子路径与查询参数）。页签及其固定状态 SHALL 仅保留在当前工作台挂载周期的内存中，SHALL NOT 写入 `localStorage`、`sessionStorage` 或服务端。
+工作台 SHALL 在桌面视口（宽度大于 850px）的双层吸顶顶栏下层提供纯路由快捷页签栏，不做页面组件 Keep-Alive 保活。页签 SHALL 按一级模块去重（最多涵盖我的通知、公告管理、消息分类、授权总览、风险清单、角色管理、用户管理、组织管理、菜单管理、接口管理、审计日志与个人资料 12 个一级模块），并记录各模块最近停留的完整 URL（含子路径与查询参数）。页签及其固定状态 SHALL 仅保留在当前工作台挂载周期的内存中，SHALL NOT 写入 `localStorage`、`sessionStorage` 或服务端。
 
 #### Scenario: 一级模块去重与子路由记忆
-- **WHEN** 用户在桌面端依次访问多个一级模块，或在某模块内切换分页、筛选条件或进入详情／编辑子页（如 `/roles/3/permissions`、`/users?keyword=alice&page=2`）
+- **WHEN** 用户在桌面端依次访问多个一级模块，或在某模块内切换分页、筛选条件或进入详情／编辑子页（如 `/roles/3/permissions`、`/users?keyword=alice&page=2`、`/messages/42?read=false`、`/announcements/42/edit`）
 - **THEN** 每个一级模块在页面栏中 SHALL 仅保留 1 个对应页签，不因进入子路由或变更查询参数产生重复页签
 - **AND** 该模块页签 SHALL 更新记住该模块最新停留的完整 URL
 
@@ -288,12 +289,12 @@
 - **WHEN** 用户点击顶部已打开页面栏中的某个非当前页签
 - **THEN** 工作台 SHALL 导航到该模块上次记住的完整 URL（恢复当时的子路径与查询参数），并按标准路由生命周期拉取最新真实数据
 - **WHEN** 用户点击左侧边栏中的某个模块菜单项
-- **THEN** 工作台 SHALL 导航到该模块的根入口路径（如 `/roles`、`/users`），以便回到列表起点或清除筛选
+- **THEN** 工作台 SHALL 导航到该模块的根入口路径（如 `/roles`、`/users`、`/messages`、`/announcements`、`/message-categories`），以便回到列表起点或清除筛选
 
 #### Scenario: 特殊页面收录规则
-- **WHEN** 用户访问 `/profile`、`/no-management` 或未匹配路径（404）
-- **THEN** `/profile`（个人资料）SHALL 正常纳入已打开页面栏
-- **AND** `/no-management` SHALL 仅在作为唯一可见页签时展示，不与有权限的业务模块页签混排
+- **WHEN** 用户访问 `/messages`、`/profile`、`/no-management` 或未匹配路径（404）
+- **THEN** `/messages`（含 `/messages/:id`，标题「我的通知」）与 `/profile`（个人资料）SHALL 正常纳入已打开页面栏
+- **AND** `/no-management` SHALL 仅在作为唯一可见页签时展示，不与有权限的业务模块或「我的通知」「个人资料」页签混排
 - **AND** 404 未匹配路由（`*`）与无权限路由 SHALL NOT 写入已打开页面栏
 
 #### Scenario: 单页签关闭、兜底保护与中键关闭
@@ -1050,3 +1051,151 @@
 - **THEN** 主题 SHALL 沿用原容错行为
 - **AND** 认证协调存储 SHALL 独立检查，不以主题的静默容错代替安全结果
 
+
+### Requirement: 顶栏通知提醒与预览浮层
+工作台顶栏上层右侧 SHALL 提供纯铃铛图标通知触发按钮（桌面端 `34×34px`，窄屏 `≤ 850px` 时至少 `44×44px`），并按以下规则呈现未读提醒与预览浮层：当存在未读通知公告（`unreadTotal > 0`）时，仅在铃铛图标右上角叠加 `7×7px` 暖陶红（`--warning`）配 `2px` 表面色镂空描边圆点，不在顶栏堆叠未读数字角标；零未读时保持静默无圆点。触发按钮 SHALL 通过可访问名称与提示呈现当前未读数量。点击触发按钮 SHALL 展开通知预览浮层，提供「全部／未读」筛选切换、手动刷新、近期通知列表（最多 8 条）与「查看全部通知」入口。
+
+#### Scenario: 顶栏未读圆点与零未读静默态
+- **WHEN** 当前登录用户的未读通知数大于 0
+- **THEN** 顶栏通知按钮在铃铛图标右上角渲染暖陶红镂空圆点，并通过 `aria-label` 与 `title` 提示准确未读数量
+- **WHEN** 未读通知数降至 0
+- **THEN** 暖陶红圆点 SHALL 隐藏，按钮恢复静默态且不产生横向布局抖动
+
+#### Scenario: 通知预览浮层筛选、刷新与直达导航
+- **WHEN** 用户点击顶栏通知铃铛按钮打开预览浮层
+- **THEN** 浮层 SHALL 从真实接口加载近期公告摘要（最多 8 条），展示未读指示、分类名称、公告标题、相对时间及已撤销／已过期状态徽标
+- **AND** 用户可在浮层内切换「全部」与「未读」筛选，或点击刷新按钮主动重新拉取
+- **AND** 点击某条通知 SHALL 关闭浮层并导航至 `/messages/:id`；点击「查看全部通知」SHALL 关闭浮层并导航至 `/messages`
+
+#### Scenario: 预览浮层键盘关闭与未保存修改保护
+- **WHEN** 通知预览浮层处于打开状态，用户按下 `Escape` 或点击浮层外部
+- **THEN** 浮层 SHALL 关闭并将键盘焦点返回通知铃铛触发按钮
+- **WHEN** 当前页面存在未保存修改（触发 `UnsavedGuard`）且用户点击浮层中的公告条目或「查看全部通知」
+- **THEN** 导航 SHALL 触发既有未保存修改确认弹窗，用户取消离开时保留当前编辑页内容与路由
+
+### Requirement: 壳层单连接 WebSocket 实时同步与降级
+工作台壳层 SHALL 在认证态（`phase === 'authenticated'`）维护单一通知同步上下文，为顶栏铃铛、预览浮层与 `/messages` 页面共享未读计数、实时连接状态与刷新事件。挂载后 SHALL 拉取初始未读计数，并通过 `POST /api/user/messages/ws-ticket` 申请一次性 ticket 后连接同源 `GET /api/user/messages/ws`（重连时携带内存中最新 `cursor`）。收到 `inbox.refresh` 帧时 SHALL 按 `event_id` 幂等去重、更新 `cursor` 并触发受影响视图的真实接口刷新；收到 `inbox.full_refresh_required` 控制帧时 SHALL 清空内存 `cursor` 并触发全量刷新。连接失败或断开时 SHALL 执行指数退避重连并以非阻断状态胶囊加手动刷新降级；所有同步状态、未读数与游标 SHALL 仅保存于内存，SHALL NOT 写入 Web Storage。
+
+#### Scenario: 壳层建立连接并响应实时刷新帧
+- **WHEN** 已认证用户进入工作台壳层且服务端 WebSocket 网关可用
+- **THEN** 壳层 SHALL 先调用 `POST /api/user/messages/ws-ticket` 获取一次性 ticket，再以该 ticket 建立单条 `GET /api/user/messages/ws` 连接
+- **AND** 收到 `inbox.refresh` 帧后 SHALL 对重复 `event_id` 幂等去重、记录最新 `cursor`，并触发顶栏未读计数与当前打开的通知预览浮层／列表重新拉取最新真实数据
+- **AND** 收到 `inbox.full_refresh_required` 帧后 SHALL 重置内存 `cursor` 并执行全量未读计数与列表重拉
+
+#### Scenario: WebSocket 不可用或断线时非阻断降级
+- **WHEN** `POST /api/user/messages/ws-ticket` 返回错误（如 `503 MSG_WEBSOCKET_UNAVAILABLE`）、WebSocket 握手被拒绝或连接异常断开
+- **THEN** 壳层 SHALL 切换为「重连中」或「实时通道离线」非阻断状态并按指数退避自动尝试重连（携带最后有效 `cursor`）
+- **AND** 页面 SHALL NOT 阻断用户阅读公告或错误触发退出登录，用户随时可通过手动刷新按钮拉取最新通知
+
+#### Scenario: 会话挂起、切换或退出时彻底清理
+- **WHEN** 会话状态离开 `authenticated`（包括挂起恢复、退出登录或切换账号导致 `sessionId` 变更）
+- **THEN** 壳层 SHALL 立即关闭当前 WebSocket 连接、取消待执行的重连定时器，并清空内存中的未读计数、预览缓存、事件去重集与 `cursor`
+
+#### Scenario: 阅读中的公告收到实时修订或撤销
+- **WHEN** 用户正在阅读 `/messages/:id` 对应的已发布公告，壳层收到关联该 `message_copy_id` 且版本更新的刷新信号或全量刷新信号
+- **THEN** 若后端最新详情显示该公告内容已修订（`aggregate_version` 递增且仍为 `published`），阅读区 SHALL 在顶部展示非侵入式「公告内容已更新」提示条，允许用户点击立即载入最新内容
+- **AND** 若后端最新详情显示该公告已变为 `revoked` 或 `expired`，阅读区 SHALL 立即切换为空正文受控占位并移除原正文与附件画廊展示
+
+### Requirement: 用户端我的通知阅读页面
+工作台 SHALL 在 `/messages` 与 `/messages/:id` 提供面向所有已登录用户的只读通知公告阅读页面，不依赖管理菜单或管理权限。页面 SHALL 使用真实后端接口（`GET /api/user/messages`、`GET /api/user/messages/:id`、`PUT /api/user/messages/:id/read`、`GET /api/user/messages/categories`、`GET /api/user/messages/unread-count`、`GET /api/user/messages/:id/images/:image_id`），在桌面视口（`> 850px`）采用双栏 Master-Detail 布局，在窄屏视口（`≤ 850px`）采用单栏列表／详情切换布局，且明确呈现 100 条收件箱滑动保留窗口边界；页面 SHALL NOT 提供管理员发布／撤销动作、用户删除收件箱消息或「全部标为已读」动作。
+
+#### Scenario: 桌面双栏列表筛选、分页与 URL 状态同步
+- **WHEN** 用户在桌面视口访问 `/messages` 并切换「全部／未读」分段、选择分类、输入公告标题关键词或翻页
+- **THEN** 页面 SHALL 将 `read`、`category_id`、`keyword` 与 `page` 同步至 URL 查询参数并请求真实列表接口
+- **AND** 左侧列表栏 SHALL 展示未读 `3px` 深海青左侧指示条与加粗标题、分类名称、组织名称、相对时间以及 `已撤销`/`已过期` 状态徽标，底部明确提示「收件箱保留最近 100 条通知」并展示服务端分页
+- **AND** 刷新页面或浏览器前进后退 SHALL 恢复相同筛选与分页结果
+
+#### Scenario: 阅读未读公告自动标记已读及失败重试
+- **WHEN** 用户选择或直接访问一条未读且有效状态为 `published` 的公告 `/messages/:id`
+- **THEN** 页面 SHALL 在右侧阅读区呈现 `--display` 衬线标题、分类与组织元数据、宽度约束在可读行宽（`≤ 68ch`）内的服务端清洗 HTML 正文，并为正文外链附加外链视觉标识与 `target="_blank" rel="noopener noreferrer"` 安全属性
+- **AND** 页面 SHALL 自动调用 `PUT /api/user/messages/:id/read`；成功后清除列表未读标记并同步刷新顶栏未读数
+- **AND** 若标记已读失败，页面 SHALL 保留该公告未读状态、展示本地化错误提示并提供「重试标为已读」操作，不影响正文继续阅读
+
+#### Scenario: 已撤销与已过期公告的受控占位
+- **WHEN** 用户打开位于 100 条窗口内但有效状态为 `revoked` 或 `expired` 的公告
+- **THEN** 阅读区 SHALL 仅展示公告标题、分类、组织、发布／撤销／过期时间及清晰的状态说明卡片，不渲染正文或附件图片
+- **AND** 页面 SHALL NOT 自动对其发起标记已读请求
+
+#### Scenario: 附件图片鉴权加载、内存回收与灯箱操作
+- **WHEN** 当前阅读的 `published` 公告返回非空 `image_ids`
+- **THEN** 阅读区底部 SHALL 展示附件图片画廊，通过携带 Bearer 凭据的受控请求拉取 `GET /api/user/messages/:id/images/:image_id` 并以 Blob ObjectURL 渲染，不得把访问令牌拼入图片 URL
+- **AND** 切换公告或组件卸载时 SHALL 及时调用 `URL.revokeObjectURL` 释放已创建的 Blob URL
+- **AND** 点击缩略图 SHALL 打开大图灯箱，支持按钮与方向键切换上下张图片、按 `Escape` 或点击遮罩关闭并将焦点返回原缩略图按钮；单张图片加载失败时在卡片内显示失败态与单张重试按钮
+
+#### Scenario: 深链访问已滑出 100 条窗口或不可见的公告
+- **WHEN** 用户直接访问 `/messages/:id` 且后端返回 `404 MSG_NOT_FOUND`
+- **THEN** 页面 SHALL 展示清晰说明（该公告不存在、无权访问或已超出最近 100 条收件箱保留窗口），并提供返回 `/messages` 列表的操作入口，不误报为空白页或未翻译错误码
+
+#### Scenario: 移动端单栏视图与无横向溢出
+- **WHEN** 用户在窄屏视口（`≤ 850px`，含 `375px`）访问 `/messages` 或 `/messages/:id`
+- **THEN** `/messages` SHALL 以单栏展示顶部筛选控件与公告列表；点击条目进入 `/messages/:id` 后切换为单栏详情阅读区并在顶部提供「返回通知列表」导航栏
+- **AND** 筛选控件、列表项与返回按钮触控高度满足可操作要求，页面全程不产生页面级横向滚动
+
+### Requirement: 消息中心管理入口、路由门禁与页签归属
+工作台 SHALL 复用左侧导航「消息中心」展示层分组，在「我的通知」之后按纯权限码门禁（不依赖后台 `menus` 表记录）展示管理员入口：具备 `admin.messages.announcement.manage` 权限时显示「公告管理」（`/announcements`），具备 `admin.messages.category.manage` 权限时显示「消息分类」（`/message-categories`）。桌面端已打开页面栏 SHALL 将 `/announcements`、`/announcements/new`、`/announcements/:id` 与 `/announcements/:id/edit` 收纳为单一「公告管理」一级模块页签，将 `/message-categories` 映射为「消息分类」一级模块页签。顶栏静态面包屑 SHALL 按路由规则生成 `工作台 / 消息中心 / 公告管理`、`工作台 / 消息中心 / 公告管理 / 新建公告`、`工作台 / 消息中心 / 公告管理 / 公告详情 #<id>`、`工作台 / 消息中心 / 公告管理 / 公告详情 #<id> / 编辑公告` 与 `工作台 / 消息中心 / 消息分类`，其中 `/announcements/new` 不得误解析为对象详情 `#new`。
+
+#### Scenario: 按管理权限码在消息中心分组呈现公告管理与消息分类入口
+- **WHEN** 已认证用户打开工作台，分别仅拥有普通登录态、仅拥有 `admin.messages.announcement.manage`、仅拥有 `admin.messages.category.manage` 或同时拥有两项权限
+- **THEN** 侧栏「消息中心」分组 SHALL 仅显示当前用户具备对应权限码的入口（无管理权限时仅见「我的通知」），且无需后端额外配置或同步菜单记录
+- **AND** 侧栏管理入口 SHALL NOT 展示未读角标
+
+#### Scenario: 公告子路由共享单一一级模块页签并展示静态层级面包屑
+- **WHEN** 具备 `admin.messages.announcement.manage` 权限的管理员在桌面端依次访问 `/announcements`、`/announcements/new`、`/announcements/42` 与 `/announcements/42/edit`
+- **THEN** 桌面端已打开页面栏 SHALL 保持单一「公告管理」页签并更新其当前路由地址，不生成重复子页签
+- **AND** 顶栏面包屑 SHALL 对应展示「新建公告」「公告详情 #42」「编辑公告」，父级面包屑可点击返回并遵守未保存修改保护
+
+#### Scenario: 无对应管理权限直接访问管理路由被阻断
+- **WHEN** 未具备 `admin.messages.announcement.manage` 或 `admin.messages.category.manage` 的用户直接访问 `/announcements*` 或 `/message-categories`
+- **THEN** 页面 SHALL 阻断对应管理视图渲染并展示清晰的无权限说明，同时不绕过后端接口权限校验
+
+### Requirement: 管理端通知公告管理页面
+工作台 SHALL 为具备 `admin.messages.announcement.manage` 权限的管理员提供 `/announcements`（列表）、`/announcements/new`（新建）、`/announcements/:id`（详情）与 `/announcements/:id/edit`（编辑）四个子路由页面，沿用工作台冷白／深海青亮暗双主题基线与响应式布局（`> 850px` 桌面布局与 `≤ 850px` 无横向溢出移动端布局）。列表页 SHALL 按后端单组织副本逐行展示，支持状态、组织、分类、批次 `logical_id` 与标题关键词筛选、URL 查询参数同步与服务端分页。新建与编辑页 SHALL 按「受众目标 → 公告分类 → 标题与轻量 Markdown 编预览 → 发布方式与有效期 → 独立附件图片」顺序组织并接入 `UnsavedGuard`。详情页 SHALL 完整展示全状态公告正文、受众清单、同批次兄弟副本导航、管理端鉴权附件画廊/灯箱与按状态及精确权限资格门控的生命周期动作。
+
+#### Scenario: 公告列表按组织副本展示、URL 筛选同步与同批次副本跳转
+- **WHEN** 管理员访问 `/announcements` 并按状态、管辖组织、分类、批次 `logical_id` 或标题关键词筛选与翻页
+- **THEN** 页面 SHALL 将筛选条件与页码同步至 URL 查询参数并调用真实 `GET /api/admin/announcements` 与 `GET /api/admin/announcements/options`
+- **AND** 表格 SHALL 逐行展示每个组织副本的标题、所属组织、分类、状态徽标、发布者、发布／过期时间与批次标识，支持点击批次查看同 `logical_id` 的兄弟副本
+
+#### Scenario: 新建公告按所选受众实时计算分类编码交集并提示缺失组织
+- **WHEN** 管理员在 `/announcements/new` 选择「全体用户」（仅 `all_organizations` 为真时可见）或勾选一个或多个目标组织／组织角色受众
+- **THEN** 页面 SHALL 基于 `/api/admin/announcements/options` 实时计算所有选中目标组织共同拥有的已启用分类编码交集供选择
+- **AND** 若目标组织间缺少共同启用分类或某编码在部分目标组织缺失，页面 SHALL 明确列出缺失组织名称；若当前管理员同时具备 `admin.messages.category.manage`，SHALL 提供直达 `/message-categories` 补充分类的链接
+
+#### Scenario: 轻量 Markdown 编辑、同策略实时预览、定时调度提示与未保存离开保护
+- **WHEN** 管理员在新建或编辑页使用快捷格式栏输入 Markdown 正文、切换或对照实时预览，并选择「保存草稿」「立即发布」或「定时发布」
+- **THEN** 实时预览 SHALL 按与后端一致的 17 标签白名单与 `https://` 外链规则渲染，并在提交前提示非 `https://` 链接、不安全 HTML 构造或超长内容
+- **AND** 当选择「定时发布」或查看 `scheduled` 副本时，页面 SHALL 明确提示到期公告随系统后台维护任务（约每小时）自动发布，非精确到分钟生效
+- **AND** 表单存在未保存修改时点击返回、切换菜单、关闭页签或浏览器后退 SHALL 触发 `UnsavedGuard` 确认，不引入重型 WYSIWYG 编辑器
+
+#### Scenario: 附件图片上传、15 分钟未绑定倒计时与编辑态只追加约束
+- **WHEN** 管理员在新建或编辑页上传 JPEG/PNG/WebP 图片（≤ 5MB、≤ 4096px）
+- **THEN** 页面 SHALL 调用 `POST /api/admin/messages/images` 获取临时图片 ID 与过期时间，在独立附件区展示本地预览与 15 分钟未绑定过期倒计时，并在提交前允许移除未绑定图片、在过期后提示重新上传
+- **AND** 编辑已有公告时，页面 SHALL 以只读鉴权画廊展示已绑定历史图片并说明仅支持保留与追加新图，不提供解绑或删除历史已绑图片的操作
+
+#### Scenario: 详情页全状态复核、生命周期动作与精确撤销权限门控
+- **WHEN** 管理员访问 `/announcements/:id` 查看任意状态（含 `expired` 与 `revoked`）的公告详情
+- **THEN** 页面 SHALL 展示完整正文、动态受众规则清单、同 `logical_id` 兄弟副本快速切换入口，并通过 `GET /api/admin/announcements/:id/images/:image_id` 的鉴权 Blob ObjectURL 展示附件画廊与键盘可操作灯箱（卸载或切换时回收 ObjectURL）
+- **AND** 生命周期操作栏 SHALL 按当前状态与权限严格控制：`draft` 显示编辑、发布与删除草稿（`AlertDialog` 确认）；`scheduled` 显示编辑、立即发布（显式传 `immediate: true` 并确认）与退回草稿；未过期 `published` 显示编辑，且仅当同时具备 `admin.messages.revoke.all` 与「超管范围或当前用户为发布者本人」时展示撤销按钮，点击撤销须经 `AlertDialog` 二次确认；`expired`/`revoked` 为只读终态
+
+#### Scenario: 编辑已有公告从清洗 HTML 还原 Markdown 并提交更新
+- **WHEN** 管理员从可编辑态公告进入 `/announcements/:id/edit`
+- **THEN** 页面 SHALL 在客户端将后端返回的清洗 HTML 转换为可读 Markdown 回填编辑器并以还原结果为未保存脏检查基线，受众编辑限定在当前副本所属组织内（全员副本由超管保留 `all_users: true` 或切为本组织／角色受众）
+- **AND** 提交保存后 SHALL 调用 `PUT /api/admin/announcements/:id` 并处理 `409 MSG_STATE_CONFLICT` 并发状态变更提示
+
+### Requirement: 管理端消息分类管理页面
+工作台 SHALL 在 `/message-categories` 为具备 `admin.messages.category.manage` 权限的管理员提供单页消息分类管理界面，使用 `GET /api/admin/message-categories/options`、`GET /api/admin/message-categories`、`POST /api/admin/message-categories`、`PUT /api/admin/message-categories/:id` 与 `DELETE /api/admin/message-categories/:id` 维护组织级消息分类，不要求额外组织管理或公告管理权限。页面 SHALL 支持按管辖组织与启停状态筛选及服务端分页，使用弹窗表单新增／编辑并支持跨组织复用已有分类编码，删除操作须经 `AlertDialog` 确认并妥善处理已引用保护。
+
+#### Scenario: 按管辖组织筛选分类并复用已有编码跨组织创建分类
+- **WHEN** 具备 `admin.messages.category.manage` 权限的管理员访问 `/message-categories`，按组织或启停状态筛选，并打开新建分类弹窗
+- **THEN** 组织下拉 SHALL 仅列出当前管理员可管辖组织，列表表格 SHALL 展示所属组织名称、编码、名称、排序与启停状态
+- **AND** 新建分类弹窗 SHALL 提供「复用已有编码」快捷选择，选中后自动填充对应编码与默认名称，管理员只需切换目标组织即可创建同编码分类
+
+#### Scenario: 编辑分类与处理同组织编码重复冲突
+- **WHEN** 管理员编辑分类的名称、排序或启停状态，或在新建时向同一组织提交重复编码
+- **THEN** 编辑保存 SHALL 仅修改允许字段（保持所属组织与编码只读）并即时刷新列表
+- **AND** 当新建触发 `409 MSG_STATE_CONFLICT` 时，弹窗 SHALL 保留用户输入并展示本地化冲突提示
+
+#### Scenario: 删除未引用分类与已引用分类保护提示
+- **WHEN** 管理员点击删除分类并在 `AlertDialog` 中确认
+- **THEN** 未被引用的分类 SHALL 被成功删除并刷新列表
+- **AND** 若分类已被公告引用导致后端返回 `409 MSG_CATEGORY_IN_USE`，页面 SHALL 明确提示该分类已被公告引用无法删除，并引导管理员通过编辑操作将其停用

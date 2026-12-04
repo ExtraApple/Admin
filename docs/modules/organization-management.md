@@ -33,7 +33,7 @@ Swagger UI 的 `organization` 标签提供：
 
 树节点包含 `id,parent_id,name,code,remark,sort,status,manageable,children`。范围外祖先只是路径占位，不是授权目标。移动确认展示旧路径／新路径，由后端最终拒绝循环及越权。
 
-加入／移除一名成员需要用户详情读取与 `admin.users.id.organizations.put`，候选用户列表另需 `admin.users.get`。先读取目标用户最新详情，在其可管理组织集合增删当前组织，再提交显式数组与 `expected_access_version`；不覆盖整组成员、不移除其他归属。409 必须重新读取核对，不显示成功或自动覆盖。隐藏归属、加入时间与受保护用户规则见 [用户管理](user-management.md)；实施中的新增契约见 [`组织 delta`](../../openspec/changes/build-admin-workbench/specs/organization-management/spec.md)。
+加入／移除一名成员需要用户详情读取与 `admin.users.id.organizations.put`，候选用户列表另需 `admin.users.get`。先读取目标用户最新详情，在其可管理组织集合增删当前组织，再提交显式数组与 `expected_access_version`；不覆盖整组成员、不移除其他归属。409 必须重新读取核对，不显示成功或自动覆盖。隐藏归属、加入时间与受保护用户规则见 [用户管理](user-management.md)；现行行为契约见 [`organization-management`](../../openspec/specs/organization-management/spec.md)。
 
 逐人组织在同一事务先按既有Ensure规则初始化／锁定共享版本并检查CAS，再校验身份、保护、范围和原始引用，最后只比较当前可管理关系。合法无变化返回current；真实变化只提升目标一次，隐藏与保留关系时间不重写。缺行合法no-op可初始化为1，拒绝时该初始化回滚，与整组no-op不补行规则不同。清空可管理关系后若已失去目标可见性，后续空请求仍拒绝，不以no-op绕过范围。
 

@@ -2,7 +2,7 @@
 
 ## 状态
 
-已接受；真实用户归属读模型、用户定向角色／组织 PUT、版本冲突保护及对应工作台页面已有代码。实现存在不表示运行或联合验收完成；验收结论由 [`build-admin-workbench`](../../openspec/changes/build-admin-workbench/) 与 [`standardize-api-response-contract`](../../openspec/changes/standardize-api-response-contract/) 的证据共同决定。
+已接受；真实用户归属读模型、用户定向角色／组织 PUT、版本冲突保护及对应工作台页面均已完成实现与联合验收，行为已合入 [`user-management`](../../openspec/specs/user-management/spec.md)、[`organization-management`](../../openspec/specs/organization-management/spec.md) 与 [`admin-workbench`](../../openspec/specs/admin-workbench/spec.md) 主规格（源自历史变更 `build-admin-workbench` 与 `standardize-api-response-contract`）。
 
 ## 背景与决策
 

@@ -2,23 +2,25 @@
 
 ## Purpose
 
-内部消息模块负责私信、管理员群发、通知公告、组织级消息分类、动态受众、收件箱、已读状态、撤销边界和 RabbitMQ 异步刷新事件。MySQL 是事实来源；RabbitMQ 只传递最小领域事件；WebSocket 只向已认证客户端提供刷新提示。
+内部消息模块负责管理员通知公告、组织级消息分类、动态受众、100 条收件箱保留窗口、已读状态、撤销边界和 RabbitMQ 异步刷新事件。MySQL 是事实来源；RabbitMQ 只传递最小领域事件；WebSocket 只向已认证客户端提供刷新提示。
 ## Requirements
-### Requirement: 私信发送
+### Requirement: 通知公告管理
 
-系统 SHALL 允许已认证用户向同组织的启用用户发送一对一私信，并在同一 MySQL 事务中创建消息主体、唯一收件关系和 Outbox 事件。收件关系初始为未读、未删除；目标不存在、禁用、本人或无共同组织时 SHALL 返回稳定 `MSG_*` 错误且不得创建部分事实。
+具备 `admin.messages.announcement.manage` 权限和组织数据范围的管理员 SHALL 能以**通知公告（Announcement）**作为唯一内部消息形态，面向组织、角色或全体用户创建并管理 `draft`、`scheduled`、`published`、`expired` 和 `revoked` 生命周期。创建公告默认进入 `draft`，亦可通过可选 `publish_mode`（`draft`、`immediate`、`scheduled`）原子创建目标状态，或对草稿通过显式发布动作完成立即发布与定时发布；每个目标组织 SHALL 创建独立公告副本、分类绑定和动态受众规则；跨组织重叠用户的副本、已读状态和 Outbox 事件不得去重。任一目标组织缺少有效分类或副本写入失败 SHALL 回滚整批事务。系统 SHALL NOT 提供独立的管理员群发路由（`GET /api/admin/messages`、`POST /api/admin/messages/broadcast`）或 `admin.messages.broadcast.manage` 权限码，且 SHALL NOT 提供用户间一对一私信或普通用户发消息能力（移除 `POST /api/user/messages/private`、`DELETE /api/user/messages/:id/inbox`、`POST /api/user/messages/:id/revoke`、`POST /api/user/messages/images`）。
 
-#### Scenario: 私信事务发送
-- **WHEN** 已认证用户向同组织的启用用户发送有效私信
-- **THEN** 系统 SHALL 在同一事务中创建消息、收件关系和 Outbox 事件
+#### Scenario: 多组织公告副本原子创建
+- **WHEN** 具备权限和范围的管理员向多个目标组织创建通知公告
+- **THEN** 系统 SHALL 为每个目标组织创建独立公告副本（省略 `publish_mode` 时默认状态为 `draft`）与动态受众规则
+- **AND** 若任一目标组织缺少对应启用分类或写入失败，系统 SHALL 回滚整批事务而不留下部分副本
 
-### Requirement: 管理员群发与公告
+#### Scenario: 显式立即发布与定时发布
+- **WHEN** 管理员对 `draft` 公告调用显式发布接口
+- **THEN** 未设置未来 `publish_at` 时系统 SHALL 将其转为 `published` 并同事务写入 `MessagePublished` Outbox 事件
+- **AND** 设置未来 `publish_at` 时系统 SHALL 将其转为 `scheduled` 等待到期发布
 
-具备对应权限和组织数据范围的管理员 SHALL 能按组织、角色或全体用户创建群发，并能管理公告的 draft、scheduled、published、expired 和 revoked 生命周期。每个目标组织 SHALL 创建独立消息副本、分类和动态受众规则；跨组织重叠用户的副本、已读状态和 Outbox 事件不得去重。任一分类缺失或副本写入失败 SHALL 回滚整批事务。
-
-#### Scenario: 群发副本原子创建
-- **WHEN** 管理员向多个组织群发消息
-- **THEN** 系统 SHALL 为每个目标组织创建独立副本，并在任一副本失败时回滚全部事实
+#### Scenario: 已移除群发入口不再暴露
+- **WHEN** 客户端请求原群发路由 `GET /api/admin/messages` 或 `POST /api/admin/messages/broadcast`
+- **THEN** 系统 SHALL NOT 注册或开放这些路由，且 Route Catalog 与权限同步 SHALL NOT 声明 `admin.messages.broadcast.manage`
 
 ### Requirement: 组织分类
 
@@ -30,27 +32,57 @@
 
 ### Requirement: 动态收件箱与已读
 
-已认证用户 SHALL 能查询当前可见的私信、群发和已发布公告、详情及按消息类型的未读数量。动态受众在收件箱和未读查询时按当前关系懒计算；公告首次可见状态根据成员 `joined_at` 与发布时间初始化；只允许删除私信收件关系，群发和公告不得使用私信删除墓碑。
+已认证用户 SHALL 通过只读**消息收件箱（Message Inbox）**查询其当前可见的通知公告、详情、已读状态与未读数量；用户不可主动删除收件箱消息。收件箱 SHALL 按发布时间倒序（`publish_at DESC, id DESC`）对单个用户施加 **100 条收件箱保留窗口（Inbox Retention Window）**，窗口包含当前符合动态受众且 `publish_at <= now` 的 `published`、有效 `expired`（含尚未被后台任务转换但 `expires_at <= now` 的公告）与 `revoked` 公告。
 
-#### Scenario: 动态收件箱查询
-- **WHEN** 已认证用户查询收件箱或未读数量
-- **THEN** 系统 SHALL 按当前受众关系计算可见消息和已读状态
+分类、已读状态、关键词筛选与分页 SHALL 仅在该 100 条基础窗口内执行；当新公告发布使某用户可见总数超过 100 条时，最旧公告 SHALL 自动滑出该用户的收件箱列表、详情访问、标记已读、图片可见性与未读统计，但不物理删除数据库共享公告主体，也不影响其他组织用户或管理端历史查询。窗口内有效状态为 `expired` 或 `revoked` 的公告 SHALL 仅返回空 `body_html` 受控占位且不计入未读总数；`GET /api/user/messages/unread-count` SHALL 仅返回 `{ announcement, total }`（不再返回 `private` 或 `broadcast` 字段），并保证 `total == announcement <= 100`。公告首次进入窗口时的已读状态 SHALL 根据成员 `joined_at` 与公告发布时间初始化：发布时间早于成员 `joined_at` 时初始化为已读，否则初始化为未读。
+
+#### Scenario: 收件箱 100 条滑动保留窗口与自动淘汰
+- **WHEN** 某用户所在组织已可见 100 条已发布公告，管理员又发布第 101 条公告
+- **THEN** 该用户查询 `GET /api/user/messages` 时 `total` SHALL 为 100，最新公告位于首位，最旧第 1 条公告滑出收件箱
+- **AND** 该用户即使通过关键词或分类筛选，也 SHALL NOT 召回已滑出 100 条窗口的第 101 条旧公告
+- **AND** 该用户请求已滑出公告的详情（`GET /api/user/messages/:id`）或标记已读（`PUT /api/user/messages/:id/read`）时 SHALL 返回 `404 MSG_NOT_FOUND`
+- **AND** 数据库中的共享公告主体及管理端 `GET /api/admin/announcements/:id` SHALL 保持完整，且其他未满 100 条组织的用户收件箱不受影响
+
+#### Scenario: 滑出窗口的未读公告同步退出未读统计
+- **WHEN** 一条未读公告因新公告发布而滑出用户的 100 条收件箱保留窗口
+- **THEN** `GET /api/user/messages/unread-count` SHALL 不再计入该已滑出公告
+- **AND** 响应仅包含 `announcement` 与 `total`，且不大于窗口内当前可见有效已发布公告数
+
+#### Scenario: 窗口内已过期与已撤销公告保留受控占位且不计未读
+- **WHEN** 位于用户 100 条保留窗口内的公告已撤销，或已达到/超过 `expires_at`（即使后台过期任务尚未运行）
+- **THEN** 收件箱列表与详情 SHALL 展示该条目的受控元数据及 `revoked`/`expired` 状态，且 `body_html` 为空字符串
+- **AND** 该条目 SHALL NOT 计入 `GET /api/user/messages/unread-count` 的未读数
+
+#### Scenario: 新入组成员历史公告默认已读
+- **WHEN** 用户在公告 `publish_at` 之后加入目标组织并查询收件箱
+- **THEN** 该公告在窗口内可见，但其首次初始化状态 SHALL 为已读且不计入未读总数
+
+#### Scenario: 用户侧不可删除收件箱消息
+- **WHEN** 客户端请求已移除的 `DELETE /api/user/messages/:id/inbox`
+- **THEN** 系统 SHALL NOT 提供用户主动删除收件箱消息的能力
 
 ### Requirement: 消息撤销
 
-系统 SHALL 按消息类型、发送者、管理员权限和组织范围控制撤销。撤销保留消息主体、操作者、时间和审计事实；普通收件详情只返回受控 revoked/expired 状态，不返回正文。撤销、编辑和过期均须产生最小刷新事件。
+系统 SHALL 仅通过管理员入口 `POST /api/admin/announcements/:id/revoke`（权限码 `admin.messages.revoke.all`）撤销状态为 `published` 的通知公告：超级管理员（数据范围 `all`）可跨组织撤销任意已发布公告；组织管理员仅可撤销位于其管辖组织及子组织范围内且**由本人发布**的公告，不得撤销其他管理员发布的公告。撤销 SHALL 保留消息主体、操作者、撤销时间和审计事实，隐藏收件人可读正文，并同事务递增聚合版本及产生 `MessageRevoked` Outbox 刷新事件。系统 SHALL NOT 开放普通用户撤销路由 `POST /api/user/messages/:id/revoke` 或原 `POST /api/admin/messages/:id/revoke`。
 
-#### Scenario: 消息撤销
-- **WHEN** 具备权限的操作者撤销消息
-- **THEN** 系统 SHALL 保留消息事实和审计信息，并隐藏可读正文
+#### Scenario: 公告发布者与超级管理员撤销公告
+- **WHEN** 具备 `admin.messages.revoke.all` 的公告发布者在其管辖范围内撤销本人已发布公告，或超级管理员跨组织撤销任意已发布公告
+- **THEN** 系统 SHALL 将公告状态转为 `revoked`、写入 `MessageRevoked` Outbox 事件并记录审计元数据
+- **AND** 用户收件箱读取该公告时 SHALL 仅获得空 `body_html` 受控占位
+
+#### Scenario: 组织管理员不可撤销他人发布的公告
+- **WHEN** 非全量范围的组织管理员尝试撤销同组织或子组织内由其他管理员发布的公告
+- **THEN** 系统 SHALL 拒绝操作并返回 `403 MSG_PERMISSION_DENIED`
+- **AND** 公告状态、正文与聚合版本 SHALL 保持不变
 
 ### Requirement: 内容、图片和外链安全
 
-系统 SHALL 只持久化通过安全策略的清洗 HTML，不持久化原始 Markdown。消息图片使用专用临时用途、15 分钟绑定期和 JPEG/PNG/WebP 完整校验，并按当前消息可见性读取；普通文件入口不得暴露消息图片。外链代理只允许 HTTPS 公网目标，拒绝私网、环回、云元数据、不受控重定向、超时、超大响应和 MIME 不匹配。
+系统 SHALL 只持久化通过安全策略的清洗 HTML，不持久化原始 Markdown。消息图片使用专用临时用途、15 分钟绑定期和 JPEG/PNG/WebP 完整校验；图片上传入口 SHALL 仅面向具备 `admin.messages.announcement.manage` 权限的管理员（`POST /api/admin/messages/images`），不再开放普通用户上传入口 `POST /api/user/messages/images`。图片读取（`GET /api/user/messages/:id/images/:image_id`）SHALL 仅在关联公告位于用户 100 条收件箱保留窗口内且有效状态为 `published` 时放行；普通文件入口不得暴露消息图片。外链代理只允许 HTTPS 公网目标，拒绝私网、环回、云元数据、不受控重定向、超时、超大响应和 MIME 不匹配。
 
-#### Scenario: 消息内容安全
-- **WHEN** 用户提交消息正文、图片或外链
-- **THEN** 系统 SHALL 只持久化或返回通过安全策略验证的内容
+#### Scenario: 仅管理员可上传消息图片且读取受窗口与状态约束
+- **WHEN** 具备公告管理权限的管理员通过 `POST /api/admin/messages/images` 上传合规图片并绑定至公告，用户读取该公告图片
+- **THEN** 仅当公告位于该用户 100 条收件箱保留窗口内且有效状态为 `published` 时系统 SHALL 返回图片
+- **AND** 当公告已过期、已撤销、滑出 100 条窗口或用户不再符合动态受众时，系统 SHALL 拒绝返回图片
 
 ### Requirement: WebSocket 刷新提示
 
@@ -100,11 +132,12 @@
 
 ### Requirement: 通知投影 Contract
 
-未来通知 Consumer SHALL 通过最小 Messaging Projection Contract 查询当前可发送且未读的投递投影。私信只在 `created` 可投递，群发和公告只在 `published` 可投递；查询动态受众时跳过已读用户。RabbitMQ 事件不得携带正文、邮箱、手机号或静态受众快照。
+未来通知 Consumer SHALL 通过最小 Messaging Projection Contract 查询当前可发送且未读的通知公告投递投影。系统 SHALL 仅允许 `announcement` 的 `published` 事件触发投递投影；查询动态受众时 SHALL 跳过已读用户、停用用户、已过期/已撤销公告以及该公告已滑出其 100 条收件箱保留窗口的用户。RabbitMQ 事件不得携带正文、邮箱、手机号或静态受众快照。
 
-#### Scenario: 通知投影查询
-- **WHEN** 未来通知 Consumer 请求可发送消息
-- **THEN** 系统 SHALL 通过最小 Contract 返回当前可发送且未读的投递投影
+#### Scenario: 仅通知公告发布事件返回未读且在窗口内的投影
+- **WHEN** 未来通知 Consumer 携带 `MessagePublished` 事件请求可发送投影
+- **THEN** 系统 SHALL 仅返回当前启用、符合动态受众、公告位于其 100 条保留窗口内且尚未阅读的收件人投影
+- **AND** 非 `MessagePublished` 事件或非 `published`/已过期公告 SHALL 返回空集合
 
 ### Requirement: 错误、审计和就绪边界
 
@@ -290,3 +323,128 @@ App SHALL 在迁移成功后注册唯一 `messaging-cleanup` 后台任务，启�
 - **WHEN** 事件已dead且具备既有超级管理员范围和重放权限的操作者请求恢复
 - **THEN** 系统 SHALL 通过既有 `/api/admin/message-outboxes/:id/replay` 重置原Outbox
 - **AND** C5 SHALL NOT 回滚公告、创建第二个发布事件或新增API
+
+### Requirement: 收件箱展示元数据
+用户侧收件箱列表接口（`GET /api/user/messages`）与单条公告详情接口（`GET /api/user/messages/:id`）返回的 `MessageDTO` SHALL 向后兼容新增只读展示字段：`category_name`、`organization_name` 与 `image_ids`。`category_name` 与 `organization_name` SHALL 反映对应分类与组织的当前名称；`image_ids` SHALL 仅在公告有效状态为 `published`（含尚未过期）时返回已绑定至该公告 `logical_id`、通过校验且未进入删除清理队列的有效图片 ID 升序列表，不得暴露对象存储 bucket、object 路径、预签名 URL 或凭证。
+
+#### Scenario: 已发布公告附带展示元数据与有序附件图片 ID
+- **WHEN** 已认证用户通过 `GET /api/user/messages` 或 `GET /api/user/messages/:id` 查询位于其 100 条收件箱保留窗口内且有效状态为 `published` 的公告
+- **THEN** 响应中的 `MessageDTO` SHALL 包含该公告对应的 `category_name` 与 `organization_name`
+- **AND** 若该公告绑定了已验证的有效消息图片，`image_ids` SHALL 按图片 ID 升序返回全部有效图片 ID；无绑定图片时 `image_ids` 为空或省略
+- **AND** 响应 SHALL NOT 包含对象存储路径、bucket 名称、预签名地址或任何访问凭据
+
+#### Scenario: 已过期与已撤销公告隐藏附件图片 ID
+- **WHEN** 已认证用户查询位于 100 条保留窗口内、有效状态为 `expired`（含 `expires_at <= now` 的公告）或 `revoked` 的公告列表或详情
+- **THEN** 响应 SHALL 保留 `category_name`、`organization_name` 与受控状态元数据，并将 `body_html` 返回为空字符串
+- **AND** 响应 SHALL NOT 返回 `image_ids`（`image_ids` 必须为空或省略），与 `GET /api/user/messages/:id/images/:image_id` 的拒绝读取策略保持一致
+
+#### Scenario: 展示元数据缺失时优雅降级
+- **WHEN** 某条可见公告关联的分类或组织名称记录缺失，或批量查询未返回对应名称
+- **THEN** 系统 SHALL 仍正常返回公告基础字段、`category_id` 与 `organization_id`
+- **AND** 缺失的名称字段置为空字符串，不因展示元数据缺失阻断收件箱列表或详情查询
+
+### Requirement: 用户侧消息分类只读查询
+系统 SHALL 提供已认证只读路由 `GET /api/user/messages/categories`（访问等级为 `routecatalog.Authenticated`），用于返回当前登录用户在收件箱中可筛选的消息分类列表，不要求管理员权限码（如 `admin.messages.category.manage`）。返回集合 SHALL 包含当前用户所属组织的全部已启用分类，以及虽已停用但仍被用户当前 100 条收件箱保留窗口内公告引用的分类；每条分类项 SHALL 附带 `organization_name` 并按 `(organization_id ASC, sort ASC, id ASC)` 稳定排序。
+
+#### Scenario: 普通登录用户无需管理权限查询所属组织分类
+- **WHEN** 仅持有普通登录态、未具备 `admin.messages.category.manage` 权限的已认证用户请求 `GET /api/user/messages/categories`
+- **THEN** 系统 SHALL 返回 HTTP `200` 及当前用户所属组织下已启用的消息分类列表与 `total`
+- **AND** 系统 SHALL NOT 暴露用户未加入组织的消息分类
+
+#### Scenario: 已停用但仍在 100 条保留窗口内被引用的分类保持可筛选
+- **WHEN** 管理员停用某组织下已有公告引用的分类，且该公告仍位于用户 100 条收件箱保留窗口内
+- **THEN** `GET /api/user/messages/categories` SHALL 仍包含该分类（其 `enabled` 字段反映真实状态 `false`），确保用户可按该分类筛选历史可见公告
+- **AND** 若某已停用分类未被用户当前 100 条窗口内任何公告引用，系统 SHALL NOT 在结果中返回该分类
+
+#### Scenario: 跨组织重名分类附带组织名称
+- **WHEN** 用户同时加入多个组织，且不同组织存在同名消息分类
+- **THEN** `GET /api/user/messages/categories` 返回的每条分类项 SHALL 包含 `organization_id` 与 `organization_name`，使前端下拉筛选能够清晰区分来源组织
+
+#### Scenario: 无所属组织用户返回空分类列表
+- **WHEN** 已认证用户当前未加入任何组织并请求 `GET /api/user/messages/categories`
+- **THEN** 系统 SHALL 返回 HTTP `200` 及 `items: []`、`total: 0`
+
+### Requirement: 管理端公告展示元数据、批次筛查与全状态附件读取
+管理端公告列表接口（`GET /api/admin/announcements`）与详情接口（`GET /api/admin/announcements/:id`）SHALL 向后兼容补齐只读展示元数据：`organization_name`、`category_name`、`category_code`、`sender_name`、`image_ids` 与 `audiences`（每条受众包含 `organization_id`、`type`，角色受众附带 `role_id` 与 `role_name`）。管理端列表与详情 SHALL 对全部生命周期状态（`draft`、`scheduled`、`published`、`expired`、`revoked`）完整返回清洗后的 `body_html` 及该公告 `logical_id` 关联的有效已绑图片 ID 升序列表，不得影响用户侧收件箱对 `expired`/`revoked` 公告隐藏正文与图片的约束。`GET /api/admin/announcements` SHALL 支持按 `logical_id` 精确筛选同批次兄弟副本，并支持受管理员组织数据范围约束的 `organization_id` 筛选。系统 SHALL 新增管理端图片读取接口 `GET /api/admin/announcements/:id/images/:image_id`（权限码 `admin.messages.announcement.manage`），按组织管辖范围鉴权并对全状态公告返回已绑定的合规图片二进制流，响应头包含 `X-Content-Type-Options: nosniff` 与 `Cache-Control: private, no-store`，不得暴露对象存储路径或凭据。
+
+#### Scenario: 管理端列表与详情返回完整展示元数据与受众清单
+- **WHEN** 具备 `admin.messages.announcement.manage` 权限的管理员请求 `GET /api/admin/announcements` 或 `GET /api/admin/announcements/:id`
+- **THEN** 响应中的每条公告副本 SHALL 包含对应的 `organization_name`、`category_name`、`category_code`、`sender_name`、`audiences` 与有序 `image_ids`
+- **AND** 若某条关联组织、分类、角色或发布者显示名记录缺失，系统 SHALL 优雅降级为空字符串而不阻断查询
+
+#### Scenario: 管理端按同批次 logical_id 与组织范围筛选副本
+- **WHEN** 管理员在 `GET /api/admin/announcements` 传入 `logical_id` 或位于其管辖范围内的 `organization_id`
+- **THEN** 系统 SHALL 仅返回管理员管辖范围内匹配该 `logical_id` 或 `organization_id` 的公告副本及准确分页总数
+- **AND** 当传入的 `organization_id` 超出当前管理员管辖范围时，系统 SHALL 拒绝请求并返回 `403 MSG_SCOPE_DENIED`
+
+#### Scenario: 管理端全状态可读正文与已绑附件图片且不放宽用户端限制
+- **WHEN** 具备 `admin.messages.announcement.manage` 且在管辖范围内的管理员请求 `draft`、`scheduled`、`expired` 或 `revoked` 公告的 `GET /api/admin/announcements/:id` 及 `GET /api/admin/announcements/:id/images/:image_id`
+- **THEN** 管理端详情 SHALL 返回完整的 `body_html` 与 `image_ids`
+- **AND** 管理端读图接口 SHALL 返回 `200` 图片二进制流并附带 `X-Content-Type-Options: nosniff` 与 `Cache-Control: private, no-store`
+- **AND** 用户侧 `GET /api/user/messages/:id` 与 `GET /api/user/messages/:id/images/:image_id` 对 `expired`/`revoked` 公告 SHALL 继续隐藏正文并拒绝读取图片
+
+#### Scenario: 越权读取非管辖组织公告图片被拒绝
+- **WHEN** 管理员请求不属于其管辖组织的公告图片 `GET /api/admin/announcements/:id/images/:image_id`，或请求未绑定到该公告 `logical_id` 的图片 ID
+- **THEN** 超出组织范围时系统 SHALL 返回 `403 MSG_SCOPE_DENIED`
+- **AND** 图片未绑定该公告或不存在时系统 SHALL 返回 `404 MSG_NOT_FOUND`
+
+### Requirement: 管理端公告与分类表单选项只读查询
+系统 SHALL 提供只读选项路由 `GET /api/admin/announcements/options`（权限码 `admin.messages.announcement.manage`），返回当前管理员是否具备全量组织范围（`all_organizations`）、其可管辖组织清单、可用于受众配置的可选启用角色清单以及管辖组织下的已启用消息分类清单（附带 `organization_name`），不要求调用方额外具备组织管理、角色管理或消息分类管理权限。系统 SHALL 另提供只读选项路由 `GET /api/admin/message-categories/options`（权限码 `admin.messages.category.manage`），返回 `all_organizations` 与当前管理员可管辖组织清单，不要求调用方具备组织管理或公告管理权限。`GET /api/admin/message-categories` SHALL 在每条分类中返回 `organization_name`，并支持受管辖范围约束的 `organization_id` 筛选；`POST /api/admin/message-categories` 遇到同组织重复编码时 SHALL 返回 `409 MSG_STATE_CONFLICT`。
+
+#### Scenario: 仅持公告管理权限的管理员获取表单受控选项
+- **WHEN** 仅具备 `admin.messages.announcement.manage`（不具备组织、角色或分类管理权限）的管理员请求 `GET /api/admin/announcements/options`
+- **THEN** 系统 SHALL 返回 HTTP `200`，包含准确的 `all_organizations` 布尔标记、仅限该管理员管辖范围的组织列表、启用态角色列表与管辖组织下的已启用分类列表
+- **AND** 返回数据 SHALL NOT 泄露管辖范围外的组织或分类
+
+#### Scenario: 仅持消息分类权限的管理员获取管辖组织选项并按组织筛选分类
+- **WHEN** 仅具备 `admin.messages.category.manage` 的管理员请求 `GET /api/admin/message-categories/options` 与 `GET /api/admin/message-categories?organization_id=<id>`
+- **THEN** 选项接口 SHALL 返回该管理员可管辖的组织列表
+- **AND** 分类列表 SHALL 仅返回该管辖组织下的分类并附带 `organization_name`；若 `organization_id` 超出管辖范围则返回 `403 MSG_SCOPE_DENIED`
+
+#### Scenario: 同组织重复创建同编码消息分类返回状态冲突
+- **WHEN** 管理员通过 `POST /api/admin/message-categories` 在同一组织下提交已存在的 `code`
+- **THEN** 系统 SHALL 拒绝写入并返回 `409 MSG_STATE_CONFLICT`，不得返回未分类 `500` 内部错误
+
+### Requirement: 公告原子创建发布模式与未发布副本生命周期
+`POST /api/admin/announcements` SHALL 向后兼容支持可选字段 `publish_mode`（`draft`、`immediate` 或 `scheduled`，省略时默认为 `draft`）：`draft` 保持创建草稿副本且不写 Outbox；`immediate` 在单事务内为全部目标组织创建状态为 `published`（`publish_at = now`）的副本并写入 `MessagePublished` Outbox 事件；`scheduled` 要求 `publish_at > now` 并在单事务内创建状态为 `scheduled` 的副本且不写 Outbox；任意目标组织缺少对应启用分类、时间非法或写入失败 SHALL 回滚整批事务。系统 SHALL 新增 `DELETE /api/admin/announcements/:id` 与 `POST /api/admin/announcements/:id/unschedule`（权限码 `admin.messages.announcement.manage` + 组织管辖校验），分别用于删除 `draft` 单副本及将 `scheduled` 单副本退回 `draft`。`POST /api/admin/announcements/:id/publish` SHALL 向后兼容支持可选布尔字段 `immediate`（默认 `false`），允许显式提前立即发布 `draft` 或 `scheduled` 副本，同时阻止未显式确认时把 `scheduled` 误提前外发。
+
+#### Scenario: 多组织原子立即发布与缺分类整批回滚
+- **WHEN** 管理员调用 `POST /api/admin/announcements` 并传入 `publish_mode: "immediate"` 及多个目标组织
+- **THEN** 若全部目标组织均具备对应启用分类且 `expires_at`（如有）严格晚于当前时间，系统 SHALL 在同一事务中创建全部 `published` 副本及对应 `MessagePublished` Outbox 事件
+- **AND** 若任一目标组织缺少该启用分类，系统 SHALL 整批回滚并返回 `422 MSG_CATEGORY_UNAVAILABLE`，不留下任何部分副本或 Outbox 事件
+
+#### Scenario: 原子创建定时发布与非法发布模式或时间校验
+- **WHEN** 管理员调用 `POST /api/admin/announcements` 传入 `publish_mode: "scheduled"`
+- **THEN** 当 `publish_at` 晚于当前时间且 `expires_at`（如有）严格晚于 `publish_at` 时，系统 SHALL 原子创建 `scheduled` 副本且不写入 Outbox
+- **AND** 当 `publish_at` 缺失、不晚于当前时间或 `expires_at` 不晚于 `publish_at` 时，系统 SHALL 返回 `422 MSG_MESSAGE_INVALID`；当 `publish_mode` 不在允许枚举内时返回 `400 MSG_REQUEST_INVALID`
+
+#### Scenario: 显式立即发布与定时副本防误触保护
+- **WHEN** 管理员调用 `POST /api/admin/announcements/:id/publish`
+- **THEN** 对 `draft` 副本未传 `immediate`（或 `false`）时 SHALL 保持既有行为（未来 `publish_at` 转 `scheduled`，否则立即 `published`）；传入 `immediate: true` 时 SHALL 忽略未来 `publish_at`、以当前时间立即转为 `published` 并写 `MessagePublished` Outbox
+- **AND** 对 `scheduled` 副本仅在显式传入 `immediate: true` 且未过期时 SHALL 覆盖 `publish_at = now` 提前转为 `published` 并写 Outbox；未传 `immediate: true` 时 SHALL 返回 `409 MSG_STATE_CONFLICT`
+
+#### Scenario: 定时公告退回草稿与仅草稿可删除且隔离兄弟副本和共享图片
+- **WHEN** 管辖范围内的管理员对 `scheduled` 副本调用 `POST /api/admin/announcements/:id/unschedule` 或对 `draft` 副本调用 `DELETE /api/admin/announcements/:id`
+- **THEN** `unschedule` SHALL 将该 `scheduled` 副本转为 `draft`、保留原 `publish_at`、递增 `aggregate_version` 且不写 Outbox；对非 `scheduled` 副本调用返回 `409 MSG_STATE_CONFLICT`
+- **AND** `DELETE` SHALL 仅删除当前 `draft` 副本及其受众规则，不删除同 `logical_id` 兄弟副本与已绑定的 `files` 图片记录；对非 `draft` 副本调用返回 `409 MSG_STATE_CONFLICT`
+
+### Requirement: 管理端单副本编辑生命周期与全员受众边界
+`PUT /api/admin/announcements/:id` SHALL 允许具备 `admin.messages.announcement.manage` 权限且覆盖目标组织管辖范围的管理员编辑 `draft`、`scheduled` 与尚未过期的 `published` 单副本，拒绝编辑 `expired`、`revoked` 或已到达 `expires_at` 的 `published` 副本并返回 `409 MSG_STATE_CONFLICT`。单副本编辑 SHALL 始终限定在当前副本所属组织 `message.OrganizationID` 内，不得跨组织迁移或裂变新副本；当超级管理员（`scope.All`）传入 `all_users: true` 且 `targets` 为空时，系统 SHALL 为当前副本写入仅作用于 `message.OrganizationID` 的 `type = "all"` 受众规则，不再因展开全量组织而失败。`draft` 与 `scheduled` 编辑 SHALL 递增 `aggregate_version` 且不写 Outbox，其中 `scheduled` 必须保持 `publish_at > now`；`published` 编辑 SHALL 保持 `publish_at` 不可变、递增 `aggregate_version` 并写 `MessageEdited` Outbox；任意状态设置 `expires_at` 必须严格晚于当前时间与生效 `publish_at`。请求中携带 `image_ids` 时仅追加绑定当前操作者上传的未过期临时图片到该副本 `logical_id`，不得解绑历史已绑图片。
+
+#### Scenario: 编辑草稿与定时副本不产生刷新事件并校验时间边界
+- **WHEN** 管辖范围内的管理员通过 `PUT /api/admin/announcements/:id` 修改 `draft` 或 `scheduled` 副本的标题、正文、分类、受众、定时时间或有效期
+- **THEN** 系统 SHALL 在乐观版本校验通过后更新副本并递增 `aggregate_version`，且不写入 Outbox 事件
+- **AND** 若编辑 `scheduled` 副本时 `publish_at` 缺失或不晚于当前时间，或任意可编辑状态提交的 `expires_at` 不晚于当前时间或生效 `publish_at`，系统 SHALL 拒绝并返回 `422 MSG_MESSAGE_INVALID`
+
+#### Scenario: 超级管理员编辑全员公告单副本保留本组织全员受众或切换角色受众
+- **WHEN** 具备 `scope.All` 的超级管理员通过 `PUT /api/admin/announcements/:id` 编辑一条原为全员受众的公告单副本并传入 `all_users: true`（`targets` 为空）
+- **THEN** 系统 SHALL 仅更新当前副本所属组织的受众规则为 `type = "all"`，不修改同批次其他组织兄弟副本
+- **AND** 若不具备 `scope.All` 的组织管理员提交 `all_users: true`，系统 SHALL 返回 `403 MSG_SCOPE_DENIED`；管理员亦可将当前副本受众切换为当前组织全员或当前组织下指定角色
+
+#### Scenario: 尝试跨组织迁移受众或编辑终态公告被拒绝
+- **WHEN** 管理员编辑单副本时在 `targets` 中指定其他组织 ID，或尝试编辑 `revoked`、`expired` 或已过期 `published` 副本
+- **THEN** 跨组织受众 SHALL 返回 `403 MSG_SCOPE_DENIED`，终态或已过期副本 SHALL 返回 `409 MSG_STATE_CONFLICT`
+
+#### Scenario: 编辑公告时追加新上传图片且保留既有绑定图片
+- **WHEN** 管理员编辑可编辑态公告并提交新上传的临时 `image_ids`
+- **THEN** 系统 SHALL 在同一事务内校验并绑定新图片至该公告的 `logical_id`，同时保留此前已绑定的全部历史图片记录

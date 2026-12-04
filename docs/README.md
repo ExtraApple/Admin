@@ -8,16 +8,14 @@
 |---|---|
 | 领域术语 | [`CONTEXT.md`](../CONTEXT.md) |
 | 当前系统行为 | [`openspec/specs/`](../openspec/specs/) |
-| 计划中的行为变化 | [`openspec/changes/`](../openspec/changes/) |
+| 本地变更工作区（不入库） | `openspec/changes/`（仅本地 OpenSpec 工作流，已忽略） |
 | API 路径、请求和响应 Schema | 本地 `http://localhost:8080/docs`、`http://localhost:8080/docs/openapi.json` |
 | 长期架构决策 | [`adr/`](adr/) |
 | 代码导航 | [`module-navigation.md`](module-navigation.md) |
 
 发生冲突时，当前行为以 OpenSpec 为准；运行代码用于核验实现一致性。
 
-工作台及响应契约当前处于跨 change 实施／联合验收流程：[`build-admin-workbench`](../openspec/changes/build-admin-workbench/) 与 [`standardize-api-response-contract`](../openspec/changes/standardize-api-response-contract/) 追踪新增行为和发布门禁。此处导航不将 delta 自动同步为长期规格，也不表示已归档或验收完成。
-
-个人资料自助已完成真实联合验收；脱敏命令和浏览器证据见 [`complete-profile-self-service/evidence.md`](../openspec/changes/complete-profile-self-service/evidence.md)。
+工作台、响应契约及个人资料自助等历史变更（`build-admin-workbench`、`standardize-api-response-contract`、`complete-profile-self-service`）已完成归档并合入主规格；当前行为以 [`openspec/specs/`](../openspec/specs/) 为准。
 
 ## 目录职责
 
@@ -64,7 +62,7 @@
 ## 维护规则
 
 - Route Descriptor 和 OpenAPI 生成链路维护接口契约。
-- 当前行为先更新 `openspec/specs/`；未来变化先创建 `openspec/changes/`。
+- 当前行为先更新 `openspec/specs/`；新变更可在本地 `openspec/changes/` 起草，完成后同步至 `openspec/specs/`（`openspec/changes/` 已加入 `.gitignore`，不入公开仓库）。
 - 模块摘要只记录 Swagger 不适合表达的边界、背景和验证重点。
 - 可执行部署、切换和排障步骤进入 `runbooks/`；长期架构取舍进入 `adr/`。
 - 图表源文件与导出文件放在 `assets/architecture/`，引用文档使用相对路径。

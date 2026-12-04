@@ -64,7 +64,7 @@ Swagger UI 的 `identity` 标签包含：
 
 ## 工作台集成（已完成的个人资料自助）
 
-本 change 已完成代码、自动化回归和隔离真实 HTTP／浏览器联合验收；脱敏证据见 [`complete-profile-self-service/evidence.md`](../../openspec/changes/complete-profile-self-service/evidence.md)，长期行为以主规格为准。
+历史变更 `complete-profile-self-service` 已完成代码、自动化回归和隔离真实 HTTP／浏览器联合验收，长期行为以 [`user-management`](../../openspec/specs/user-management/spec.md) 主规格为准。
 
 - 前端公开路由为 `/login`、`/register`；登录后有 `/profile`、`/no-management`。用户管理支持 `/users`、`/users/:id`、`/users/:id/roles`、`/users/:id/organizations`，入口同时受上下文可见菜单及权限码约束。
 - `GET /api/admin/users?page=&size=&keyword=&status=` 对应 `admin.users.get`，关键词按用户名／昵称筛选，状态为 0／1，响应 `data={list,total,page,size}`，总数为范围内筛选后的结果。

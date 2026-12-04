@@ -5,7 +5,7 @@ context: |
   领域：后台管理系统，包含用户管理、RBAC、菜单、文件存储、日志/审计，以及后续组织、字典、消息等模块。
   架构：请求按 handler -> service -> model/utils 分层处理。HTTP DTO 放在 dto/。路由集中注册在 router/router.go。
   认证：公开接口包括 /api/captcha、/api/register、/api/login。已认证用户接口位于 /api/user。管理员接口位于 /api/admin，需要 JWT，并由 API 元数据和权限码做动态权限校验。
-  文档规则：openspec/specs 是当前产品行为的事实来源。openspec/changes 是未来变更的事实来源。docs/ 只保留实现说明、教程、运维说明、迁移说明和背景材料。
+  文档规则：openspec/specs 是当前产品行为的事实来源。openspec/changes 仅用于本地未来变更草稿与归档（不纳入公开仓库）。docs/ 只保留实现说明、教程、运维说明、迁移说明和背景材料。
   旧 docs 可以作为参考，但 specs 应描述可观察行为和约束，不要复制长篇实现过程。
 
 rules:

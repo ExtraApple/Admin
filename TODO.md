@@ -16,7 +16,7 @@ change 名称：`fix-websocket-ticket-auth`。代码、自动化回归、隔离 
 
 ### 已完成：完善个人资料
 
-change 名称：`complete-profile-self-service`。代码、自动化回归、隔离真实 HTTP／MySQL／Redis／MinIO 与浏览器联合验收已完成；脱敏证据见 [`openspec/changes/complete-profile-self-service/evidence.md`](openspec/changes/complete-profile-self-service/evidence.md)。
+change 名称：`complete-profile-self-service`。代码、自动化回归、隔离真实 HTTP／MySQL／Redis／MinIO 与浏览器联合验收已完成（历史过程证据留存本地归档，公开仓库以 `openspec/specs/` 为准）。
 
 - [x] 昵称编辑：接入 `PUT /api/user/info`，支持保存、取消与失败保留输入，成功后同步个人页及顶部账号显示；用户 ID、用户名、角色权限和启用状态保持只读。
 - [x] 头像维护：接入 `POST /api/user/avatar` 与 `DELETE /api/user/avatar`，支持上传前预览、上传和恢复默认头像；遵守后端文件校验规则，更新后个人页与顶栏一致，避免缓存继续展示旧图。

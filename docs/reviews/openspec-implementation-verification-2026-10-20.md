@@ -55,9 +55,9 @@
 
 | 缺口 | 执行owner／任务 | 当前状态 |
 |---|---|---|
-| W1角色／权限列表排序、分页 | [S1 tasks第7节](../../openspec/changes/archive/2026-10-20-support-explicit-authorization-field-clearing/tasks.md)：7.1–7.3 | 3/3；两项精确分页回归＋64次原程序GET；已清理 |
-| W1角色已分配权限排序 | [关联保护tasks第7节](../../openspec/changes/archive/2026-10-20-enforce-protected-authorization-assignments/tasks.md)：7.1–7.2 | 2/2；多项排序／排除未分配项回归＋有序／空数组原程序GET；已清理 |
-| W2登录Ensure及其后Snapshot失败 | [C6 tasks第7节](../../openspec/changes/archive/2026-10-20-fix-access-version-auth-error-classification/tasks.md)：7.1、7.2、共享7.5 | 已完成；三处真实SQL故障和撤除对照，保留Ensure提交语义 |
+| W1角色／权限列表排序、分页 | S1（`support-explicit-authorization-field-clearing`）tasks第7节：7.1–7.3 | 3/3；两项精确分页回归＋64次原程序GET；已清理 |
+| W1角色已分配权限排序 | 关联保护（`enforce-protected-authorization-assignments`）tasks第7节：7.1–7.2 | 2/2；多项排序／排除未分配项回归＋有序／空数组原程序GET；已清理 |
+| W2登录Ensure及其后Snapshot失败 | C6（`fix-access-version-auth-error-classification`）tasks第7节：7.1、7.2、共享7.5 | 已完成；三处真实SQL故障和撤除对照，保留Ensure提交语义 |
 | W3 Refresh拒绝矩阵 | 同一C6 tasks：7.3、7.4、共享7.5 | 已完成；真实JWT／HTTP与无存储fallback事实；C6新增5/5 |
 
 新增10项均完成，当前205/205；三个owner分别15/15、18/18、16/16。原程序15组case记录78次目标HTTP响应（列表66次、认证12次），见[去敏证据](evidence/authorization-followup-2026-10-20.json)。本轮定向Go、全Go（131.10秒）、`-tags=mysql_integration -run ^TestMySQL`真实MySQL门禁及OpenSpec严格检查（15 change＋18主规格）均通过。独占原程序／Redis／MinIO进程、四个端口、原程序和门禁schema、私有配置／token／日志／数据／下载包目录均已清理；原MinIO二进制保留。未自动同步、归档、commit或push。重复继承条款复用owner证据，不重复计数为独立能力。

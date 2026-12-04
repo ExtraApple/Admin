@@ -46,4 +46,4 @@ Swagger UI 中主要分为：
 
 每个授权维度独立读取与保存，权限码分别为 `admin.roles.id.permissions.get/post`、`admin.roles.id.menus.get/post`、`admin.roles.id.data-scope.get/post`（斜线表示两个独立权限码）。编辑还需角色详情读取；权限候选读取需 `admin.permissions.get`，菜单候选读取需 `admin.menus.get`，自定义组织选择需 `admin.organizations.tree.get`。数据范围读取为 `{role_id,data_scope,organization_ids}`；勾选父组织不隐式勾选后代，`manageable=false` 不可选。
 
-保存前确认本维度的实际变化及相应旧会话失效；合法等价配置不触发失效，失败保留未提交选择。受保护 `admin` 角色只读。上述新增详情行为仍由 [`rbac delta`](../../openspec/changes/build-admin-workbench/specs/rbac/spec.md) 追踪，不以代码存在宣称验收完成。
+保存前确认本维度的实际变化及相应旧会话失效；合法等价配置不触发失效，失败保留未提交选择。受保护 `admin` 角色只读。上述详情行为已合入 [`rbac`](../../openspec/specs/rbac/spec.md) 主规格。

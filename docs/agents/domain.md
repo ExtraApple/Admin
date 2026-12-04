@@ -9,7 +9,7 @@
 - `CONTEXT.md`：统一领域术语，只记录业务概念，不记录实现细节。
 - `docs/adr/`：难以撤销且存在明确取舍的架构决策。
 - `openspec/specs/`：系统当前行为的事实来源。
-- `openspec/changes/<change>/`：正在实施变更的目标、设计和任务。
+- `openspec/changes/<change>/`：本地正在实施变更的目标、设计和任务（已加入 `.gitignore`，不纳入公开仓库）。
 - `docs/`：实现说明、运维说明、测试说明和背景资料。
 
 不存在相关文件时可以继续工作，不需要为了形式创建空文档。
@@ -21,7 +21,7 @@
 ├── CONTEXT.md
 ├── openspec/
 │   ├── specs/
-│   └── changes/
+│   └── changes/  # 本地工作区（不入库）
 └── docs/
     ├── agents/
     └── adr/
@@ -44,7 +44,7 @@
 ### OpenSpec
 
 - `openspec/specs/` 描述系统当前行为。
-- `openspec/changes/` 描述计划中的行为变化、设计和实施任务。
+- `openspec/changes/` 描述本地计划中的行为变化、设计和实施任务（不纳入公开仓库，完成后须同步回 `openspec/specs/`）。
 - 不在 `CONTEXT.md` 中复制 Requirement 和 Scenario。
 
 ### ADR
