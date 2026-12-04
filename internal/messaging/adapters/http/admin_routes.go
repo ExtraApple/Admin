@@ -4,8 +4,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
-
 	"admin/internal/messaging/application"
 	"admin/internal/messaging/domain"
 	"admin/internal/routecatalog"
@@ -17,12 +17,17 @@ func AdminRoutes(service *application.Service) []routecatalog.Descriptor {
 	return []routecatalog.Descriptor{
 		adminRoute(http.MethodGet, "/api/admin/announcements", "List Announcements", application.PermissionAnnouncementManage, h.listAnnouncements, nil, ManagedMessageListResponse{}),
 		adminRoute(http.MethodPost, "/api/admin/announcements", "Create Announcement", application.PermissionAnnouncementManage, h.createAnnouncement, CreateAnnouncementRequest{}, []MessageDTO{}),
+		adminRoute(http.MethodGet, "/api/admin/announcements/options", "Get Announcement Options", application.PermissionAnnouncementManage, h.announcementOptions, nil, AnnouncementOptionsResponse{}),
 		adminRoute(http.MethodGet, "/api/admin/announcements/:id", "Get Announcement", application.PermissionAnnouncementManage, h.getAnnouncement, nil, MessageDTO{}),
 		adminRoute(http.MethodPut, "/api/admin/announcements/:id", "Edit Announcement", application.PermissionAnnouncementManage, h.editAnnouncement, EditAnnouncementRequest{}, MessageDTO{}),
+		adminRoute(http.MethodDelete, "/api/admin/announcements/:id", "Delete Draft Announcement", application.PermissionAnnouncementManage, h.deleteAnnouncement, nil, nil),
 		adminRoute(http.MethodPost, "/api/admin/announcements/:id/publish", "Publish Announcement", application.PermissionAnnouncementManage, h.publishAnnouncement, PublishAnnouncementRequest{}, MessageDTO{}),
+		adminRoute(http.MethodPost, "/api/admin/announcements/:id/unschedule", "Unschedule Announcement", application.PermissionAnnouncementManage, h.unscheduleAnnouncement, nil, MessageDTO{}),
 		adminRoute(http.MethodPost, "/api/admin/announcements/:id/revoke", "Revoke Announcement", application.PermissionMessageRevokeAll, h.revokeMessage, nil, MessageDTO{}),
+		adminAnnouncementImageReadRoute(h.readAnnouncementImage),
 		adminRoute(http.MethodGet, "/api/admin/message-categories", "List Message Categories", application.PermissionCategoryManage, h.listCategories, nil, CategoryListResponse{}),
 		adminRoute(http.MethodPost, "/api/admin/message-categories", "Create Message Category", application.PermissionCategoryManage, h.createCategory, CreateMessageCategoryRequest{}, MessageCategoryDTO{}),
+		adminRoute(http.MethodGet, "/api/admin/message-categories/options", "Get Message Category Options", application.PermissionCategoryManage, h.categoryOptions, nil, CategoryOptionsResponse{}),
 		adminRoute(http.MethodPut, "/api/admin/message-categories/:id", "Update Message Category", application.PermissionCategoryManage, h.updateCategory, UpdateMessageCategoryRequest{}, MessageCategoryDTO{}),
 		adminRoute(http.MethodDelete, "/api/admin/message-categories/:id", "Delete Message Category", application.PermissionCategoryManage, h.deleteCategory, nil, nil),
 		adminImageRoute(h.user.uploadImage),
@@ -48,12 +53,23 @@ func adminImageRoute(fn gin.HandlerFunc) routecatalog.Descriptor {
 	return descriptor
 }
 
+func adminAnnouncementImageReadRoute(fn gin.HandlerFunc) routecatalog.Descriptor {
+	descriptor := messageImageReadRoute(http.MethodGet, "/api/admin/announcements/:id/images/:image_id", "Read Admin Announcement Image", routecatalog.PermissionControlled, fn)
+	descriptor.DefaultPermissionCode = application.PermissionAnnouncementManage
+	descriptor.OpenAPI.Description = "Read a validated bound image for an announcement within the administrator's organization scope regardless of lifecycle status."
+	return descriptor
+}
+
 type adminHandler struct {
 	service *application.Service
 	user    *handler
 }
 
 func (h *adminHandler) listAnnouncements(c *gin.Context) {
+	if h.service == nil {
+		writeMessageError(c, application.ErrMessagingDependency)
+		return
+	}
 	request, err := parseManagedMessageList(c, c.GetUint("userID"))
 	if err != nil {
 		writeMessageError(c, err)
@@ -64,26 +80,71 @@ func (h *adminHandler) listAnnouncements(c *gin.Context) {
 		writeMessageError(c, err)
 		return
 	}
-	messageSuccess(c, ManagedMessageListResponse{Items: toDomainMessageDTOs(messages), Total: total, Offset: request.Offset, Limit: request.Limit})
+	messageSuccess(c, ManagedMessageListResponse{Items: toAdminMessageDTOs(messages), Total: total, Offset: request.Offset, Limit: request.Limit})
+}
+
+func (h *adminHandler) announcementOptions(c *gin.Context) {
+	if h.service == nil {
+		writeMessageError(c, application.ErrMessagingDependency)
+		return
+	}
+	options, err := h.service.GetAnnouncementOptions(c.Request.Context(), c.GetUint("userID"))
+	if err != nil {
+		writeMessageError(c, err)
+		return
+	}
+	categories := make([]MessageCategoryDTO, len(options.Categories))
+	for index, item := range options.Categories {
+		categories[index] = toManagedCategoryDTO(item)
+	}
+	messageSuccess(c, AnnouncementOptionsResponse{
+		AllOrganizations: options.AllOrganizations,
+		Organizations:    toOrganizationOptionDTOs(options.Organizations),
+		Roles:            toRoleOptionDTOs(options.Roles),
+		Categories:       categories,
+	})
 }
 
 func (h *adminHandler) createAnnouncement(c *gin.Context) {
+	if h.service == nil {
+		writeMessageError(c, application.ErrMessagingDependency)
+		return
+	}
 	var request CreateAnnouncementRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		writeMessageError(c, application.ErrInboxRequestInvalid)
 		return
 	}
-	messages, err := h.service.CreateAnnouncement(c.Request.Context(), application.CreateAnnouncementRequest{ActorID: c.GetUint("userID"), CategoryCode: request.CategoryCode, Title: request.Title, Markdown: request.Markdown, Targets: dynamicAudienceTargets(request.Targets), AllUsers: request.AllUsers, PublishAt: request.PublishAt, ExpiresAt: request.ExpiresAt, ImageIDs: append([]uint(nil), request.ImageIDs...)})
+	messages, err := h.service.CreateAnnouncement(c.Request.Context(), application.CreateAnnouncementRequest{
+		ActorID:      c.GetUint("userID"),
+		CategoryCode: request.CategoryCode,
+		Title:        request.Title,
+		Markdown:     request.Markdown,
+		Targets:      dynamicAudienceTargets(request.Targets),
+		AllUsers:     request.AllUsers,
+		PublishMode:  application.AnnouncementPublishMode(strings.TrimSpace(request.PublishMode)),
+		PublishAt:    request.PublishAt,
+		ExpiresAt:    request.ExpiresAt,
+		ImageIDs:     append([]uint(nil), request.ImageIDs...),
+	})
 	if err != nil {
 		writeMessageError(c, err)
 		return
 	}
-	messageSuccess(c, toDomainMessageDTOs(messages))
+	enriched, err := h.service.EnrichManagedAnnouncements(c.Request.Context(), messages)
+	if err != nil {
+		writeMessageError(c, err)
+		return
+	}
+	messageSuccess(c, toAdminMessageDTOs(enriched))
 }
 
 func (h *adminHandler) getAnnouncement(c *gin.Context) {
 	messageID, ok := messagePathID(c)
-	if !ok {
+	if !ok || h.service == nil {
+		if h.service == nil {
+			writeMessageError(c, application.ErrMessagingDependency)
+		}
 		return
 	}
 	message, err := h.service.GetAnnouncement(c.Request.Context(), c.GetUint("userID"), messageID)
@@ -91,12 +152,15 @@ func (h *adminHandler) getAnnouncement(c *gin.Context) {
 		writeMessageError(c, err)
 		return
 	}
-	messageSuccess(c, toMessageDTO(application.InboxMessage{Message: message}))
+	messageSuccess(c, toAdminMessageDTO(message))
 }
 
 func (h *adminHandler) editAnnouncement(c *gin.Context) {
 	messageID, ok := messagePathID(c)
-	if !ok {
+	if !ok || h.service == nil {
+		if h.service == nil {
+			writeMessageError(c, application.ErrMessagingDependency)
+		}
 		return
 	}
 	var request EditAnnouncementRequest
@@ -104,17 +168,51 @@ func (h *adminHandler) editAnnouncement(c *gin.Context) {
 		writeMessageError(c, application.ErrInboxRequestInvalid)
 		return
 	}
-	message, err := h.service.EditAnnouncement(c.Request.Context(), application.EditAnnouncementRequest{ActorID: c.GetUint("userID"), MessageID: messageID, CategoryCode: request.CategoryCode, Title: request.Title, Markdown: request.Markdown, Targets: dynamicAudienceTargets(request.Targets), AllUsers: request.AllUsers, ExpiresAt: request.ExpiresAt, ImageIDs: append([]uint(nil), request.ImageIDs...)})
+	message, err := h.service.EditAnnouncement(c.Request.Context(), application.EditAnnouncementRequest{
+		ActorID:      c.GetUint("userID"),
+		MessageID:    messageID,
+		CategoryCode: request.CategoryCode,
+		Title:        request.Title,
+		Markdown:     request.Markdown,
+		Targets:      dynamicAudienceTargets(request.Targets),
+		AllUsers:     request.AllUsers,
+		PublishAt:    request.PublishAt,
+		ExpiresAt:    request.ExpiresAt,
+		ImageIDs:     append([]uint(nil), request.ImageIDs...),
+	})
 	if err != nil {
 		writeMessageError(c, err)
 		return
 	}
-	messageSuccess(c, toMessageDTO(application.InboxMessage{Message: message}))
+	enriched, err := h.service.EnrichManagedAnnouncements(c.Request.Context(), []domain.Message{message})
+	if err != nil {
+		writeMessageError(c, err)
+		return
+	}
+	messageSuccess(c, toAdminMessageDTO(enriched[0]))
+}
+
+func (h *adminHandler) deleteAnnouncement(c *gin.Context) {
+	messageID, ok := messagePathID(c)
+	if !ok || h.service == nil {
+		if h.service == nil {
+			writeMessageError(c, application.ErrMessagingDependency)
+		}
+		return
+	}
+	if err := h.service.DeleteDraftAnnouncement(c.Request.Context(), c.GetUint("userID"), messageID); err != nil {
+		writeMessageError(c, err)
+		return
+	}
+	messageSuccess(c, nil)
 }
 
 func (h *adminHandler) publishAnnouncement(c *gin.Context) {
 	messageID, ok := messagePathID(c)
-	if !ok {
+	if !ok || h.service == nil {
+		if h.service == nil {
+			writeMessageError(c, application.ErrMessagingDependency)
+		}
 		return
 	}
 	var request PublishAnnouncementRequest
@@ -122,17 +220,51 @@ func (h *adminHandler) publishAnnouncement(c *gin.Context) {
 		writeMessageError(c, application.ErrInboxRequestInvalid)
 		return
 	}
-	message, err := h.service.PublishAnnouncement(c.Request.Context(), application.PublishAnnouncementRequest{ActorID: c.GetUint("userID"), MessageID: messageID, ImageIDs: append([]uint(nil), request.ImageIDs...)})
+	message, err := h.service.PublishAnnouncement(c.Request.Context(), application.PublishAnnouncementRequest{
+		ActorID:   c.GetUint("userID"),
+		MessageID: messageID,
+		ImageIDs:  append([]uint(nil), request.ImageIDs...),
+		Immediate: request.Immediate,
+	})
 	if err != nil {
 		writeMessageError(c, err)
 		return
 	}
-	messageSuccess(c, toMessageDTO(application.InboxMessage{Message: message}))
+	enriched, err := h.service.EnrichManagedAnnouncements(c.Request.Context(), []domain.Message{message})
+	if err != nil {
+		writeMessageError(c, err)
+		return
+	}
+	messageSuccess(c, toAdminMessageDTO(enriched[0]))
+}
+
+func (h *adminHandler) unscheduleAnnouncement(c *gin.Context) {
+	messageID, ok := messagePathID(c)
+	if !ok || h.service == nil {
+		if h.service == nil {
+			writeMessageError(c, application.ErrMessagingDependency)
+		}
+		return
+	}
+	message, err := h.service.UnscheduleAnnouncement(c.Request.Context(), c.GetUint("userID"), messageID)
+	if err != nil {
+		writeMessageError(c, err)
+		return
+	}
+	enriched, err := h.service.EnrichManagedAnnouncements(c.Request.Context(), []domain.Message{message})
+	if err != nil {
+		writeMessageError(c, err)
+		return
+	}
+	messageSuccess(c, toAdminMessageDTO(enriched[0]))
 }
 
 func (h *adminHandler) revokeMessage(c *gin.Context) {
 	messageID, ok := messagePathID(c)
-	if !ok {
+	if !ok || h.service == nil {
+		if h.service == nil {
+			writeMessageError(c, application.ErrMessagingDependency)
+		}
 		return
 	}
 	message, err := h.service.RevokeManagedMessage(c.Request.Context(), application.ManagedRevokeRequest{ActorID: c.GetUint("userID"), MessageID: messageID})
@@ -140,11 +272,50 @@ func (h *adminHandler) revokeMessage(c *gin.Context) {
 		writeMessageError(c, err)
 		return
 	}
-	messageSuccess(c, toMessageDTO(application.InboxMessage{Message: message}))
+	enriched, err := h.service.EnrichManagedAnnouncements(c.Request.Context(), []domain.Message{message})
+	if err != nil {
+		writeMessageError(c, err)
+		return
+	}
+	messageSuccess(c, toAdminMessageDTO(enriched[0]))
+}
+
+func (h *adminHandler) readAnnouncementImage(c *gin.Context) {
+	messageID, ok := messagePathID(c)
+	if !ok || h.service == nil {
+		if h.service == nil {
+			writeMessageError(c, application.ErrMessagingDependency)
+		}
+		return
+	}
+	imageID, err := strconv.ParseUint(c.Param("image_id"), 10, 64)
+	if err != nil || imageID == 0 {
+		writeMessageError(c, application.ErrInboxRequestInvalid)
+		return
+	}
+	content, err := h.service.OpenAdminAnnouncementImage(c.Request.Context(), application.AdminAnnouncementImageReadRequest{
+		ActorID:   c.GetUint("userID"),
+		MessageID: messageID,
+		ImageID:   uint(imageID),
+	})
+	if err != nil {
+		writeMessageError(c, err)
+		return
+	}
+	writeMessageImageStream(c, content)
 }
 
 func (h *adminHandler) listCategories(c *gin.Context) {
+	if h.service == nil {
+		writeMessageError(c, application.ErrMessagingDependency)
+		return
+	}
 	page, size, err := parsePage(c)
+	if err != nil {
+		writeMessageError(c, err)
+		return
+	}
+	organizationID, err := optionalUintQuery(c, "organization_id")
 	if err != nil {
 		writeMessageError(c, err)
 		return
@@ -154,16 +325,38 @@ func (h *adminHandler) listCategories(c *gin.Context) {
 		writeMessageError(c, err)
 		return
 	}
-	categories, total, err := h.service.ListCategories(c.Request.Context(), application.CategoryListRequest{ActorID: c.GetUint("userID"), EnabledOnly: enabledOnly != nil && *enabledOnly, Offset: (page - 1) * size, Limit: size})
+	categories, total, err := h.service.ListCategories(c.Request.Context(), application.CategoryListRequest{
+		ActorID:        c.GetUint("userID"),
+		OrganizationID: organizationID,
+		EnabledOnly:    enabledOnly != nil && *enabledOnly,
+		Offset:         (page - 1) * size,
+		Limit:          size,
+	})
 	if err != nil {
 		writeMessageError(c, err)
 		return
 	}
 	result := make([]MessageCategoryDTO, len(categories))
 	for index, category := range categories {
-		result[index] = toCategoryDTO(category)
+		result[index] = toManagedCategoryDTO(category)
 	}
 	messageSuccess(c, CategoryListResponse{Items: result, Total: total})
+}
+
+func (h *adminHandler) categoryOptions(c *gin.Context) {
+	if h.service == nil {
+		writeMessageError(c, application.ErrMessagingDependency)
+		return
+	}
+	options, err := h.service.GetCategoryOptions(c.Request.Context(), c.GetUint("userID"))
+	if err != nil {
+		writeMessageError(c, err)
+		return
+	}
+	messageSuccess(c, CategoryOptionsResponse{
+		AllOrganizations: options.AllOrganizations,
+		Organizations:    toOrganizationOptionDTOs(options.Organizations),
+	})
 }
 
 func (h *adminHandler) createCategory(c *gin.Context) {
@@ -302,11 +495,24 @@ func parseManagedMessageList(c *gin.Context, actorID uint) (application.ManagedM
 	if err != nil {
 		return application.ManagedMessageListRequest{}, err
 	}
+	organizationID, err := optionalUintQuery(c, "organization_id")
+	if err != nil {
+		return application.ManagedMessageListRequest{}, err
+	}
 	categoryID, err := optionalUintQuery(c, "category_id")
 	if err != nil {
 		return application.ManagedMessageListRequest{}, err
 	}
-	return application.ManagedMessageListRequest{ActorID: actorID, Statuses: statuses, CategoryID: categoryID, Keyword: c.Query("keyword"), Offset: (page - 1) * size, Limit: size}, nil
+	return application.ManagedMessageListRequest{
+		ActorID:        actorID,
+		OrganizationID: organizationID,
+		LogicalID:      strings.TrimSpace(c.Query("logical_id")),
+		Statuses:       statuses,
+		CategoryID:     categoryID,
+		Keyword:        c.Query("keyword"),
+		Offset:         (page - 1) * size,
+		Limit:          size,
+	}, nil
 }
 
 func parsePage(c *gin.Context) (int, int, error) {
@@ -373,14 +579,6 @@ func deadLetterStatusesQuery(c *gin.Context) ([]domain.ConsumerDLQStatus, error)
 		}
 	}
 	return result, nil
-}
-
-func toDomainMessageDTOs(messages []domain.Message) []MessageDTO {
-	result := make([]MessageDTO, len(messages))
-	for index, message := range messages {
-		result[index] = toMessageDTO(application.InboxMessage{Message: message})
-	}
-	return result
 }
 
 func toCategoryDTO(category domain.MessageCategory) MessageCategoryDTO {

@@ -32,6 +32,12 @@ func (store notificationMessageStoreFake) ChangeMessage(context.Context, applica
 func (store notificationMessageStoreFake) ListAudienceRules(context.Context, uint) ([]domain.AudienceRule, error) {
 	return append([]domain.AudienceRule(nil), store.rules...), nil
 }
+func (store notificationMessageStoreFake) DeleteDraftMessage(context.Context, uint, uint64) (bool, error) {
+	panic("unused")
+}
+func (store notificationMessageStoreFake) ListAudienceRulesByMessageIDs(context.Context, []uint) (map[uint][]domain.AudienceRule, error) {
+	panic("unused")
+}
 
 type notificationInboxStoreFake struct {
 	items map[uint]application.InboxMessage

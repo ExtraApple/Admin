@@ -51,6 +51,20 @@ func (store *adminMessageStoreFake) ChangeMessage(_ context.Context, change appl
 func (*adminMessageStoreFake) ListAudienceRules(context.Context, uint) ([]domain.AudienceRule, error) {
 	return []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}}, nil
 }
+func (store *adminMessageStoreFake) DeleteDraftMessage(_ context.Context, id uint, expectedVersion uint64) (bool, error) {
+	if store.message.ID == 0 || store.message.ID != id || store.message.Status != domain.MessageStatusDraft || store.message.AggregateVersion != expectedVersion {
+		return false, nil
+	}
+	store.message = domain.Message{}
+	return true, nil
+}
+func (store *adminMessageStoreFake) ListAudienceRulesByMessageIDs(_ context.Context, messageIDs []uint) (map[uint][]domain.AudienceRule, error) {
+	result := make(map[uint][]domain.AudienceRule, len(messageIDs))
+	for _, id := range messageIDs {
+		result[id] = []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}}
+	}
+	return result, nil
+}
 
 type adminCategoryStoreFake struct {
 	category domain.MessageCategory
@@ -198,22 +212,27 @@ func (adminDirectTransactionRunner) Run(ctx context.Context, fn func(context.Con
 func TestAdminRoutesDeclareManagementSurfaceWithPermissionCodes(t *testing.T) {
 	routes := AdminRoutes(nil)
 	want := map[string]string{
-		"GET /api/admin/announcements":                    "admin.messages.announcement.manage",
-		"POST /api/admin/announcements":                   "admin.messages.announcement.manage",
-		"GET /api/admin/announcements/:id":                "admin.messages.announcement.manage",
-		"PUT /api/admin/announcements/:id":                "admin.messages.announcement.manage",
-		"POST /api/admin/announcements/:id/publish":       "admin.messages.announcement.manage",
-		"POST /api/admin/announcements/:id/revoke":        "admin.messages.revoke.all",
-		"GET /api/admin/message-categories":               "admin.messages.category.manage",
-		"POST /api/admin/message-categories":              "admin.messages.category.manage",
-		"PUT /api/admin/message-categories/:id":           "admin.messages.category.manage",
-		"DELETE /api/admin/message-categories/:id":        "admin.messages.category.manage",
-		"POST /api/admin/messages/images":                 "admin.messages.announcement.manage",
-		"GET /api/admin/message-outboxes":                 "admin.messages.outbox.replay",
-		"POST /api/admin/message-outboxes/:id/replay":     "admin.messages.outbox.replay",
-		"GET /api/admin/message-dead-letters":             "admin.messages.dead-letter.manage",
-		"POST /api/admin/message-dead-letters/:id/replay": "admin.messages.dead-letter.manage",
-		"DELETE /api/admin/message-dead-letters/:id":      "admin.messages.dead-letter.manage",
+		"GET /api/admin/announcements":                      "admin.messages.announcement.manage",
+		"POST /api/admin/announcements":                     "admin.messages.announcement.manage",
+		"GET /api/admin/announcements/options":              "admin.messages.announcement.manage",
+		"GET /api/admin/announcements/:id":                  "admin.messages.announcement.manage",
+		"PUT /api/admin/announcements/:id":                  "admin.messages.announcement.manage",
+		"DELETE /api/admin/announcements/:id":               "admin.messages.announcement.manage",
+		"POST /api/admin/announcements/:id/publish":         "admin.messages.announcement.manage",
+		"POST /api/admin/announcements/:id/unschedule":      "admin.messages.announcement.manage",
+		"POST /api/admin/announcements/:id/revoke":          "admin.messages.revoke.all",
+		"GET /api/admin/announcements/:id/images/:image_id": "admin.messages.announcement.manage",
+		"GET /api/admin/message-categories":                 "admin.messages.category.manage",
+		"POST /api/admin/message-categories":                "admin.messages.category.manage",
+		"GET /api/admin/message-categories/options":         "admin.messages.category.manage",
+		"PUT /api/admin/message-categories/:id":             "admin.messages.category.manage",
+		"DELETE /api/admin/message-categories/:id":          "admin.messages.category.manage",
+		"POST /api/admin/messages/images":                   "admin.messages.announcement.manage",
+		"GET /api/admin/message-outboxes":                   "admin.messages.outbox.replay",
+		"POST /api/admin/message-outboxes/:id/replay":       "admin.messages.outbox.replay",
+		"GET /api/admin/message-dead-letters":               "admin.messages.dead-letter.manage",
+		"POST /api/admin/message-dead-letters/:id/replay":   "admin.messages.dead-letter.manage",
+		"DELETE /api/admin/message-dead-letters/:id":        "admin.messages.dead-letter.manage",
 	}
 	if len(routes) != len(want) {
 		t.Fatalf("admin route count=%d want=%d", len(routes), len(want))
@@ -353,5 +372,64 @@ func TestAdminDeadLetterHandlerRejectsReplayOfInvalidProjection(t *testing.T) {
 	replay.Handler(context)
 	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "MSG_STATE_CONFLICT") {
 		t.Fatalf("invalid dead-letter replay response=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
+func TestAdminAnnouncementLifecycleAndImageReadHandlers(t *testing.T) {
+	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
+	future := now.Add(2 * time.Hour)
+	store := &adminMessageStoreFake{
+		message: domain.Message{
+			ID: 41, LogicalID: "logical-41", OrganizationID: 10, SenderID: 7, CategoryID: 3,
+			Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusScheduled,
+			Title: "Scheduled", BodyHTML: "<p>Body</p>", PublishAt: &future, AggregateVersion: 1,
+		},
+	}
+	files := &userHandlerFilesFake{}
+	service := application.NewService(application.Dependencies{
+		Messages:      store,
+		Categories:    &adminCategoryStoreFake{category: domain.MessageCategory{ID: 3, OrganizationID: 10, Code: "notice", Name: "Notice", Enabled: true}},
+		Files:         files,
+		Authorization: &adminAuthorizationFake{scope: application.MessageOrganizationScope{OrganizationIDs: []uint{10}}},
+		Organizations: adminOrganizationFake{},
+		Transactions:  adminDirectTransactionRunner{},
+		Clock:         application.ClockFunc(func() time.Time { return now }),
+	})
+
+	readImg := findMessageRoute(t, AdminRoutes(service), http.MethodGet, "/api/admin/announcements/:id/images/:image_id")
+	ctx, resp := newGinRequest(t, http.MethodGet, "/api/admin/announcements/41/images/8", "")
+	ctx.Params = gin.Params{{Key: "id", Value: "41"}, {Key: "image_id", Value: "8"}}
+	ctx.Set("userID", uint(7))
+	readImg.Handler(ctx)
+	if resp.Code != http.StatusOK || resp.Header().Get("X-Content-Type-Options") != "nosniff" || resp.Header().Get("Cache-Control") != "private, no-store" || resp.Body.String() != "img" {
+		t.Fatalf("admin read image resp=%d headers=%v body=%q", resp.Code, resp.Header(), resp.Body.String())
+	}
+
+	store.message.OrganizationID = 99
+	ctx, resp = newGinRequest(t, http.MethodGet, "/api/admin/announcements/41/images/8", "")
+	ctx.Params = gin.Params{{Key: "id", Value: "41"}, {Key: "image_id", Value: "8"}}
+	ctx.Set("userID", uint(7))
+	readImg.Handler(ctx)
+	if resp.Code != http.StatusForbidden || !strings.Contains(resp.Body.String(), CodeScopeDenied) {
+		t.Fatalf("out-of-scope admin image resp=%d body=%s", resp.Code, resp.Body.String())
+	}
+	store.message.OrganizationID = 10
+
+	unschedule := findMessageRoute(t, AdminRoutes(service), http.MethodPost, "/api/admin/announcements/:id/unschedule")
+	ctx, resp = newGinRequest(t, http.MethodPost, "/api/admin/announcements/41/unschedule", "")
+	ctx.Params = gin.Params{{Key: "id", Value: "41"}}
+	ctx.Set("userID", uint(7))
+	unschedule.Handler(ctx)
+	if resp.Code != http.StatusOK || store.message.Status != domain.MessageStatusDraft {
+		t.Fatalf("unschedule resp=%d status=%q body=%s", resp.Code, store.message.Status, resp.Body.String())
+	}
+
+	deleteRoute := findMessageRoute(t, AdminRoutes(service), http.MethodDelete, "/api/admin/announcements/:id")
+	ctx, resp = newGinRequest(t, http.MethodDelete, "/api/admin/announcements/41", "")
+	ctx.Params = gin.Params{{Key: "id", Value: "41"}}
+	ctx.Set("userID", uint(7))
+	deleteRoute.Handler(ctx)
+	if resp.Code != http.StatusOK || store.message.ID != 0 {
+		t.Fatalf("delete draft resp=%d id=%d body=%s", resp.Code, store.message.ID, resp.Body.String())
 	}
 }

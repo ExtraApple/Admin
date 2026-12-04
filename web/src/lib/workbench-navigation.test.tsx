@@ -57,13 +57,23 @@ describe('permission-filtered workbench groups', () => {
 
   it('exposes configuration management only with the real menu and module permissions', () => {
     expect(visibleEntries(configurationAdministrator)).toEqual([
-      { id: 'message-center', routes: ['/messages'] },
+      { id: 'message-center', routes: ['/messages', '/announcements', '/message-categories'] },
       { id: 'authorization-review', routes: ['/authorization-overview', '/authorization-risks'] },
       { id: 'identity-organization', routes: ['/roles', '/users', '/organizations'] },
       { id: 'configuration-management', routes: ['/menus', '/apis'] },
       { id: 'audit', routes: ['/audit-logs'] },
     ]);
     expect(visibleEntries({ ...configurationAdministrator, menus: [] }).some(entry => entry.id === 'configuration-management')).toBe(false);
+  });
+
+  it.each([
+    { permissions: [], expected: ['/messages'] },
+    { permissions: ['admin.messages.announcement.manage'], expected: ['/messages', '/announcements'] },
+    { permissions: ['admin.messages.category.manage'], expected: ['/messages', '/message-categories'] },
+    { permissions: ['admin.messages.announcement.manage', 'admin.messages.category.manage'], expected: ['/messages', '/announcements', '/message-categories'] },
+  ])('gates announcement and category entries in message-center strictly by permission code without menus: $permissions', ({ permissions, expected }) => {
+    const groups = getWorkbenchGroups({ ...restrictedContext, permissions, menus: [] });
+    expect(groups.find(group => group.id === 'message-center')?.items.map(item => item.to)).toEqual(expected);
   });
 
 
@@ -112,6 +122,12 @@ describe('workbench initialization, breadcrumbs, and route resolution', () => {
     ['/messages', [{ label: '工作台', to: '/' }, { label: '消息中心' }, { label: '我的通知' }]],
     ['/messages/42', [{ label: '工作台', to: '/' }, { label: '消息中心' }, { label: '我的通知', to: '/messages' }, { label: '#42' }]],
     ['/messages/not-an-id', [{ label: '工作台', to: '/' }, { label: '页面不存在' }]],
+    ['/announcements', [{ label: '工作台', to: '/' }, { label: '消息中心' }, { label: '公告管理' }]],
+    ['/announcements/new', [{ label: '工作台', to: '/' }, { label: '消息中心' }, { label: '公告管理', to: '/announcements' }, { label: '新建公告' }]],
+    ['/announcements/42', [{ label: '工作台', to: '/' }, { label: '消息中心' }, { label: '公告管理', to: '/announcements' }, { label: '公告详情 #42' }]],
+    ['/announcements/42/edit', [{ label: '工作台', to: '/' }, { label: '消息中心' }, { label: '公告管理', to: '/announcements' }, { label: '公告详情 #42', to: '/announcements/42' }, { label: '编辑公告' }]],
+    ['/announcements/not-an-id', [{ label: '工作台', to: '/' }, { label: '页面不存在' }]],
+    ['/message-categories', [{ label: '工作台', to: '/' }, { label: '消息中心' }, { label: '消息分类' }]],
     ['/authorization-overview', [{ label: '工作台', to: '/' }, { label: '授权总览' }]],
     ['/authorization-risks', [{ label: '工作台', to: '/' }, { label: '风险清单' }]],
     ['/roles', [{ label: '工作台', to: '/' }, { label: '角色管理' }]],
@@ -154,6 +170,17 @@ describe('workbench initialization, breadcrumbs, and route resolution', () => {
     expect(resolveWorkbenchModule('/messages/42', restrictedContext)?.key).toBe('messages');
     expect(resolveWorkbenchModule('/messages/abc', restrictedContext)).toBeNull();
     expect(resolveWorkbenchModule('/messages', null)).toBeNull();
+    const announcementAdmin: UserContext = { ...restrictedContext, permissions: ['admin.messages.announcement.manage'] };
+    const categoryAdmin: UserContext = { ...restrictedContext, permissions: ['admin.messages.category.manage'] };
+    expect(resolveWorkbenchModule('/announcements', restrictedContext)).toBeNull();
+    expect(resolveWorkbenchModule('/announcements', announcementAdmin)?.key).toBe('announcements');
+    expect(resolveWorkbenchModule('/announcements/new', announcementAdmin)?.key).toBe('announcements');
+    expect(resolveWorkbenchModule('/announcements/42', announcementAdmin)?.key).toBe('announcements');
+    expect(resolveWorkbenchModule('/announcements/42/edit', announcementAdmin)?.key).toBe('announcements');
+    expect(resolveWorkbenchModule('/announcements/abc', announcementAdmin)).toBeNull();
+    expect(resolveWorkbenchModule('/message-categories', restrictedContext)).toBeNull();
+    expect(resolveWorkbenchModule('/message-categories', announcementAdmin)).toBeNull();
+    expect(resolveWorkbenchModule('/message-categories', categoryAdmin)?.key).toBe('message-categories');
     expect(resolveWorkbenchModule('/roles/new', listOnlyRoles)).toBeNull();
     expect(resolveWorkbenchModule('/roles/new', { ...listOnlyRoles, permissions: ['admin.roles.get', 'admin.roles.post'] })?.key).toBe('roles');
     expect(resolveWorkbenchModule('/users/new', { ...restrictedContext, permissions: ['admin.users.get'], menus: [moduleMenu('users')] })).toBeNull();

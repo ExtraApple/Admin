@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"admin/internal/app"
@@ -326,5 +327,195 @@ func TestMessagingAppHTTPUserInboxMetadataAndCategoriesWithoutAdminPermissions(t
 	}
 	if err := json.Unmarshal(detailResp.Body.Bytes(), &detailPayload); err != nil || detailPayload.Data.CategoryName != "历史通告" || detailPayload.Data.OrganizationName != "总部" || len(detailPayload.Data.ImageIDs) != 2 {
 		t.Fatalf("detail payload = %#v body=%s err=%v", detailPayload.Data, detailResp.Body.String(), err)
+	}
+}
+
+func TestMessagingAppHTTPAdminOptionsMetadataAndLifecycleFlow(t *testing.T) {
+	db := testutil.OpenIsolatedSQLite(t)
+	redisClient := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
+	minioClient, err := minio.New("127.0.0.1:9000", &minio.Options{Creds: credentials.NewStaticV4("test", "test", ""), Secure: false})
+	if err != nil {
+		t.Fatalf("create MinIO client: %v", err)
+	}
+
+	activeUserID := uint(1)
+	application, err := app.New(context.Background(), testAppConfig(), app.Resources{
+		DB: db, Redis: redisClient, MinIO: minioClient, Logger: zap.NewNop(),
+	}, app.Options{
+		Seed: func(context.Context, platformconfig.Config, []routecatalog.Descriptor) error { return nil },
+		Middleware: app.HTTPMiddleware{
+			Authenticated: func(c *gin.Context) {
+				c.Set("userID", activeUserID)
+				c.Next()
+			},
+			PermissionControlled: func(c *gin.Context) { c.Next() },
+		},
+	})
+	if err != nil {
+		t.Fatalf("assemble App: %v", err)
+	}
+	t.Cleanup(func() { _ = application.Close() })
+
+	users := []identity.User{
+		{Model: gorm.Model{ID: 1}, Username: "super-msg", Nickname: "超级管理员", Password: "unused", Email: "s@test.local", Status: 1},
+		{Model: gorm.Model{ID: 2}, Username: "ann-only", Nickname: "公告专员", Password: "unused", Email: "a@test.local", Status: 1},
+		{Model: gorm.Model{ID: 3}, Username: "cat-only", Nickname: "分类专员", Password: "unused", Email: "c@test.local", Status: 1},
+	}
+	if err := db.Create(&users).Error; err != nil {
+		t.Fatalf("create users: %v", err)
+	}
+	orgs := []organization.Unit{
+		{Name: "总部", Code: "hq-admin", Sort: 1, Status: 1},
+		{Name: "华南分部", Code: "south-admin", Sort: 2, Status: 1},
+	}
+	if err := db.Create(&orgs).Error; err != nil {
+		t.Fatalf("create orgs: %v", err)
+	}
+	if err := db.Create(&[]organization.Membership{
+		{UserID: 2, OrganizationID: orgs[0].ID},
+		{UserID: 3, OrganizationID: orgs[0].ID},
+	}).Error; err != nil {
+		t.Fatalf("create memberships: %v", err)
+	}
+	roles := []authgorm.Role{
+		{Name: "全量公告角色", Code: "super-role", Sort: 1, Status: 1, DataScope: string(authdomain.DataScopeAll)},
+		{Name: "仅公告角色", Code: "ann-role", Sort: 2, Status: 1, DataScope: string(authdomain.DataScopeOrg)},
+		{Name: "仅分类角色", Code: "cat-role", Sort: 3, Status: 1, DataScope: string(authdomain.DataScopeOrg)},
+		{Name: "停用角色", Code: "disabled-role", Sort: 4, Status: 0, DataScope: string(authdomain.DataScopeSelf)},
+	}
+	if err := db.Create(&roles).Error; err != nil {
+		t.Fatalf("create roles: %v", err)
+	}
+	if err := db.Model(&authgorm.Role{}).Where("id = ?", roles[3].ID).Update("status", 0).Error; err != nil {
+		t.Fatalf("disable role: %v", err)
+	}
+	if err := db.Create(&[]authgorm.UserRole{
+		{UserID: 1, RoleID: roles[0].ID},
+		{UserID: 2, RoleID: roles[1].ID},
+		{UserID: 3, RoleID: roles[2].ID},
+	}).Error; err != nil {
+		t.Fatalf("assign roles: %v", err)
+	}
+	permAnn := authgorm.Permission{Name: "ann", Code: "admin.messages.announcement.manage", Group: "messaging"}
+	permCat := authgorm.Permission{Name: "cat", Code: "admin.messages.category.manage", Group: "messaging"}
+	permRev := authgorm.Permission{Name: "rev", Code: "admin.messages.revoke.all", Group: "messaging"}
+	for _, perm := range []*authgorm.Permission{&permAnn, &permCat, &permRev} {
+		if err := db.Create(perm).Error; err != nil {
+			t.Fatalf("create perm: %v", err)
+		}
+	}
+	if err := db.Create(&[]authgorm.RolePermission{
+		{RoleID: roles[0].ID, PermissionID: permAnn.ID},
+		{RoleID: roles[0].ID, PermissionID: permCat.ID},
+		{RoleID: roles[0].ID, PermissionID: permRev.ID},
+		{RoleID: roles[1].ID, PermissionID: permAnn.ID},
+		{RoleID: roles[2].ID, PermissionID: permCat.ID},
+	}).Error; err != nil {
+		t.Fatalf("assign perms: %v", err)
+	}
+	cats := []messaginggorm.MessageCategory{
+		{OrganizationID: orgs[0].ID, Code: "notice", Name: "总部通知", Sort: 1, Enabled: true},
+		{OrganizationID: orgs[1].ID, Code: "notice", Name: "分部通知", Sort: 1, Enabled: true},
+	}
+	if err := db.Create(&cats).Error; err != nil {
+		t.Fatalf("create categories: %v", err)
+	}
+
+	handler := application.Handler()
+	doReq := func(userID uint, method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		activeUserID = userID
+		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp := httptest.NewRecorder()
+		handler.ServeHTTP(resp, req)
+		return resp
+	}
+
+	optResp := doReq(2, http.MethodGet, "/api/admin/announcements/options", "")
+	if optResp.Code != http.StatusOK {
+		t.Fatalf("GET /api/admin/announcements/options status=%d body=%s", optResp.Code, optResp.Body.String())
+	}
+	var annOpts struct {
+		Data struct {
+			AllOrganizations bool `json:"all_organizations"`
+			Organizations    []struct {
+				ID   uint   `json:"id"`
+				Name string `json:"name"`
+			} `json:"organizations"`
+			Roles []struct {
+				ID   uint   `json:"id"`
+				Name string `json:"name"`
+			} `json:"roles"`
+			Categories []struct {
+				OrganizationID   uint   `json:"organization_id"`
+				OrganizationName string `json:"organization_name"`
+				Code             string `json:"code"`
+			} `json:"categories"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(optResp.Body.Bytes(), &annOpts); err != nil {
+		t.Fatalf("decode announcement options: %v", err)
+	}
+	if annOpts.Data.AllOrganizations || len(annOpts.Data.Organizations) != 1 || annOpts.Data.Organizations[0].ID != orgs[0].ID || len(annOpts.Data.Roles) != 3 || len(annOpts.Data.Categories) != 1 || annOpts.Data.Categories[0].OrganizationName != "总部" {
+		t.Fatalf("announcement options = %#v", annOpts.Data)
+	}
+
+	catOptResp := doReq(3, http.MethodGet, "/api/admin/message-categories/options", "")
+	if catOptResp.Code != http.StatusOK || !strings.Contains(catOptResp.Body.String(), `"总部"`) || strings.Contains(catOptResp.Body.String(), `"华南分部"`) {
+		t.Fatalf("category options status=%d body=%s", catOptResp.Code, catOptResp.Body.String())
+	}
+	outScopeCat := doReq(3, http.MethodGet, "/api/admin/message-categories?organization_id="+strconv.FormatUint(uint64(orgs[1].ID), 10), "")
+	if outScopeCat.Code != http.StatusForbidden {
+		t.Fatalf("out-of-scope categories status=%d body=%s", outScopeCat.Code, outScopeCat.Body.String())
+	}
+	dupCat := doReq(3, http.MethodPost, "/api/admin/message-categories", `{"organization_id":`+strconv.FormatUint(uint64(orgs[0].ID), 10)+`,"code":"notice","name":"重复","sort":1,"enabled":true}`)
+	if dupCat.Code != http.StatusConflict || !strings.Contains(dupCat.Body.String(), "MSG_STATE_CONFLICT") {
+		t.Fatalf("duplicate category status=%d body=%s", dupCat.Code, dupCat.Body.String())
+	}
+
+	createResp := doReq(1, http.MethodPost, "/api/admin/announcements", `{"category_code":"notice","title":"系统通告","markdown":"正文内容","all_users":true,"publish_mode":"immediate"}`)
+	if createResp.Code != http.StatusOK {
+		t.Fatalf("create immediate status=%d body=%s", createResp.Code, createResp.Body.String())
+	}
+	var created struct {
+		Data []struct {
+			ID               uint   `json:"id"`
+			LogicalID        string `json:"logical_id"`
+			Status           string `json:"status"`
+			OrganizationName string `json:"organization_name"`
+			CategoryCode     string `json:"category_code"`
+			SenderName       string `json:"sender_name"`
+			Audiences        []struct {
+				Type string `json:"type"`
+			} `json:"audiences"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(createResp.Body.Bytes(), &created); err != nil || len(created.Data) != 2 {
+		t.Fatalf("decode created = %s err=%v", createResp.Body.String(), err)
+	}
+	if created.Data[0].Status != "published" || created.Data[0].SenderName != "超级管理员" || created.Data[0].CategoryCode != "notice" || len(created.Data[0].Audiences) != 1 || created.Data[0].Audiences[0].Type != "all" {
+		t.Fatalf("created metadata = %#v", created.Data[0])
+	}
+
+	listResp := doReq(1, http.MethodGet, "/api/admin/announcements?logical_id="+created.Data[0].LogicalID, "")
+	if listResp.Code != http.StatusOK || !strings.Contains(listResp.Body.String(), `"超级管理员"`) {
+		t.Fatalf("list by logical_id status=%d body=%s", listResp.Code, listResp.Body.String())
+	}
+
+	editResp := doReq(1, http.MethodPut, "/api/admin/announcements/"+strconv.FormatUint(uint64(created.Data[0].ID), 10), `{"title":"系统通告修订","markdown":"修订正文","all_users":true}`)
+	if editResp.Code != http.StatusOK {
+		t.Fatalf("edit all_users copy status=%d body=%s", editResp.Code, editResp.Body.String())
+	}
+
+	revokeResp := doReq(1, http.MethodPost, "/api/admin/announcements/"+strconv.FormatUint(uint64(created.Data[0].ID), 10)+"/revoke", "")
+	if revokeResp.Code != http.StatusOK {
+		t.Fatalf("revoke status=%d body=%s", revokeResp.Code, revokeResp.Body.String())
+	}
+	detailResp := doReq(1, http.MethodGet, "/api/admin/announcements/"+strconv.FormatUint(uint64(created.Data[0].ID), 10), "")
+	if detailResp.Code != http.StatusOK || !strings.Contains(detailResp.Body.String(), "修订正文") {
+		t.Fatalf("admin revoked detail should keep body_html: status=%d body=%s", detailResp.Code, detailResp.Body.String())
 	}
 }

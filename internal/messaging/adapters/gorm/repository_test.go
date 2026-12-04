@@ -21,8 +21,8 @@ func TestRepositoryPersistsMessageRelationsAndCategoryConstraints(t *testing.T) 
 	if err != nil {
 		t.Fatalf("CreateCategory() = %v", err)
 	}
-	if _, err := repository.CreateCategory(ctx, domain.MessageCategory{OrganizationID: 10, Code: "notice", Name: "重复", Enabled: true}); err == nil {
-		t.Fatal("CreateCategory() accepted duplicate organization code")
+	if _, err := repository.CreateCategory(ctx, domain.MessageCategory{OrganizationID: 10, Code: "notice", Name: "重复", Enabled: true}); !errors.Is(err, application.ErrStateConflict) {
+		t.Fatalf("CreateCategory() duplicate err = %v, want ErrStateConflict", err)
 	}
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	message, err := repository.PersistMessage(ctx, application.MessagePersistence{
@@ -380,5 +380,71 @@ func TestRepositoryRedactsExpiredPlaceholderAndHidesIneligibleDynamicMessages(t 
 	visible, total, err = repository.ListInbox(ctx, application.InboxQuery{UserID: 8, Now: now})
 	if err != nil || total != 0 || len(visible) != 0 {
 		t.Fatalf("inbox without current membership = %#v total=%d err=%v", visible, total, err)
+	}
+}
+
+func TestRepositorySupportsLogicalIDFilterBatchAudiencesAndIsolatedDraftDeletion(t *testing.T) {
+	repository, _ := openRepository(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
+	draftA, err := repository.PersistMessage(ctx, application.MessagePersistence{
+		Message:   domain.Message{LogicalID: "batch-1", OrganizationID: 10, SenderID: 7, CategoryID: 1, Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusDraft, Title: "Draft A", BodyHTML: "<p>A</p>", AggregateVersion: 1},
+		Audiences: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeRole, RoleID: 3}},
+	})
+	if err != nil {
+		t.Fatalf("persist draftA: %v", err)
+	}
+	draftB, err := repository.PersistMessage(ctx, application.MessagePersistence{
+		Message:   domain.Message{LogicalID: "batch-1", OrganizationID: 20, SenderID: 7, CategoryID: 2, Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusDraft, Title: "Draft B", BodyHTML: "<p>B</p>", AggregateVersion: 1},
+		Audiences: []domain.AudienceRule{{OrganizationID: 20, Type: domain.AudienceTypeOrganization}},
+	})
+	if err != nil {
+		t.Fatalf("persist draftB: %v", err)
+	}
+	other, err := repository.PersistMessage(ctx, application.MessagePersistence{
+		Message:   newMessage("batch-2", 10, 7, 1, domain.MessageKindAnnouncement, now),
+		Audiences: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeAll}},
+		Event:     event("event-batch-2", 0, 10, 1, now),
+	})
+	if err != nil {
+		t.Fatalf("persist other: %v", err)
+	}
+	batchItems, total, err := repository.ListMessages(ctx, application.MessageListQuery{OrganizationIDs: []uint{10, 20}, LogicalID: "batch-1", Limit: 10})
+	if err != nil || total != 2 || len(batchItems) != 2 {
+		t.Fatalf("ListMessages(batch-1) = %d/%d err=%v", len(batchItems), total, err)
+	}
+	audiences, err := repository.ListAudienceRulesByMessageIDs(ctx, []uint{draftA.ID, draftB.ID, other.ID})
+	if err != nil || len(audiences[draftA.ID]) != 1 || audiences[draftA.ID][0].RoleID != 3 || len(audiences[draftB.ID]) != 1 || audiences[other.ID][0].Type != domain.AudienceTypeAll {
+		t.Fatalf("ListAudienceRulesByMessageIDs() = %#v, %v", audiences, err)
+	}
+	// Draft edit without outbox event is allowed
+	draftA.Title = "Draft A2"
+	draftA.AggregateVersion = 2
+	if _, err := repository.ChangeMessage(ctx, application.MessageChange{Message: draftA}); err != nil {
+		t.Fatalf("ChangeMessage(draft) = %v", err)
+	}
+	// Stale version delete rejected
+	if deleted, err := repository.DeleteDraftMessage(ctx, draftA.ID, 1); err != nil || deleted {
+		t.Fatalf("stale DeleteDraftMessage() = %t, %v; want false", deleted, err)
+	}
+	// Published copy delete rejected
+	if deleted, err := repository.DeleteDraftMessage(ctx, other.ID, other.AggregateVersion); err != nil || deleted {
+		t.Fatalf("published DeleteDraftMessage() = %t, %v; want false", deleted, err)
+	}
+	// Matching draft copy deleted without touching sibling draftB
+	if deleted, err := repository.DeleteDraftMessage(ctx, draftA.ID, 2); err != nil || !deleted {
+		t.Fatalf("DeleteDraftMessage(draftA) = %t, %v; want true", deleted, err)
+	}
+	if _, err := repository.FindMessage(ctx, draftA.ID); !errors.Is(err, application.ErrNotFound) {
+		t.Fatalf("FindMessage(draftA) = %v, want ErrNotFound", err)
+	}
+	if rules, err := repository.ListAudienceRules(ctx, draftA.ID); err != nil || len(rules) != 0 {
+		t.Fatalf("deleted draftA audiences = %#v, %v", rules, err)
+	}
+	if sibling, err := repository.FindMessage(ctx, draftB.ID); err != nil || sibling.ID != draftB.ID {
+		t.Fatalf("sibling draftB affected: %#v, %v", sibling, err)
+	}
+	if rules, err := repository.ListAudienceRules(ctx, draftB.ID); err != nil || len(rules) != 1 {
+		t.Fatalf("sibling draftB audiences affected: %#v, %v", rules, err)
 	}
 }

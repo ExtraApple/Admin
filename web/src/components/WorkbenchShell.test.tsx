@@ -146,6 +146,11 @@ function buildRouter(initialEntries: string[]) {
       children: [
         { path: 'messages', element: <h1>我的通知内容</h1> },
         { path: 'messages/:id', element: <h1>通知详情内容</h1> },
+        { path: 'announcements', element: <h1>公告管理内容</h1> },
+        { path: 'announcements/new', element: <h1>新建公告内容</h1> },
+        { path: 'announcements/:id', element: <h1>公告详情内容</h1> },
+        { path: 'announcements/:id/edit', element: <h1>编辑公告内容</h1> },
+        { path: 'message-categories', element: <h1>消息分类内容</h1> },
         { path: 'authorization-overview', element: <h1>授权总览内容</h1> },
         { path: 'roles', element: <h1>角色列表内容</h1> },
         { path: 'roles/:id', element: <h1>角色详情内容</h1> },
@@ -415,5 +420,38 @@ describe('WorkbenchShell navigation, breadcrumbs, and opened-page tab bar', () =
     expect(bellButton.textContent?.trim()).toBe('');
     expect(bellButton.getAttribute('aria-label')).toBe('通知公告，2 条未读');
     expect(bellButton.querySelector('[data-testid="message-bell-dot"]')).not.toBeNull();
+  });
+
+  it('groups announcement subroutes into one module tab with static breadcrumbs and gates message-center admin entries without badges', async () => {
+    const router = buildRouter(['/announcements']);
+    await act(async () => shellRoot.render(<RouterProvider router={router} />));
+
+    const sidebarAnnouncements = shellContainer.querySelector<HTMLAnchorElement>('a[href="/announcements"]')!;
+    const sidebarCategories = shellContainer.querySelector<HTMLAnchorElement>('a[href="/message-categories"]')!;
+    expect(sidebarAnnouncements.textContent?.trim()).toBe('公告管理');
+    expect(sidebarCategories.textContent?.trim()).toBe('消息分类');
+    expect(sidebarAnnouncements.querySelector('[data-testid="message-bell-dot"]')).toBeNull();
+    expect(tabKeys()).toEqual(['announcements']);
+
+    await act(async () => router.navigate('/announcements/new'));
+    expect(tabKeys()).toEqual(['announcements']);
+    expect(Array.from(shellContainer.querySelectorAll('.ui-breadcrumb-list li:not([aria-hidden="true"])')).map(el => el.textContent))
+      .toEqual(['工作台', '消息中心', '公告管理', '新建公告']);
+
+    await act(async () => router.navigate('/announcements/42/edit'));
+    expect(tabKeys()).toEqual(['announcements']);
+    expect(Array.from(shellContainer.querySelectorAll('.ui-breadcrumb-list li:not([aria-hidden="true"])')).map(el => el.textContent))
+      .toEqual(['工作台', '消息中心', '公告管理', '公告详情 #42', '编辑公告']);
+
+    // Parent breadcrumb link navigates back to detail view.
+    const detailCrumbLink = shellContainer.querySelector<HTMLAnchorElement>('.ui-breadcrumb-list a[href="/announcements/42"]')!;
+    await act(async () => { detailCrumbLink.click(); });
+    expect(router.state.location.pathname).toBe('/announcements/42');
+    expect(tabKeys()).toEqual(['announcements']);
+
+    await act(async () => router.navigate('/message-categories'));
+    expect(tabKeys()).toEqual(['announcements', 'message-categories']);
+    expect(Array.from(shellContainer.querySelectorAll('.ui-breadcrumb-list li:not([aria-hidden="true"])')).map(el => el.textContent))
+      .toEqual(['工作台', '消息中心', '消息分类']);
   });
 });

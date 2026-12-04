@@ -9,25 +9,35 @@ import (
 
 // MessageDTO is the public message representation. Markdown, object-storage
 // paths, broker payloads, and credentials are intentionally not represented.
+type AudienceRuleDTO struct {
+	OrganizationID uint   `json:"organization_id"`
+	Type           string `json:"type"`
+	RoleID         uint   `json:"role_id,omitempty"`
+	RoleName       string `json:"role_name,omitempty"`
+}
+
 type MessageDTO struct {
-	ID               uint       `json:"id"`
-	LogicalID        string     `json:"logical_id"`
-	OrganizationID   uint       `json:"organization_id"`
-	OrganizationName string     `json:"organization_name"`
-	SenderID         uint       `json:"sender_id"`
-	CategoryID       uint       `json:"category_id"`
-	CategoryName     string     `json:"category_name"`
-	Kind             string     `json:"kind"`
-	Status           string     `json:"status"`
-	Title            string     `json:"title"`
-	BodyHTML         string     `json:"body_html"`
-	ImageIDs         []uint     `json:"image_ids,omitempty"`
-	PublishAt        *time.Time `json:"publish_at,omitempty"`
-	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
-	RevokedAt        *time.Time `json:"revoked_at,omitempty"`
-	ReadAt           *time.Time `json:"read_at,omitempty"`
-	Read             bool       `json:"read"`
-	AggregateVersion uint64     `json:"aggregate_version"`
+	ID               uint              `json:"id"`
+	LogicalID        string            `json:"logical_id"`
+	OrganizationID   uint              `json:"organization_id"`
+	OrganizationName string            `json:"organization_name"`
+	SenderID         uint              `json:"sender_id"`
+	SenderName       string            `json:"sender_name,omitempty"`
+	CategoryID       uint              `json:"category_id"`
+	CategoryName     string            `json:"category_name"`
+	CategoryCode     string            `json:"category_code,omitempty"`
+	Kind             string            `json:"kind"`
+	Status           string            `json:"status"`
+	Title            string            `json:"title"`
+	BodyHTML         string            `json:"body_html"`
+	ImageIDs         []uint            `json:"image_ids,omitempty"`
+	Audiences        []AudienceRuleDTO `json:"audiences,omitempty"`
+	PublishAt        *time.Time        `json:"publish_at,omitempty"`
+	ExpiresAt        *time.Time        `json:"expires_at,omitempty"`
+	RevokedAt        *time.Time        `json:"revoked_at,omitempty"`
+	ReadAt           *time.Time        `json:"read_at,omitempty"`
+	Read             bool              `json:"read"`
+	AggregateVersion uint64            `json:"aggregate_version"`
 }
 
 func toMessageDTO(item application.InboxMessage) MessageDTO {
@@ -54,6 +64,55 @@ func toMessageDTOs(items []application.InboxMessage) []MessageDTO {
 	result := make([]MessageDTO, len(items))
 	for index, item := range items {
 		result[index] = toMessageDTO(item)
+	}
+	return result
+}
+
+func toAdminMessageDTO(item application.ManagedAnnouncement) MessageDTO {
+	message := item.Message
+	var imageIDs []uint
+	if len(item.ImageIDs) > 0 {
+		imageIDs = append([]uint(nil), item.ImageIDs...)
+	}
+	var audiences []AudienceRuleDTO
+	if len(item.Audiences) > 0 {
+		audiences = make([]AudienceRuleDTO, len(item.Audiences))
+		for index, rule := range item.Audiences {
+			audiences[index] = AudienceRuleDTO{
+				OrganizationID: rule.OrganizationID,
+				Type:           string(rule.Type),
+				RoleID:         rule.RoleID,
+				RoleName:       rule.RoleName,
+			}
+		}
+	}
+	return MessageDTO{
+		ID:               message.ID,
+		LogicalID:        message.LogicalID,
+		OrganizationID:   message.OrganizationID,
+		OrganizationName: item.OrganizationName,
+		SenderID:         message.SenderID,
+		SenderName:       item.SenderName,
+		CategoryID:       message.CategoryID,
+		CategoryName:     item.CategoryName,
+		CategoryCode:     item.CategoryCode,
+		Kind:             string(message.Kind),
+		Status:           string(message.Status),
+		Title:            message.Title,
+		BodyHTML:         message.BodyHTML,
+		ImageIDs:         imageIDs,
+		Audiences:        audiences,
+		PublishAt:        message.PublishAt,
+		ExpiresAt:        message.ExpiresAt,
+		RevokedAt:        message.RevokedAt,
+		AggregateVersion: message.AggregateVersion,
+	}
+}
+
+func toAdminMessageDTOs(items []application.ManagedAnnouncement) []MessageDTO {
+	result := make([]MessageDTO, len(items))
+	for index, item := range items {
+		result[index] = toAdminMessageDTO(item)
 	}
 	return result
 }
@@ -94,6 +153,7 @@ type CreateAnnouncementRequest struct {
 	Markdown     string                  `json:"markdown" binding:"required"`
 	Targets      []DynamicAudienceTarget `json:"targets"`
 	AllUsers     bool                    `json:"all_users,omitempty"`
+	PublishMode  string                  `json:"publish_mode,omitempty"`
 	PublishAt    *time.Time              `json:"publish_at,omitempty"`
 	ExpiresAt    *time.Time              `json:"expires_at,omitempty"`
 	ImageIDs     []uint                  `json:"image_ids,omitempty"`
@@ -105,11 +165,42 @@ type EditAnnouncementRequest struct {
 	Markdown     string                  `json:"markdown" binding:"required"`
 	Targets      []DynamicAudienceTarget `json:"targets"`
 	AllUsers     bool                    `json:"all_users,omitempty"`
+	PublishAt    *time.Time              `json:"publish_at,omitempty"`
 	ExpiresAt    *time.Time              `json:"expires_at,omitempty"`
 	ImageIDs     []uint                  `json:"image_ids,omitempty"`
 }
+
 type PublishAnnouncementRequest struct {
-	ImageIDs []uint `json:"image_ids,omitempty"`
+	ImageIDs  []uint `json:"image_ids,omitempty"`
+	Immediate bool   `json:"immediate,omitempty"`
+}
+
+type OrganizationOptionDTO struct {
+	ID       uint   `json:"id"`
+	ParentID uint   `json:"parent_id"`
+	Name     string `json:"name"`
+	Code     string `json:"code"`
+	Sort     int    `json:"sort"`
+	Status   int    `json:"status"`
+}
+
+type RoleOptionDTO struct {
+	ID   uint   `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
+	Sort int    `json:"sort"`
+}
+
+type AnnouncementOptionsResponse struct {
+	AllOrganizations bool                    `json:"all_organizations"`
+	Organizations    []OrganizationOptionDTO `json:"organizations"`
+	Roles            []RoleOptionDTO         `json:"roles"`
+	Categories       []MessageCategoryDTO    `json:"categories"`
+}
+
+type CategoryOptionsResponse struct {
+	AllOrganizations bool                    `json:"all_organizations"`
+	Organizations    []OrganizationOptionDTO `json:"organizations"`
 }
 type MessageCategoryDTO struct {
 	ID               uint   `json:"id"`
@@ -125,6 +216,40 @@ func toUserCategoryDTO(item application.UserMessageCategory) MessageCategoryDTO 
 	dto := toCategoryDTO(item.Category)
 	dto.OrganizationName = item.OrganizationName
 	return dto
+}
+
+func toManagedCategoryDTO(item application.ManagedCategory) MessageCategoryDTO {
+	dto := toCategoryDTO(item.Category)
+	dto.OrganizationName = item.OrganizationName
+	return dto
+}
+
+func toOrganizationOptionDTOs(items []application.OrganizationOption) []OrganizationOptionDTO {
+	result := make([]OrganizationOptionDTO, len(items))
+	for index, item := range items {
+		result[index] = OrganizationOptionDTO{
+			ID:       item.ID,
+			ParentID: item.ParentID,
+			Name:     item.Name,
+			Code:     item.Code,
+			Sort:     item.Sort,
+			Status:   item.Status,
+		}
+	}
+	return result
+}
+
+func toRoleOptionDTOs(items []application.RoleOption) []RoleOptionDTO {
+	result := make([]RoleOptionDTO, len(items))
+	for index, item := range items {
+		result[index] = RoleOptionDTO{
+			ID:   item.ID,
+			Code: item.Code,
+			Name: item.Name,
+			Sort: item.Sort,
+		}
+	}
+	return result
 }
 
 type CreateMessageCategoryRequest struct {

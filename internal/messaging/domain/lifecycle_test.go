@@ -18,6 +18,7 @@ func TestMessageLifecycleAllowsOnlyDeclaredTransitions(t *testing.T) {
 		{name: "announcement draft schedules", kind: domain.MessageKindAnnouncement, from: domain.MessageStatusDraft, to: domain.MessageStatusScheduled, wantOK: true},
 		{name: "announcement draft publishes", kind: domain.MessageKindAnnouncement, from: domain.MessageStatusDraft, to: domain.MessageStatusPublished, wantOK: true},
 		{name: "announcement scheduled publishes", kind: domain.MessageKindAnnouncement, from: domain.MessageStatusScheduled, to: domain.MessageStatusPublished, wantOK: true},
+		{name: "announcement scheduled returns to draft", kind: domain.MessageKindAnnouncement, from: domain.MessageStatusScheduled, to: domain.MessageStatusDraft, wantOK: true},
 		{name: "published announcement expires", kind: domain.MessageKindAnnouncement, from: domain.MessageStatusPublished, to: domain.MessageStatusExpired, wantOK: true},
 		{name: "published announcement revokes", kind: domain.MessageKindAnnouncement, from: domain.MessageStatusPublished, to: domain.MessageStatusRevoked, wantOK: true},
 		{name: "draft announcement cannot expire", kind: domain.MessageKindAnnouncement, from: domain.MessageStatusDraft, to: domain.MessageStatusExpired, wantOK: false},

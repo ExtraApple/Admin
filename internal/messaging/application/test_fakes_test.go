@@ -35,6 +35,14 @@ func (*testMessageStoreFake) ListAudienceRules(context.Context, uint) ([]domain.
 	panic("unused")
 }
 
+func (*testMessageStoreFake) DeleteDraftMessage(context.Context, uint, uint64) (bool, error) {
+	panic("unused")
+}
+
+func (*testMessageStoreFake) ListAudienceRulesByMessageIDs(context.Context, []uint) (map[uint][]domain.AudienceRule, error) {
+	panic("unused")
+}
+
 type testMessageFilesFake struct {
 	binding application.MessageImageBinding
 }

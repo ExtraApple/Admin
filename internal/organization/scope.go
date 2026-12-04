@@ -16,6 +16,18 @@ type ScopeReader interface {
 	CurrentMemberUserIDsByOrganizations(context.Context, []uint) ([]uint, error)
 	WithLockedHierarchy(context.Context, func(context.Context) error) error
 	OrganizationNames(context.Context, []uint) (map[uint]string, error)
+	OrganizationSummaries(context.Context, []uint) ([]OrganizationSummary, error)
+}
+
+// OrganizationSummary exposes caller-safe organization catalog fields without
+// leaking GORM persistence models across module boundaries.
+type OrganizationSummary struct {
+	ID       uint
+	ParentID uint
+	Name     string
+	Code     string
+	Sort     int
+	Status   int
 }
 
 type scopeReader struct {
@@ -119,4 +131,27 @@ func (reader *scopeReader) OrganizationNames(ctx context.Context, ids []uint) (m
 		names[unit.ID] = unit.Name
 	}
 	return names, nil
+}
+
+func (reader *scopeReader) OrganizationSummaries(ctx context.Context, ids []uint) ([]OrganizationSummary, error) {
+	ids = uniqueIDs(ids)
+	if len(ids) == 0 {
+		return []OrganizationSummary{}, nil
+	}
+	units, err := reader.repository.ListUnitsByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	summaries := make([]OrganizationSummary, len(units))
+	for index, unit := range units {
+		summaries[index] = OrganizationSummary{
+			ID:       unit.ID,
+			ParentID: unit.ParentID,
+			Name:     unit.Name,
+			Code:     unit.Code,
+			Sort:     unit.Sort,
+			Status:   unit.Status,
+		}
+	}
+	return summaries, nil
 }

@@ -11,6 +11,7 @@ import (
 	messagingdomain "admin/internal/messaging/domain"
 	platformdatabase "admin/internal/platform/database"
 
+	mysqldriver "github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -33,6 +34,9 @@ func (repository *Repository) CreateCategory(ctx context.Context, category messa
 	}
 	record := categoryFromDomain(category)
 	if err := repository.connection(ctx).Create(&record).Error; err != nil {
+		if isDuplicateKeyError(err) {
+			return messagingdomain.MessageCategory{}, application.ErrStateConflict
+		}
 		return messagingdomain.MessageCategory{}, err
 	}
 	return categoryToDomain(record), nil
@@ -110,6 +114,9 @@ func (repository *Repository) UpdateCategory(ctx context.Context, category messa
 		"enabled":         category.Enabled,
 	})
 	if result.Error != nil {
+		if isDuplicateKeyError(result.Error) {
+			return application.ErrStateConflict
+		}
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
@@ -193,6 +200,9 @@ func (repository *Repository) ListMessages(ctx context.Context, query applicatio
 	}
 	db = db.Where("organization_id IN ?", uniqueUintIDs(query.OrganizationIDs))
 	db = db.Where("kind = ?", messagingdomain.MessageKindAnnouncement)
+	if logicalID := strings.TrimSpace(query.LogicalID); logicalID != "" {
+		db = db.Where("logical_id = ?", logicalID)
+	}
 	if len(query.Statuses) > 0 {
 		db = db.Where("status IN ?", query.Statuses)
 	}
@@ -235,7 +245,7 @@ func (repository *Repository) ChangeMessage(ctx context.Context, change applicat
 	}
 	event := change.Event
 	if event.EventID == "" {
-		if message.Kind != messagingdomain.MessageKindAnnouncement || message.Status != messagingdomain.MessageStatusScheduled {
+		if message.Kind != messagingdomain.MessageKindAnnouncement || (message.Status != messagingdomain.MessageStatusDraft && message.Status != messagingdomain.MessageStatusScheduled) {
 			return messagingdomain.Message{}, application.ErrStateConflict
 		}
 	} else {
@@ -292,6 +302,31 @@ func (repository *Repository) ChangeMessage(ctx context.Context, change applicat
 	return message, nil
 }
 
+func (repository *Repository) DeleteDraftMessage(ctx context.Context, id uint, expectedVersion uint64) (bool, error) {
+	if id == 0 || expectedVersion == 0 {
+		return false, nil
+	}
+	deleted := false
+	err := repository.connection(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Where("id = ? AND kind = ? AND status = ? AND aggregate_version = ?", id, messagingdomain.MessageKindAnnouncement, messagingdomain.MessageStatusDraft, expectedVersion).Delete(&Message{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return nil
+		}
+		if err := tx.Where("message_id = ?", id).Delete(&MessageAudience{}).Error; err != nil {
+			return err
+		}
+		deleted = true
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return deleted, nil
+}
+
 func (repository *Repository) ListAudienceRules(ctx context.Context, messageID uint) ([]messagingdomain.AudienceRule, error) {
 	var records []MessageAudience
 	if err := repository.connection(ctx).Where("message_id = ?", messageID).Order("id asc").Find(&records).Error; err != nil {
@@ -302,6 +337,26 @@ func (repository *Repository) ListAudienceRules(ctx context.Context, messageID u
 		rules[index] = messagingdomain.AudienceRule{Type: record.Type, OrganizationID: record.OrganizationID, RoleID: record.RoleID}
 	}
 	return rules, nil
+}
+
+func (repository *Repository) ListAudienceRulesByMessageIDs(ctx context.Context, messageIDs []uint) (map[uint][]messagingdomain.AudienceRule, error) {
+	unique := uniqueUintIDs(messageIDs)
+	if len(unique) == 0 {
+		return map[uint][]messagingdomain.AudienceRule{}, nil
+	}
+	var records []MessageAudience
+	if err := repository.connection(ctx).Where("message_id IN ?", unique).Order("message_id asc, id asc").Find(&records).Error; err != nil {
+		return nil, err
+	}
+	result := make(map[uint][]messagingdomain.AudienceRule, len(unique))
+	for _, record := range records {
+		result[record.MessageID] = append(result[record.MessageID], messagingdomain.AudienceRule{
+			Type:           record.Type,
+			OrganizationID: record.OrganizationID,
+			RoleID:         record.RoleID,
+		})
+	}
+	return result, nil
 }
 
 func createAudienceRecords(db *gorm.DB, messageID uint, audiences []messagingdomain.AudienceRule) error {
@@ -368,6 +423,23 @@ func mapRepositoryError(err error) error {
 		return application.ErrNotFound
 	}
 	return err
+}
+
+func isDuplicateKeyError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	var mysqlErr *mysqldriver.MySQLError
+	if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "unique constraint failed") ||
+		strings.Contains(lower, "duplicate entry") ||
+		strings.Contains(lower, "duplicate key")
 }
 
 func (repository *Repository) ListInbox(ctx context.Context, query application.InboxQuery) ([]application.InboxMessage, int64, error) {

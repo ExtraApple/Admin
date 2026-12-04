@@ -13,6 +13,12 @@ type IdentityReader interface {
 	LookupVerifiedEmail(context.Context, uint) (VerifiedEmail, bool, error)
 }
 
+// IdentityNamesReader is an optional facet used to resolve sender display
+// names in administrative announcement views without exposing PII.
+type IdentityNamesReader interface {
+	LookupUserDisplayNames(context.Context, []uint) (map[uint]string, error)
+}
+
 // IdentityUser is the minimum identity fact required to address or validate a
 // Messaging participant.
 type IdentityUser struct {
@@ -44,6 +50,38 @@ type UserRoleIDsReader interface {
 // for organizations referenced by visible inbox announcements and categories.
 type OrganizationNamesReader interface {
 	OrganizationNames(context.Context, []uint) (map[uint]string, error)
+}
+
+// OrganizationOption is the Messaging-owned summary of a managed organization
+// returned by administrative form option endpoints.
+type OrganizationOption struct {
+	ID       uint
+	ParentID uint
+	Name     string
+	Code     string
+	Sort     int
+	Status   int
+}
+
+// OrganizationCatalogReader is an optional facet used to load managed
+// organization metadata for administrative announcement and category forms.
+type OrganizationCatalogReader interface {
+	ManagedOrganizationSummaries(context.Context, []uint) ([]OrganizationOption, error)
+}
+
+// RoleOption is the Messaging-owned summary of a selectable audience role.
+type RoleOption struct {
+	ID   uint
+	Code string
+	Name string
+	Sort int
+}
+
+// AudienceRoleReader is an optional facet used to list selectable audience
+// roles and resolve historical role names for administrative views.
+type AudienceRoleReader interface {
+	ListSelectableRoles(context.Context) ([]RoleOption, error)
+	RoleNames(context.Context, []uint) (map[uint]string, error)
 }
 
 // OrganizationMembership captures the current membership instant used to

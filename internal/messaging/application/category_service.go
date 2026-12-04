@@ -37,10 +37,11 @@ type CategoryDeleteRequest struct {
 }
 
 type CategoryListRequest struct {
-	ActorID     uint
-	EnabledOnly bool
-	Offset      int
-	Limit       int
+	ActorID        uint
+	OrganizationID uint
+	EnabledOnly    bool
+	Offset         int
+	Limit          int
 }
 
 func (service *Service) CreateCategory(ctx context.Context, request CategoryCreateRequest) (domain.MessageCategory, error) {
@@ -115,7 +116,7 @@ func (service *Service) DeleteCategory(ctx context.Context, request CategoryDele
 	return nil
 }
 
-func (service *Service) ListCategories(ctx context.Context, request CategoryListRequest) ([]domain.MessageCategory, int64, error) {
+func (service *Service) ListCategories(ctx context.Context, request CategoryListRequest) ([]ManagedCategory, int64, error) {
 	if service == nil || service.categories == nil {
 		return nil, 0, ErrMessagingDependency
 	}
@@ -129,7 +130,43 @@ func (service *Service) ListCategories(ctx context.Context, request CategoryList
 	if err != nil {
 		return nil, 0, err
 	}
-	return service.categories.ListCategories(ctx, CategoryListQuery{OrganizationIDs: organizationIDs, EnabledOnly: request.EnabledOnly, Offset: request.Offset, Limit: request.Limit})
+	if request.OrganizationID != 0 {
+		if !containsOrganizationID(organizationIDs, request.OrganizationID) {
+			return nil, 0, ErrOrganizationNotManaged
+		}
+		organizationIDs = []uint{request.OrganizationID}
+	}
+	categories, total, err := service.categories.ListCategories(ctx, CategoryListQuery{OrganizationIDs: organizationIDs, EnabledOnly: request.EnabledOnly, Offset: request.Offset, Limit: request.Limit})
+	if err != nil {
+		return nil, 0, err
+	}
+	orgIDs := make([]uint, 0, len(categories))
+	seen := make(map[uint]struct{}, len(categories))
+	for _, category := range categories {
+		if category.OrganizationID == 0 {
+			continue
+		}
+		if _, ok := seen[category.OrganizationID]; ok {
+			continue
+		}
+		seen[category.OrganizationID] = struct{}{}
+		orgIDs = append(orgIDs, category.OrganizationID)
+	}
+	var orgNames map[uint]string
+	if len(orgIDs) > 0 {
+		if reader, ok := service.organizations.(OrganizationNamesReader); ok {
+			names, err := reader.OrganizationNames(ctx, orgIDs)
+			if err != nil {
+				return nil, 0, err
+			}
+			orgNames = names
+		}
+	}
+	items := make([]ManagedCategory, len(categories))
+	for index, category := range categories {
+		items[index] = ManagedCategory{Category: category, OrganizationName: orgNames[category.OrganizationID]}
+	}
+	return items, total, nil
 }
 
 func (service *Service) requirePermission(ctx context.Context, actorID uint, permission string) error {
@@ -162,20 +199,33 @@ func (service *Service) requireManagedOrganization(ctx context.Context, actorID,
 	return ErrOrganizationNotManaged
 }
 
-func (service *Service) managedOrganizationIDs(ctx context.Context, actorID uint) ([]uint, error) {
+func (service *Service) managedScope(ctx context.Context, actorID uint) (bool, []uint, error) {
 	if service == nil || service.authorization == nil || service.organizations == nil || actorID == 0 {
-		return nil, ErrMessagingDependency
+		return false, nil, ErrMessagingDependency
 	}
 	scope, err := service.authorization.OrganizationScope(ctx, actorID)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 	if scope.All {
 		allOrganizations, ok := service.organizations.(AllOrganizationAudienceReader)
 		if !ok {
-			return nil, ErrMessagingDependency
+			return false, nil, ErrMessagingDependency
 		}
-		return allOrganizations.AllOrganizationIDs(ctx)
+		ids, err := allOrganizations.AllOrganizationIDs(ctx)
+		if err != nil {
+			return false, nil, err
+		}
+		return true, ids, nil
 	}
-	return service.organizations.DescendantOrganizationIDs(ctx, scope.OrganizationIDs)
+	ids, err := service.organizations.DescendantOrganizationIDs(ctx, scope.OrganizationIDs)
+	if err != nil {
+		return false, nil, err
+	}
+	return false, ids, nil
+}
+
+func (service *Service) managedOrganizationIDs(ctx context.Context, actorID uint) ([]uint, error) {
+	_, ids, err := service.managedScope(ctx, actorID)
+	return ids, err
 }

@@ -294,3 +294,123 @@ export interface UserMessageQuery {
   category_id?: number;
   keyword?: string;
 }
+export type AnnouncementPublishMode = 'draft' | 'immediate' | 'scheduled';
+export type AnnouncementAudienceType = 'organization' | 'role' | 'all';
+
+export interface AnnouncementAudienceRule {
+  organization_id: number;
+  type: AnnouncementAudienceType;
+  role_id?: number;
+  role_name?: string;
+}
+
+export interface AdminAnnouncement extends UserMessage {
+  sender_name?: string;
+  category_code?: string;
+  audiences?: AnnouncementAudienceRule[];
+}
+
+export interface AdminAnnouncementPage {
+  items: AdminAnnouncement[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+
+export interface OrganizationOption {
+  id: number;
+  parent_id: number;
+  name: string;
+  code: string;
+  sort: number;
+  status: number;
+}
+
+export interface RoleOption {
+  id: number;
+  code: string;
+  name: string;
+  sort: number;
+}
+
+export interface AnnouncementOptions {
+  all_organizations: boolean;
+  organizations: OrganizationOption[];
+  roles: RoleOption[];
+  categories: UserMessageCategory[];
+}
+
+export interface MessageCategoryOptions {
+  all_organizations: boolean;
+  organizations: OrganizationOption[];
+}
+
+export interface AdminAnnouncementQuery {
+  page?: number;
+  size?: number;
+  status?: MessageStatus;
+  organization_id?: number;
+  category_id?: number;
+  logical_id?: string;
+  keyword?: string;
+}
+
+export interface DynamicAudienceTargetInput {
+  organization_id: number;
+  type: 'organization' | 'role';
+  role_id?: number;
+}
+
+export interface CreateAnnouncementInput {
+  category_code: string;
+  title: string;
+  markdown: string;
+  targets: DynamicAudienceTargetInput[];
+  all_users?: boolean;
+  publish_mode?: AnnouncementPublishMode;
+  publish_at?: string;
+  expires_at?: string;
+  image_ids?: number[];
+}
+
+export interface EditAnnouncementInput {
+  category_code?: string;
+  title: string;
+  markdown: string;
+  targets: DynamicAudienceTargetInput[];
+  all_users?: boolean;
+  publish_at?: string | null;
+  expires_at?: string | null;
+  image_ids?: number[];
+}
+
+export interface PublishAnnouncementInput {
+  image_ids?: number[];
+  immediate?: boolean;
+}
+
+export interface TemporaryMessageImage {
+  id: number;
+  expires_at: string;
+}
+
+export interface AdminMessageCategoryQuery {
+  page?: number;
+  size?: number;
+  organization_id?: number;
+  enabled_only?: boolean;
+}
+
+export interface CreateMessageCategoryInput {
+  organization_id: number;
+  code: string;
+  name: string;
+  sort: number;
+  enabled: boolean;
+}
+
+export interface UpdateMessageCategoryInput {
+  name?: string;
+  sort?: number;
+  enabled?: boolean;
+}

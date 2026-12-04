@@ -7,6 +7,14 @@ import { DeletedUsersList, GuardedUserEditor, UserCreate, UserDetail, UsersList 
 import { GuardedOrganizationMove, OrganizationCreate, OrganizationDetail, OrganizationsList } from './OrganizationPages';
 import { MenusPage, ApisPage } from './ConfigurationPages';
 import { AuditGuard, AuditLogsPage } from './AuditLogPages';
+import {
+  AnnouncementCreatePage,
+  AnnouncementDetailPage,
+  AnnouncementEditPage,
+  AnnouncementGuard,
+  AnnouncementListPage,
+} from './AnnouncementPages';
+import { MessageCategoriesPage, MessageCategoryGuard } from './MessageCategoryPages';
 import '@/management.css';
 
 export const managementRoutes: RouteObject[] = [
@@ -31,4 +39,9 @@ export const managementRoutes: RouteObject[] = [
   { path: 'menus', element: <Guard module="menus" permissions={['admin.menus.get']}><MenusPage /></Guard> },
   { path: 'apis', element: <Guard module="apis" permissions={['admin.apis.get']}><ApisPage /></Guard> },
   { path: 'audit-logs', element: <AuditGuard><AuditLogsPage /></AuditGuard> },
+  { path: 'announcements', element: <AnnouncementGuard><AnnouncementListPage /></AnnouncementGuard> },
+  { path: 'announcements/new', element: <AnnouncementGuard><AnnouncementCreatePage /></AnnouncementGuard> },
+  { path: 'announcements/:id', element: <AnnouncementGuard><AnnouncementDetailPage /></AnnouncementGuard> },
+  { path: 'announcements/:id/edit', element: <AnnouncementGuard><AnnouncementEditPage /></AnnouncementGuard> },
+  { path: 'message-categories', element: <MessageCategoryGuard><MessageCategoriesPage /></MessageCategoryGuard> },
 ];

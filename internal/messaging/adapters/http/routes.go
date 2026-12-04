@@ -313,6 +313,10 @@ func (h *handler) readImage(c *gin.Context) {
 		writeMessageError(c, err)
 		return
 	}
+	writeMessageImageStream(c, content)
+}
+
+func writeMessageImageStream(c *gin.Context, content application.MessageImageContent) {
 	if content.Reader == nil || (content.ContentType != "image/jpeg" && content.ContentType != "image/png" && content.ContentType != "image/webp") {
 		if content.Reader != nil {
 			_ = content.Reader.Close()

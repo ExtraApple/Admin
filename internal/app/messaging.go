@@ -515,6 +515,30 @@ func (reader messagingIdentityReader) LookupVerifiedEmail(ctx context.Context, u
 	return messagingapplication.VerifiedEmail{Address: user.Email}, true, nil
 }
 
+func (reader messagingIdentityReader) LookupUserDisplayNames(ctx context.Context, userIDs []uint) (map[uint]string, error) {
+	if batch, ok := reader.users.(identityapplication.UserDisplayNameReader); ok {
+		return batch.LookupDisplayNamesByIDs(ctx, userIDs)
+	}
+	names := make(map[uint]string, len(userIDs))
+	for _, id := range userIDs {
+		if id == 0 {
+			continue
+		}
+		if _, exists := names[id]; exists {
+			continue
+		}
+		user, err := reader.LookupUser(ctx, id)
+		if err != nil {
+			if errors.Is(err, identityapplication.ErrUserNotFound) {
+				continue
+			}
+			return nil, err
+		}
+		names[id] = user.DisplayName
+	}
+	return names, nil
+}
+
 type roleMemberReader interface {
 	UserIDsByRole(context.Context, uint) ([]uint, error)
 }
@@ -583,6 +607,62 @@ func (reader messagingOrganizationReader) RoleIDs(ctx context.Context, userID ui
 
 func (reader messagingOrganizationReader) OrganizationNames(ctx context.Context, ids []uint) (map[uint]string, error) {
 	return reader.scope.OrganizationNames(ctx, ids)
+}
+
+func (reader messagingOrganizationReader) ManagedOrganizationSummaries(ctx context.Context, ids []uint) ([]messagingapplication.OrganizationOption, error) {
+	summaries, err := reader.scope.OrganizationSummaries(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	options := make([]messagingapplication.OrganizationOption, len(summaries))
+	for index, summary := range summaries {
+		options[index] = messagingapplication.OrganizationOption{
+			ID:       summary.ID,
+			ParentID: summary.ParentID,
+			Name:     summary.Name,
+			Code:     summary.Code,
+			Sort:     summary.Sort,
+			Status:   summary.Status,
+		}
+	}
+	return options, nil
+}
+
+func (reader messagingOrganizationReader) ListSelectableRoles(ctx context.Context) ([]messagingapplication.RoleOption, error) {
+	catalog, ok := reader.roles.(authapplication.RoleCatalogReader)
+	if !ok {
+		return []messagingapplication.RoleOption{}, nil
+	}
+	roles, err := catalog.ListEnabledRoles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	options := make([]messagingapplication.RoleOption, len(roles))
+	for index, role := range roles {
+		options[index] = messagingapplication.RoleOption{
+			ID:   role.ID,
+			Code: role.Code,
+			Name: role.Name,
+			Sort: role.Sort,
+		}
+	}
+	return options, nil
+}
+
+func (reader messagingOrganizationReader) RoleNames(ctx context.Context, roleIDs []uint) (map[uint]string, error) {
+	catalog, ok := reader.roles.(authapplication.RoleCatalogReader)
+	if !ok {
+		return map[uint]string{}, nil
+	}
+	roles, err := catalog.ListRolesByIDs(ctx, roleIDs)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[uint]string, len(roles))
+	for _, role := range roles {
+		names[role.ID] = role.Name
+	}
+	return names, nil
 }
 
 type messagingAuthorizationReader struct{ service *authapplication.Service }
@@ -654,3 +734,6 @@ var _ messagingapplication.AuthorizationReader = messagingAuthorizationReader{}
 var _ messagingapplication.MessageImageFiles = messagingFilesReader{}
 var _ messagingapplication.OrganizationNamesReader = messagingOrganizationReader{}
 var _ messagingapplication.MessageImageIDsReader = messagingFilesReader{}
+var _ messagingapplication.IdentityNamesReader = messagingIdentityReader{}
+var _ messagingapplication.OrganizationCatalogReader = messagingOrganizationReader{}
+var _ messagingapplication.AudienceRoleReader = messagingOrganizationReader{}

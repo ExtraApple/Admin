@@ -23,6 +23,13 @@ type UserRoleReference struct {
 	UserID uint
 	RoleID uint
 }
+
+// RoleCatalogReader is a narrow read-only facet for listing selectable enabled
+// roles and resolving historical role names without row locking.
+type RoleCatalogReader interface {
+	ListEnabledRoles(context.Context) ([]domain.Role, error)
+	ListRolesByIDs(context.Context, []uint) ([]domain.Role, error)
+}
 type Repository interface {
 	ListRoles(context.Context, int, int) ([]domain.Role, int64, error)
 	FindRole(context.Context, uint) (domain.Role, error)

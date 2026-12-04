@@ -51,7 +51,9 @@ type MessageStore interface {
 	FindMessage(context.Context, uint) (domain.Message, error)
 	ListMessages(context.Context, MessageListQuery) ([]domain.Message, int64, error)
 	ChangeMessage(context.Context, MessageChange) (domain.Message, error)
+	DeleteDraftMessage(context.Context, uint, uint64) (bool, error)
 	ListAudienceRules(context.Context, uint) ([]domain.AudienceRule, error)
+	ListAudienceRulesByMessageIDs(context.Context, []uint) (map[uint][]domain.AudienceRule, error)
 }
 
 // AnnouncementCleanupStore is the background-maintenance facet. It does not
@@ -88,6 +90,7 @@ type MessageChange struct {
 
 type MessageListQuery struct {
 	OrganizationIDs     []uint
+	LogicalID           string
 	Statuses            []domain.MessageStatus
 	CategoryID          uint
 	Keyword             string

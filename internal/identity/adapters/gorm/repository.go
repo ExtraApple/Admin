@@ -3,6 +3,7 @@ package gormadapter
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"admin/internal/identity"
@@ -119,6 +120,46 @@ func fromDomain(user domain.User) UserModel {
 }
 
 var _ application.UserRepository = (*Repository)(nil)
+
+func (repository *Repository) LookupDisplayNamesByIDs(ctx context.Context, userIDs []uint) (map[uint]string, error) {
+	unique := make([]uint, 0, len(userIDs))
+	seen := make(map[uint]struct{}, len(userIDs))
+	for _, id := range userIDs {
+		if id == 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return map[uint]string{}, nil
+	}
+	var rows []struct {
+		ID       uint
+		Username string
+		Nickname string
+	}
+	if err := repository.connection(ctx).Unscoped().Model(&UserModel{}).
+		Select("id", "username", "nickname").
+		Where("id IN ?", unique).
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	names := make(map[uint]string, len(rows))
+	for _, row := range rows {
+		displayName := strings.TrimSpace(row.Nickname)
+		if displayName == "" {
+			displayName = row.Username
+		}
+		names[row.ID] = displayName
+	}
+	return names, nil
+}
+
+var _ application.UserDisplayNameReader = (*Repository)(nil)
 
 func (repository *Repository) ListUsersByIDs(ctx context.Context, userIDs []uint) ([]application.DirectoryUserRecord, error) {
 	if len(userIDs) == 0 {

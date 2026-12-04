@@ -19,13 +19,23 @@ type DynamicAudienceTarget struct {
 	RoleID         uint
 }
 
+type AnnouncementPublishMode string
+
+const (
+	AnnouncementPublishModeDraft     AnnouncementPublishMode = "draft"
+	AnnouncementPublishModeImmediate AnnouncementPublishMode = "immediate"
+	AnnouncementPublishModeScheduled AnnouncementPublishMode = "scheduled"
+)
+
 type ManagedMessageListRequest struct {
-	ActorID    uint
-	Statuses   []domain.MessageStatus
-	CategoryID uint
-	Keyword    string
-	Offset     int
-	Limit      int
+	ActorID        uint
+	OrganizationID uint
+	LogicalID      string
+	Statuses       []domain.MessageStatus
+	CategoryID     uint
+	Keyword        string
+	Offset         int
+	Limit          int
 }
 
 type CreateAnnouncementRequest struct {
@@ -35,6 +45,7 @@ type CreateAnnouncementRequest struct {
 	Markdown     string
 	Targets      []DynamicAudienceTarget
 	AllUsers     bool
+	PublishMode  AnnouncementPublishMode
 	PublishAt    *time.Time
 	ExpiresAt    *time.Time
 	ImageIDs     []uint
@@ -58,9 +69,38 @@ func (service *Service) CreateAnnouncement(ctx context.Context, request CreateAn
 	if err != nil {
 		return nil, err
 	}
-	status := domain.MessageStatusDraft
+	mode := request.PublishMode
+	if mode == "" {
+		mode = AnnouncementPublishModeDraft
+	}
+	now := service.clock.Now().UTC()
 	publishAt := copyUTC(request.PublishAt)
 	expiresAt := copyUTC(request.ExpiresAt)
+	var status domain.MessageStatus
+	switch mode {
+	case AnnouncementPublishModeDraft:
+		status = domain.MessageStatusDraft
+		if expiresAt != nil && publishAt != nil && !expiresAt.After(*publishAt) {
+			return nil, domain.ErrMessageDatesInvalid
+		}
+	case AnnouncementPublishModeImmediate:
+		status = domain.MessageStatusPublished
+		publishedNow := now
+		publishAt = &publishedNow
+		if expiresAt != nil && !expiresAt.After(now) {
+			return nil, domain.ErrMessageDatesInvalid
+		}
+	case AnnouncementPublishModeScheduled:
+		status = domain.MessageStatusScheduled
+		if publishAt == nil || !publishAt.After(now) {
+			return nil, domain.ErrMessageDatesInvalid
+		}
+		if expiresAt != nil && !expiresAt.After(*publishAt) {
+			return nil, domain.ErrMessageDatesInvalid
+		}
+	default:
+		return nil, ErrInboxRequestInvalid
+	}
 	logicalID := uuid.NewString()
 	copies := make([]domain.Message, 0, len(audiencesByOrganization))
 	err = service.transactions.Run(ctx, func(tx context.Context) error {
@@ -88,7 +128,19 @@ func (service *Service) CreateAnnouncement(ctx context.Context, request CreateAn
 				ExpiresAt:        expiresAt,
 				AggregateVersion: 1,
 			}
-			copy, err := service.messages.PersistMessage(tx, MessagePersistence{Message: message, Audiences: audiencesByOrganization[organizationID]})
+			var event *domain.MessageEvent
+			if status == domain.MessageStatusPublished {
+				publishedEvent := domain.MessageEvent{
+					EventID:          newMessageEventID(),
+					EventName:        domain.EventNameMessagePublished,
+					EventVersion:     1,
+					OrganizationID:   organizationID,
+					OccurredAt:       now,
+					AggregateVersion: 1,
+				}
+				event = &publishedEvent
+			}
+			copy, err := service.messages.PersistMessage(tx, MessagePersistence{Message: message, Audiences: audiencesByOrganization[organizationID], Event: event})
 			if err != nil {
 				return err
 			}
@@ -231,6 +283,7 @@ type EditAnnouncementRequest struct {
 	Targets      []DynamicAudienceTarget
 	AllUsers     bool
 	ImageIDs     []uint
+	PublishAt    *time.Time
 	ExpiresAt    *time.Time
 }
 
@@ -258,20 +311,22 @@ func (service *Service) EditAnnouncement(ctx context.Context, request EditAnnoun
 		return domain.Message{}, err
 	}
 	now := service.clock.Now().UTC()
-	if message.Status != domain.MessageStatusPublished || (message.ExpiresAt != nil && !message.ExpiresAt.After(now)) {
+	switch message.Status {
+	case domain.MessageStatusDraft, domain.MessageStatusScheduled:
+	case domain.MessageStatusPublished:
+		if message.ExpiresAt != nil && !message.ExpiresAt.After(now) {
+			return domain.Message{}, ErrMessageImmutable
+		}
+	default:
 		return domain.Message{}, ErrMessageImmutable
 	}
 	compiled, err := domain.CompileMessageContent(request.Title, request.Markdown, service.contentLimits)
 	if err != nil {
 		return domain.Message{}, err
 	}
-	audiencesByOrganization, err := service.resolveAnnouncementAudiences(ctx, request.ActorID, request.Targets, request.AllUsers)
+	replacementAudiences, err := service.resolveSingleCopyAnnouncementAudiences(ctx, request.ActorID, message.OrganizationID, request.Targets, request.AllUsers)
 	if err != nil {
 		return domain.Message{}, err
-	}
-	replacementAudiences, ok := audiencesByOrganization[message.OrganizationID]
-	if !ok || len(audiencesByOrganization) != 1 {
-		return domain.Message{}, ErrOrganizationNotManaged
 	}
 	categoryID := message.CategoryID
 	if request.CategoryCode != "" {
@@ -287,15 +342,40 @@ func (service *Service) EditAnnouncement(ctx context.Context, request EditAnnoun
 		}
 		categoryID = category.ID
 	}
+	expiresAt := copyUTC(request.ExpiresAt)
+	switch message.Status {
+	case domain.MessageStatusDraft:
+		message.PublishAt = copyUTC(request.PublishAt)
+		if expiresAt != nil {
+			if !expiresAt.After(now) || (message.PublishAt != nil && !expiresAt.After(*message.PublishAt)) {
+				return domain.Message{}, domain.ErrMessageDatesInvalid
+			}
+		}
+	case domain.MessageStatusScheduled:
+		publishAt := copyUTC(request.PublishAt)
+		if publishAt == nil || !publishAt.After(now) {
+			return domain.Message{}, domain.ErrMessageDatesInvalid
+		}
+		message.PublishAt = publishAt
+		if expiresAt != nil && (!expiresAt.After(now) || !expiresAt.After(*publishAt)) {
+			return domain.Message{}, domain.ErrMessageDatesInvalid
+		}
+	case domain.MessageStatusPublished:
+		if expiresAt != nil {
+			if !expiresAt.After(now) || (message.PublishAt != nil && !expiresAt.After(*message.PublishAt)) {
+				return domain.Message{}, domain.ErrMessageDatesInvalid
+			}
+		}
+	}
 	message.Title = compiled.Title
 	message.BodyHTML = compiled.HTML
 	message.CategoryID = categoryID
-	message.ExpiresAt = copyUTC(request.ExpiresAt)
-	if message.ExpiresAt != nil && !message.ExpiresAt.After(now) {
-		return domain.Message{}, ErrMessageImmutable
-	}
+	message.ExpiresAt = expiresAt
 	message.AggregateVersion++
-	event := domain.MessageEvent{EventID: uuid.NewString(), EventName: domain.EventNameMessageEdited, EventVersion: 1, MessageCopyID: message.ID, OrganizationID: message.OrganizationID, OccurredAt: now, AggregateVersion: message.AggregateVersion}
+	event := domain.MessageEvent{}
+	if message.Status == domain.MessageStatusPublished {
+		event = domain.MessageEvent{EventID: uuid.NewString(), EventName: domain.EventNameMessageEdited, EventVersion: 1, MessageCopyID: message.ID, OrganizationID: message.OrganizationID, OccurredAt: now, AggregateVersion: message.AggregateVersion}
+	}
 	var changed domain.Message
 	err = service.transactions.Run(ctx, func(tx context.Context) error {
 		updated, err := service.messages.ChangeMessage(tx, MessageChange{Message: message, ReplaceAudiences: &replacementAudiences, Event: event})
@@ -314,6 +394,28 @@ func (service *Service) EditAnnouncement(ctx context.Context, request EditAnnoun
 		return domain.Message{}, err
 	}
 	return changed, nil
+}
+
+func (service *Service) resolveSingleCopyAnnouncementAudiences(ctx context.Context, actorID, organizationID uint, targets []DynamicAudienceTarget, allUsers bool) ([]domain.AudienceRule, error) {
+	if allUsers {
+		scope, err := service.authorization.OrganizationScope(ctx, actorID)
+		if err != nil {
+			return nil, err
+		}
+		if len(targets) != 0 || !scope.All {
+			return nil, ErrOrganizationNotManaged
+		}
+		return []domain.AudienceRule{{OrganizationID: organizationID, Type: domain.AudienceTypeAll}}, nil
+	}
+	audiencesByOrganization, err := service.resolveAnnouncementAudiences(ctx, actorID, targets, false)
+	if err != nil {
+		return nil, err
+	}
+	replacementAudiences, ok := audiencesByOrganization[organizationID]
+	if !ok || len(audiencesByOrganization) != 1 {
+		return nil, ErrOrganizationNotManaged
+	}
+	return replacementAudiences, nil
 }
 
 func (service *Service) resolveAnnouncementAudiences(ctx context.Context, actorID uint, targets []DynamicAudienceTarget, allUsers bool) (map[uint][]domain.AudienceRule, error) {

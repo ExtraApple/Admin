@@ -96,6 +96,30 @@ describe('workbench opened-page tab state machine', () => {
     expect(pruneUnauthorizedTabs(tabs, plainUser)).toEqual(tabs);
   });
 
+  it('deduplicates all /announcements subroutes under one tab, maps /message-categories separately, and prunes on permission revocation', () => {
+    const messagingAdmin: UserContext = {
+      ...plainUser,
+      permissions: ['admin.messages.announcement.manage', 'admin.messages.category.manage'],
+    };
+    let tabs: WorkbenchTab[] = [];
+    tabs = syncVisitedTab(tabs, resolveWorkbenchTab('/announcements', '?status=draft', messagingAdmin));
+    tabs = syncVisitedTab(tabs, resolveWorkbenchTab('/announcements/new', '', messagingAdmin));
+    tabs = syncVisitedTab(tabs, resolveWorkbenchTab('/announcements/42', '', messagingAdmin));
+    tabs = syncVisitedTab(tabs, resolveWorkbenchTab('/announcements/42/edit', '', messagingAdmin));
+    tabs = syncVisitedTab(tabs, resolveWorkbenchTab('/message-categories', '?organization_id=10', messagingAdmin));
+    tabs = syncVisitedTab(tabs, resolveWorkbenchTab('/messages', '', messagingAdmin));
+
+    expect(tabs.map(t => ({ key: t.key, label: t.label, url: t.url }))).toEqual([
+      { key: 'announcements', label: '公告管理', url: '/announcements/42/edit' },
+      { key: 'message-categories', label: '消息分类', url: '/message-categories?organization_id=10' },
+      { key: 'messages', label: '我的通知', url: '/messages' },
+    ]);
+
+    const categoryOnly: UserContext = { ...plainUser, permissions: ['admin.messages.category.manage'] };
+    expect(pruneUnauthorizedTabs(tabs, categoryOnly).map(t => t.key)).toEqual(['message-categories', 'messages']);
+    expect(pruneUnauthorizedTabs(tabs, plainUser).map(t => t.key)).toEqual(['messages']);
+  });
+
   it('prevents closing the last remaining tab and disables batch close', () => {
     const single: WorkbenchTab[] = [{ key: 'roles', label: '角色管理', rootPath: '/roles', url: '/roles', pinned: false }];
     expect(canCloseTab(single, 'roles')).toBe(false);

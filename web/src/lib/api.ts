@@ -1,5 +1,10 @@
 import { localizedError, safeFallback } from './errors';
 import type {
+  AdminAnnouncement,
+  AdminAnnouncementPage,
+  AdminAnnouncementQuery,
+  AdminMessageCategoryQuery,
+  AnnouncementOptions,
   ApiMetadata,
   ApiMetadataPage,
   ApiGroupOption,
@@ -12,6 +17,9 @@ import type {
   AuthorizationOverview,
   AuthorizationRiskPage,
   AuthorizationRiskQuery,
+  CreateAnnouncementInput,
+  CreateMessageCategoryInput,
+  EditAnnouncementInput,
   EmailVerificationPolicy,
   GenerateMenuButtonInput,
   ImpactPreview,
@@ -23,10 +31,15 @@ import type {
   MenuCreateInput,
   MenuSyncRequest,
   MenuUpdateInput,
+  MessageCategoryOptions,
   MessageWebSocketTicket,
+  PublishAnnouncementInput,
+  TemporaryMessageImage,
   UnreadMessageCount,
+  UpdateMessageCategoryInput,
   UserInfo,
   UserMessage,
+  UserMessageCategory,
   UserMessageCategoryList,
   UserMessageInboxPage,
   UserMessageQuery,
@@ -176,6 +189,33 @@ function userMessagesPath(query: UserMessageQuery = {}): string {
   const search = params.toString();
   return search ? `/api/user/messages?${search}` : '/api/user/messages';
 }
+function adminAnnouncementsPath(query: AdminAnnouncementQuery = {}): string {
+  const params = new URLSearchParams();
+  if (query.page && query.page > 0) params.set('page', String(query.page));
+  if (query.size && query.size > 0) params.set('size', String(query.size));
+  if (query.status) params.set('status', query.status);
+  if (query.organization_id && query.organization_id > 0) params.set('organization_id', String(query.organization_id));
+  if (query.category_id && query.category_id > 0) params.set('category_id', String(query.category_id));
+  if (query.logical_id?.trim()) params.set('logical_id', query.logical_id.trim());
+  if (query.keyword?.trim()) params.set('keyword', query.keyword.trim());
+  const search = params.toString();
+  return search ? `/api/admin/announcements?${search}` : '/api/admin/announcements';
+}
+function adminAnnouncementPath(id: number): string {
+  return `/api/admin/announcements/${encodeURIComponent(String(id))}`;
+}
+function adminMessageCategoriesPath(query: AdminMessageCategoryQuery = {}): string {
+  const params = new URLSearchParams();
+  if (query.page && query.page > 0) params.set('page', String(query.page));
+  if (query.size && query.size > 0) params.set('size', String(query.size));
+  if (query.organization_id && query.organization_id > 0) params.set('organization_id', String(query.organization_id));
+  if (typeof query.enabled_only === 'boolean' && query.enabled_only) params.set('enabled_only', 'true');
+  const search = params.toString();
+  return search ? `/api/admin/message-categories?${search}` : '/api/admin/message-categories';
+}
+function adminMessageCategoryPath(id: number): string {
+  return `/api/admin/message-categories/${encodeURIComponent(String(id))}`;
+}
 
 export const api = {
   get: <T>(path: string) => request<T>(path, 'GET', undefined, 'json'),
@@ -237,5 +277,44 @@ export const api = {
       request<UserMessageCategoryList>('/api/user/messages/categories', 'GET', undefined, 'json', options),
     issueWebSocketTicket: (options?: Pick<RequestOptions, 'signal'>) =>
       request<MessageWebSocketTicket>('/api/user/messages/ws-ticket', 'POST', undefined, 'json', options),
+  },
+  adminAnnouncements: {
+    options: (options?: Pick<RequestOptions, 'signal'>) =>
+      request<AnnouncementOptions>('/api/admin/announcements/options', 'GET', undefined, 'json', options),
+    list: (query: AdminAnnouncementQuery = {}, options?: Pick<RequestOptions, 'signal'>) =>
+      request<AdminAnnouncementPage>(adminAnnouncementsPath(query), 'GET', undefined, 'json', options),
+    get: (id: number, options?: Pick<RequestOptions, 'signal'>) =>
+      request<AdminAnnouncement>(adminAnnouncementPath(id), 'GET', undefined, 'json', options),
+    create: (body: CreateAnnouncementInput) =>
+      request<AdminAnnouncement[]>('/api/admin/announcements', 'POST', body, 'json'),
+    update: (id: number, body: EditAnnouncementInput) =>
+      request<AdminAnnouncement>(adminAnnouncementPath(id), 'PUT', body, 'json'),
+    delete: (id: number) =>
+      request<void>(adminAnnouncementPath(id), 'DELETE', undefined, 'json'),
+    publish: (id: number, body: PublishAnnouncementInput = {}) =>
+      request<AdminAnnouncement>(`${adminAnnouncementPath(id)}/publish`, 'POST', body, 'json'),
+    unschedule: (id: number) =>
+      request<AdminAnnouncement>(`${adminAnnouncementPath(id)}/unschedule`, 'POST', undefined, 'json'),
+    revoke: (id: number) =>
+      request<AdminAnnouncement>(`${adminAnnouncementPath(id)}/revoke`, 'POST', undefined, 'json'),
+    uploadImage: (file: File) => {
+      const form = new FormData();
+      form.append('file', file);
+      return request<TemporaryMessageImage>('/api/admin/messages/images', 'POST', form, 'json');
+    },
+    imageUrl: (messageId: number, imageId: number) =>
+      `/api/admin/announcements/${encodeURIComponent(String(messageId))}/images/${encodeURIComponent(String(imageId))}`,
+  },
+  adminMessageCategories: {
+    options: (options?: Pick<RequestOptions, 'signal'>) =>
+      request<MessageCategoryOptions>('/api/admin/message-categories/options', 'GET', undefined, 'json', options),
+    list: (query: AdminMessageCategoryQuery = {}, options?: Pick<RequestOptions, 'signal'>) =>
+      request<UserMessageCategoryList>(adminMessageCategoriesPath(query), 'GET', undefined, 'json', options),
+    create: (body: CreateMessageCategoryInput) =>
+      request<UserMessageCategory>('/api/admin/message-categories', 'POST', body, 'json'),
+    update: (id: number, body: UpdateMessageCategoryInput) =>
+      request<UserMessageCategory>(adminMessageCategoryPath(id), 'PUT', body, 'json'),
+    delete: (id: number) =>
+      request<void>(adminMessageCategoryPath(id), 'DELETE', undefined, 'json'),
   },
 };

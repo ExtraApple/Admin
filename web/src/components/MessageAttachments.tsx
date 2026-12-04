@@ -8,12 +8,21 @@ interface AttachmentItemState {
   error?: string;
 }
 
+const defaultMessageImageUrl = (targetMessageId: number, imageId: number) =>
+  `/api/user/messages/${encodeURIComponent(String(targetMessageId))}/images/${encodeURIComponent(String(imageId))}`;
+
 export function MessageAttachments({
   messageId,
   imageIds,
+  imageUrlBuilder = defaultMessageImageUrl,
+  title,
+  subtitle = '受控鉴权读取 · 点击查看大图',
 }: {
   messageId: number;
   imageIds: readonly number[];
+  imageUrlBuilder?: (messageId: number, imageId: number) => string;
+  title?: string;
+  subtitle?: string;
 }) {
   const stableKey = imageIds.join(',');
   const stableIds = useMemo(
@@ -55,7 +64,7 @@ export function MessageAttachments({
     setStates(current => ({ ...current, [imageId]: { status: 'loading' } }));
 
     void api
-      .image(`/api/user/messages/${encodeURIComponent(String(targetMessageId))}/images/${encodeURIComponent(String(imageId))}`, {
+      .image(imageUrlBuilder(targetMessageId, imageId), {
         signal: controller.signal,
       })
       .then(blob => {
@@ -71,7 +80,7 @@ export function MessageAttachments({
           [imageId]: { status: 'error', error: errorMessage(reason) },
         }));
       });
-  }, []);
+  }, [imageUrlBuilder]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -141,8 +150,8 @@ export function MessageAttachments({
   return (
     <section className="msg-gallery-section" aria-label="公告附件图片">
       <div className="msg-gallery-head">
-        <span>附件图片（{stableIds.length}）</span>
-        <span>受控鉴权读取 · 点击查看大图</span>
+        <span>{title ?? `附件图片（${stableIds.length}）`}</span>
+        <span>{subtitle}</span>
       </div>
 
       <div className="msg-gallery-grid">

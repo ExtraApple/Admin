@@ -38,6 +38,36 @@ func (repository *Repository) ListRoles(ctx context.Context, offset, limit int) 
 	return result, total, nil
 }
 
+func (repository *Repository) ListEnabledRoles(ctx context.Context) ([]domain.Role, error) {
+	var records []Role
+	if err := repository.connection(ctx).Where("status = ?", 1).Order("sort asc, id asc").Find(&records).Error; err != nil {
+		return nil, err
+	}
+	result := make([]domain.Role, len(records))
+	for index := range records {
+		result[index] = roleToDomain(records[index])
+	}
+	return result, nil
+}
+
+func (repository *Repository) ListRolesByIDs(ctx context.Context, roleIDs []uint) ([]domain.Role, error) {
+	ids := uniqueIDs(roleIDs)
+	if len(ids) == 0 {
+		return []domain.Role{}, nil
+	}
+	var records []Role
+	if err := repository.connection(ctx).Unscoped().Where("id IN ?", ids).Order("sort asc, id asc").Find(&records).Error; err != nil {
+		return nil, err
+	}
+	result := make([]domain.Role, len(records))
+	for index := range records {
+		result[index] = roleToDomain(records[index])
+	}
+	return result, nil
+}
+
+var _ application.RoleCatalogReader = (*Repository)(nil)
+
 func (repository *Repository) FindRole(ctx context.Context, roleID uint) (domain.Role, error) {
 	var record Role
 	if err := repository.connection(ctx).First(&record, roleID).Error; err != nil {

@@ -15,6 +15,12 @@ type UserRepository interface {
 	Create(context.Context, *domain.User) error
 }
 
+// UserDisplayNameReader resolves display names for historical user IDs,
+// including soft-deleted accounts, without exposing credentials or PII.
+type UserDisplayNameReader interface {
+	LookupDisplayNamesByIDs(context.Context, []uint) (map[uint]string, error)
+}
+
 // DirectoryUserRecord is the narrow persistence result used only by the
 // Identity directory application service. It contains no object key, legacy
 // avatar URL, ORM model, or storage client.

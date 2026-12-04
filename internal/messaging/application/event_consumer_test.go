@@ -34,6 +34,12 @@ func (store consumerMessageStoreFake) ChangeMessage(context.Context, application
 func (store consumerMessageStoreFake) ListAudienceRules(context.Context, uint) ([]domain.AudienceRule, error) {
 	return append([]domain.AudienceRule(nil), store.rules...), nil
 }
+func (store consumerMessageStoreFake) DeleteDraftMessage(context.Context, uint, uint64) (bool, error) {
+	panic("unused")
+}
+func (store consumerMessageStoreFake) ListAudienceRulesByMessageIDs(context.Context, []uint) (map[uint][]domain.AudienceRule, error) {
+	panic("unused")
+}
 
 type consumerOrganizationFake struct {
 	members map[uint][]uint

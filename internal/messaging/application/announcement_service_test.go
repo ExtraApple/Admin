@@ -355,3 +355,130 @@ func TestAnnouncementMaintenanceDoesNotRepublishDeadOutbox(t *testing.T) {
 		t.Fatalf("replay replaced original event: %+v %v", pending, err)
 	}
 }
+
+func TestAnnouncementServiceAtomicPublishModesAndLifecycleControls(t *testing.T) {
+	db := testutil.OpenIsolatedSQLite(t)
+	if err := db.AutoMigrate(messaginggorm.Models()...); err != nil {
+		t.Fatalf("migrate Messaging models: %v", err)
+	}
+	repository := messaginggorm.NewRepository(db)
+	if _, err := repository.CreateCategory(context.Background(), domain.MessageCategory{OrganizationID: 10, Code: "notice", Name: "Notice", Enabled: true}); err != nil {
+		t.Fatalf("create category org 10: %v", err)
+	}
+	if _, err := repository.CreateCategory(context.Background(), domain.MessageCategory{OrganizationID: 20, Code: "notice", Name: "Notice", Enabled: true}); err != nil {
+		t.Fatalf("create category org 20: %v", err)
+	}
+	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
+	service := application.NewService(application.Dependencies{
+		Messages:      repository,
+		Categories:    repository,
+		Authorization: categoryAuthorizationFake{allowed: true, scope: application.MessageOrganizationScope{All: true}},
+		Organizations: adminOrganizationFake{descendants: []uint{10, 20, 30}, all: []uint{10, 20, 30}},
+		Transactions:  platformdatabase.NewTransactionRunner(db),
+		Clock:         application.ClockFunc(func() time.Time { return now }),
+	})
+
+	// Invalid publish_mode rejected with ErrInboxRequestInvalid
+	if _, err := service.CreateAnnouncement(context.Background(), application.CreateAnnouncementRequest{
+		ActorID: 7, CategoryCode: "notice", Title: "Bad", Markdown: "Body", PublishMode: "unknown",
+		Targets: []application.DynamicAudienceTarget{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}},
+	}); err != application.ErrInboxRequestInvalid {
+		t.Fatalf("invalid publish_mode err = %v, want ErrInboxRequestInvalid", err)
+	}
+
+	// Missing category on org 30 rolls back entire immediate publish batch
+	if _, err := service.CreateAnnouncement(context.Background(), application.CreateAnnouncementRequest{
+		ActorID: 7, CategoryCode: "notice", Title: "Rollback", Markdown: "Body", PublishMode: application.AnnouncementPublishModeImmediate,
+		Targets: []application.DynamicAudienceTarget{
+			{OrganizationID: 10, Type: domain.AudienceTypeOrganization},
+			{OrganizationID: 30, Type: domain.AudienceTypeOrganization},
+		},
+	}); err != application.ErrCategoryUnavailable {
+		t.Fatalf("missing category immediate err = %v, want ErrCategoryUnavailable", err)
+	}
+	var count int64
+	if err := db.Model(&messaginggorm.Message{}).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("rollback left messages=%d err=%v", count, err)
+	}
+	if err := db.Model(&messaginggorm.MessageOutbox{}).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("rollback left outboxes=%d err=%v", count, err)
+	}
+
+	// Atomic immediate publish across org 10 and org 20 writes published + outboxes
+	expiresAt := now.Add(24 * time.Hour)
+	immediateCopies, err := service.CreateAnnouncement(context.Background(), application.CreateAnnouncementRequest{
+		ActorID: 7, CategoryCode: "notice", Title: "Immediate", Markdown: "Body",
+		PublishMode: application.AnnouncementPublishModeImmediate, ExpiresAt: &expiresAt,
+		Targets: []application.DynamicAudienceTarget{
+			{OrganizationID: 10, Type: domain.AudienceTypeOrganization},
+			{OrganizationID: 20, Type: domain.AudienceTypeOrganization},
+		},
+	})
+	if err != nil || len(immediateCopies) != 2 || immediateCopies[0].Status != domain.MessageStatusPublished || immediateCopies[1].Status != domain.MessageStatusPublished {
+		t.Fatalf("immediate CreateAnnouncement = %#v, %v", immediateCopies, err)
+	}
+	if err := db.Model(&messaginggorm.MessageOutbox{}).Count(&count).Error; err != nil || count != 2 {
+		t.Fatalf("immediate outboxes = %d err=%v, want 2", count, err)
+	}
+
+	// Scheduled creation rejects missing/past publish_at and expires_at <= publish_at
+	past := now.Add(-time.Minute)
+	if _, err := service.CreateAnnouncement(context.Background(), application.CreateAnnouncementRequest{
+		ActorID: 7, CategoryCode: "notice", Title: "Bad sched", Markdown: "Body",
+		PublishMode: application.AnnouncementPublishModeScheduled, PublishAt: &past,
+		Targets: []application.DynamicAudienceTarget{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}},
+	}); err != domain.ErrMessageDatesInvalid {
+		t.Fatalf("past scheduled err = %v, want ErrMessageDatesInvalid", err)
+	}
+	future := now.Add(2 * time.Hour)
+	if _, err := service.CreateAnnouncement(context.Background(), application.CreateAnnouncementRequest{
+		ActorID: 7, CategoryCode: "notice", Title: "Bad exp", Markdown: "Body",
+		PublishMode: application.AnnouncementPublishModeScheduled, PublishAt: &future, ExpiresAt: &future,
+		Targets: []application.DynamicAudienceTarget{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}},
+	}); err != domain.ErrMessageDatesInvalid {
+		t.Fatalf("equal expires scheduled err = %v, want ErrMessageDatesInvalid", err)
+	}
+
+	// Valid scheduled creation -> 0 new outboxes -> guard Publish without immediate -> Unschedule -> Publish with immediate
+	scheduledCopies, err := service.CreateAnnouncement(context.Background(), application.CreateAnnouncementRequest{
+		ActorID: 7, CategoryCode: "notice", Title: "Scheduled", Markdown: "Body",
+		PublishMode: application.AnnouncementPublishModeScheduled, PublishAt: &future, ExpiresAt: &expiresAt,
+		Targets: []application.DynamicAudienceTarget{
+			{OrganizationID: 10, Type: domain.AudienceTypeOrganization},
+			{OrganizationID: 20, Type: domain.AudienceTypeOrganization},
+		},
+	})
+	if err != nil || len(scheduledCopies) != 2 || scheduledCopies[0].Status != domain.MessageStatusScheduled {
+		t.Fatalf("scheduled CreateAnnouncement = %#v, %v", scheduledCopies, err)
+	}
+	if err := db.Model(&messaginggorm.MessageOutbox{}).Count(&count).Error; err != nil || count != 2 {
+		t.Fatalf("scheduled created unexpected outbox: count=%d", count)
+	}
+	// Guard: PublishAnnouncement(immediate=false) on scheduled returns ErrMessageImmutable
+	if _, err := service.PublishAnnouncement(context.Background(), application.PublishAnnouncementRequest{ActorID: 7, MessageID: scheduledCopies[0].ID}); err != application.ErrMessageImmutable {
+		t.Fatalf("scheduled publish without immediate err = %v, want ErrMessageImmutable", err)
+	}
+	// PublishAnnouncement(immediate=true) on scheduled publishes immediately with publish_at = now
+	earlyPublished, err := service.PublishAnnouncement(context.Background(), application.PublishAnnouncementRequest{ActorID: 7, MessageID: scheduledCopies[0].ID, Immediate: true})
+	if err != nil || earlyPublished.Status != domain.MessageStatusPublished || earlyPublished.PublishAt == nil || !earlyPublished.PublishAt.Equal(now) {
+		t.Fatalf("scheduled early publish = %#v, %v", earlyPublished, err)
+	}
+	// Unschedule sibling copy returns to draft keeping publish_at and writing no outbox
+	unscheduled, err := service.UnscheduleAnnouncement(context.Background(), 7, scheduledCopies[1].ID)
+	if err != nil || unscheduled.Status != domain.MessageStatusDraft || unscheduled.PublishAt == nil || !unscheduled.PublishAt.Equal(future) || unscheduled.AggregateVersion != 2 {
+		t.Fatalf("UnscheduleAnnouncement = %#v, %v", unscheduled, err)
+	}
+	// DeleteDraftAnnouncement rejects published copy and deletes draft copy without affecting published sibling
+	if err := service.DeleteDraftAnnouncement(context.Background(), 7, earlyPublished.ID); err != application.ErrMessageImmutable {
+		t.Fatalf("DeleteDraftAnnouncement(published) = %v, want ErrMessageImmutable", err)
+	}
+	if err := service.DeleteDraftAnnouncement(context.Background(), 7, unscheduled.ID); err != nil {
+		t.Fatalf("DeleteDraftAnnouncement(draft) = %v", err)
+	}
+	if _, err := repository.FindMessage(context.Background(), unscheduled.ID); err != application.ErrNotFound {
+		t.Fatalf("deleted draft still exists: %v", err)
+	}
+	if sibling, err := repository.FindMessage(context.Background(), earlyPublished.ID); err != nil || sibling.Status != domain.MessageStatusPublished {
+		t.Fatalf("sibling affected by draft delete: %#v, %v", sibling, err)
+	}
+}

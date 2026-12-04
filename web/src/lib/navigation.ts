@@ -48,6 +48,18 @@ export function canAccessAuditLogs(context: UserContext | null): boolean {
   return !!context && Object.values(auditLogPermissions).some(permission => hasPermission(context, permission));
 }
 
+export const announcementManagePermission = 'admin.messages.announcement.manage';
+export const announcementRevokePermission = 'admin.messages.revoke.all';
+export const messageCategoryManagePermission = 'admin.messages.category.manage';
+
+export function canAccessAnnouncementManagement(context: UserContext | null): boolean {
+  return hasPermission(context, announcementManagePermission);
+}
+
+export function canAccessMessageCategories(context: UserContext | null): boolean {
+  return hasPermission(context, messageCategoryManagePermission);
+}
+
 export function allowedAuditLogTabs(context: UserContext | null): AuditLogType[] {
   return AUDIT_TAB_ORDER.filter(type => hasPermission(context, auditLogPermissions[type]));
 }

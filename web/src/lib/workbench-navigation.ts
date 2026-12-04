@@ -1,11 +1,22 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Bell, FileClock, Menu as MenuIcon, Network, Route, Shield, ShieldCheck, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
+import { Bell, FileClock, Megaphone, Menu as MenuIcon, Network, Route, Shield, ShieldCheck, Tags, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
 import type { UserContext } from './models';
-import { canAccessAuditLogs, canAccessAuthorizationOverview, canAccessAuthorizationRisks, canAccessModule, hasPermission, type ManagementModule } from './navigation';
+import {
+  canAccessAnnouncementManagement,
+  canAccessAuditLogs,
+  canAccessAuthorizationOverview,
+  canAccessAuthorizationRisks,
+  canAccessMessageCategories,
+  canAccessModule,
+  hasPermission,
+  type ManagementModule,
+} from './navigation';
 
 export type WorkbenchGroupId = 'message-center' | 'authorization-review' | 'identity-organization' | 'configuration-management' | 'audit';
 export type WorkbenchModuleKey =
   | 'messages'
+  | 'announcements'
+  | 'message-categories'
   | 'authorization-overview'
   | 'authorization-risks'
   | 'roles'
@@ -35,6 +46,8 @@ const navigationGroups: NavigationGroup[] = [
   {
     id: 'message-center', label: '消息中心', items: [
       { to: '/messages', label: '我的通知', icon: Bell, canAccess: context => !!context, matchDescendants: true },
+      { to: '/announcements', label: '公告管理', icon: Megaphone, canAccess: canAccessAnnouncementManagement, matchDescendants: true },
+      { to: '/message-categories', label: '消息分类', icon: Tags, canAccess: canAccessMessageCategories },
     ],
   },
   {
@@ -67,6 +80,8 @@ const managementModules: ManagementModule[] = ['roles', 'users', 'organizations'
 
 const moduleCatalog: Record<WorkbenchModuleKey, { label: string; rootPath: string; canAccess: (context: UserContext | null) => boolean }> = {
   messages: { label: '我的通知', rootPath: '/messages', canAccess: context => !!context },
+  announcements: { label: '公告管理', rootPath: '/announcements', canAccess: canAccessAnnouncementManagement },
+  'message-categories': { label: '消息分类', rootPath: '/message-categories', canAccess: canAccessMessageCategories },
   'authorization-overview': { label: '授权总览', rootPath: '/authorization-overview', canAccess: canAccessAuthorizationOverview },
   'authorization-risks': { label: '风险清单', rootPath: '/authorization-risks', canAccess: canAccessAuthorizationRisks },
   roles: { label: '角色管理', rootPath: '/roles', canAccess: context => canAccessModule(context, 'roles') },
@@ -142,6 +157,13 @@ function matchWorkbenchRoute(pathname: string): MatchedRoute {
   if (normalized === '/audit-logs') {
     return { key: 'audit-logs', breadcrumbs: [root, { label: '审计日志' }], canAccess: canAccessAuditLogs };
   }
+  if (normalized === '/message-categories') {
+    return {
+      key: 'message-categories',
+      breadcrumbs: [root, { label: '消息中心' }, { label: '消息分类' }],
+      canAccess: canAccessMessageCategories,
+    };
+  }
   if (normalized === '/profile') {
     return { key: 'profile', breadcrumbs: [root, { label: '个人资料' }], canAccess: context => !!context };
   }
@@ -164,6 +186,45 @@ function matchWorkbenchRoute(pathname: string): MatchedRoute {
         key: 'messages',
         breadcrumbs: [root, { label: '消息中心' }, { label: '我的通知', to: '/messages' }, { label: `#${id}` }],
         canAccess: context => !!context,
+      };
+    }
+  }
+  if (segments[0] === 'announcements') {
+    if (segments.length === 1) {
+      return {
+        key: 'announcements',
+        breadcrumbs: [root, { label: '消息中心' }, { label: '公告管理' }],
+        canAccess: canAccessAnnouncementManagement,
+      };
+    }
+    if (segments.length === 2 && segments[1] === 'new') {
+      return {
+        key: 'announcements',
+        breadcrumbs: [root, { label: '消息中心' }, { label: '公告管理', to: '/announcements' }, { label: '新建公告' }],
+        canAccess: canAccessAnnouncementManagement,
+      };
+    }
+    if (segments.length === 2 && /^[1-9]\d*$/.test(segments[1])) {
+      const id = decodeSegment(segments[1]);
+      return {
+        key: 'announcements',
+        breadcrumbs: [root, { label: '消息中心' }, { label: '公告管理', to: '/announcements' }, { label: `公告详情 #${id}` }],
+        canAccess: canAccessAnnouncementManagement,
+      };
+    }
+    if (segments.length === 3 && /^[1-9]\d*$/.test(segments[1]) && segments[2] === 'edit') {
+      const id = decodeSegment(segments[1]);
+      const detailPath = `/announcements/${segments[1]}`;
+      return {
+        key: 'announcements',
+        breadcrumbs: [
+          root,
+          { label: '消息中心' },
+          { label: '公告管理', to: '/announcements' },
+          { label: `公告详情 #${id}`, to: detailPath },
+          { label: '编辑公告' },
+        ],
+        canAccess: canAccessAnnouncementManagement,
       };
     }
   }
