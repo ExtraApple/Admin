@@ -4,13 +4,13 @@
 
 已接受。
 
-后续约束更新：[ADR 0014](0014-browser-session-recovery.md) 记录已批准的浏览器 Cookie 会话协议切换，局部替代本记录的认证控制接口兼容约束。唯一组合根、模块归属、调用方 Contract 及 Principal 的最小值类型保持有效；不重写本次分层迁移的历史事实。
+后续约束更新：[ADR 0007](0007-internal-messaging-domain-decisions.md) 新增一级业务模块 `messaging`；[ADR 0014](0014-browser-session-recovery.md) 记录已批准的浏览器 Cookie 会话协议切换，局部替代本记录的认证控制接口兼容约束；[ADR 0016](0016-thin-composition-root-and-module-evolution-ownership.md) 细化了组合根 `internal/app` 禁止业务编排与直写 SQL 的边界、两阶段迁移与 Seed 数据演进所有权，以及扁平模块升级为分层的判定标尺。唯一组合根、模块归属、调用方 Contract 及 Principal 的最小值类型保持有效；不重写本次分层迁移的历史事实。
 
 ## 背景
 
 项目原先以 `handler`、`service`、`dto`、`model`、`router` 等技术目录横向组织业务。一个业务能力需要跨多个目录阅读，且全局数据库、缓存、对象存储、集中式 Gin 路由和跨模块 Adapter 使边界与事务所有权难以验证。
 
-`restructure-layered-monolith` 需要在不改变既有 HTTP 契约、认证行为、Redis key、MinIO bucket 和数据库表事实来源的前提下完成渐进迁移。授权版本存储已经由 ADR 0004/0005 完成退出，当前重构只能消费 `user_access_versions` Contract，不得恢复 `users.token_version` 或退役迁移状态。
+`restructure-layered-monolith` 需要在不改变既有 HTTP 契约、认证行为、Redis key、MinIO bucket 和数据库表事实来源的前提下完成渐进迁移。授权版本存储已经由 [ADR 0004](0004-authorization-owns-access-version-storage.md) 完成退出，当前重构只能消费 `user_access_versions` Contract，不得恢复 `users.token_version` 或退役迁移状态。
 
 ## 决策
 
@@ -27,6 +27,7 @@
 - `organization`
 - `dictionary`
 - `files`
+- `messaging`（由 [ADR 0007](0007-internal-messaging-domain-decisions.md) 新增）
 - `audit`
 - `routecatalog`
 - `apidoc`

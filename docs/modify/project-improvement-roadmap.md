@@ -148,7 +148,7 @@
 - 复杂模块采用 Domain、Application、Adapter 分层。
 - 简单模块保持扁平，避免形式化分层膨胀。
 - 权限检查、数据范围和 Token 失效在 Authorization module 内统一收敛
-  （见 ADR 0004、ADR 0005）。
+  （见 ADR 0004）。
 
 ### 11. 自动化 API 文档增强
 

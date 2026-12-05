@@ -16,19 +16,19 @@
 | 模块 | 所有权 | 建议起点 |
 | --- | --- | --- |
 | `internal/identity` | 用户、验证码、登录、JWT、Refresh Token、黑名单、用户资料与头像 | `application/service.go`、`adapters/http/routes.go` |
-| `internal/authorization` | 角色、权限、数据范围、访问快照与授权版本 | `application/service.go`、`domain/policy.go` |
+| `internal/authorization` | 角色、权限、数据范围、访问快照、授权版本与授权总览/风险读模型 | `application/service.go`、`application/overview_service.go`、`domain/policy.go` |
 | `internal/navigation` | 菜单、角色菜单、菜单 API 绑定和可见菜单树 | `service.go`、`routes.go` |
 | `internal/apimetadata` | API 元数据、运行时访问策略和 API 同步 | `application/core.go`、`adapters/http/routes.go` |
 | `internal/organization` | 组织单位、成员关系、组织树和资源 Scope 查询 | `service.go`、`hierarchy.go` |
 | `internal/dictionary` | 字典类型、字典条目及公开读取 | `service.go`、`http.go` |
 | `internal/files` | 管理员文件记录、存取、轮转和重新验证 | `application/service.go`、`adapters/http/routes.go` |
 | `internal/audit` | 请求审计、脱敏、异步记录和冷热归档 | `service.go`、`adapters/http/routes.go` |
-| `internal/messaging` | 私信、群发、公告、动态受众、收件箱、WebSocket 刷新、Outbox、RabbitMQ Consumer、Consumer DLQ | `application/service.go`、`application/event_consumer.go`、`adapters/http/routes.go`、`adapters/rabbitmq/topology.go` |
+| `internal/messaging` | 公告、动态受众、收件箱、WebSocket 刷新、Outbox、RabbitMQ Consumer、Consumer DLQ、周期清理编排与就绪状态 | `application/service.go`、`application/cleanup_runner.go`、`application/event_consumer.go`、`adapters/http/routes.go`、`adapters/rabbitmq/topology.go` |
 | `internal/uploadsecurity` | 文件内容检测、重编码、摘要和安全策略 | `stage.go`、`content.go` |
 | `internal/routecatalog` | 静态路由事实、Descriptor 校验和只读快照 | `catalog.go` |
 | `internal/apidoc` | 基于 Route Catalog 与 API Metadata 的 OpenAPI 文档 | `service.go` |
 | `internal/platform` | 配置、日志、数据库、缓存、对象存储和事务运行器 | 对应基础设施子目录 |
-| `internal/app` | 唯一组合根、Gin 注册、迁移、Seed 和后台任务编排 | `build.go`、`app.go` |
+| `internal/app` | 唯一薄组合根、Gin 注册、迁移/Seed 阶段顺序编排与后台任务挂载（不直写业务表） | `build.go`、`app.go`、`migrate.go`、`seed.go` |
 | `web/` | React 工作台、内存会话、集中响应 Client 与权限导航 | `src/App.tsx`、`src/lib/api.ts`、`src/lib/session.tsx`、`src/pages/ManagementPages.tsx` |
 
 ## 模块内依赖
@@ -50,7 +50,7 @@ go test ./internal/routecatalog ./internal/app -count=1
 go test ./... -count=1
 ```
 
-第一条包含全部 17 个架构边界测试，其中 `TestArchitectureDeclaredDependenciesAreWired`
-校验每个 `Dependencies` 结构体的 `required` 字段是否已被组合根显式装配。
+第一条包含全部 18 个架构边界测试，其中 `TestArchitectureDeclaredDependenciesAreWired`
+校验每个 `Dependencies` 结构体的 `required` 字段是否已被组合根显式装配，`TestArchitectureAppDoesNotDirectlyQueryOrWriteBusinessTables` 校验 `internal/app/` 全部生产文件不直接读写业务表。
 
 真实 MySQL、Redis 和 MinIO 门禁位于 `testsupport/testutil/run-*-gate.ps1`；这些门禁验证 SQLite 无法覆盖的锁、并发、DDL、缓存和对象存储语义。

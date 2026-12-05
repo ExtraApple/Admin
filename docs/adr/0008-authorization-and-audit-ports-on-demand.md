@@ -2,7 +2,7 @@
 
 ## 状态
 
-已接受。实施于 OpenSpec Change `openspec/changes/remove-unwired-ports/`（批次 1）。
+已接受并已实施；文件访问授权契约已合入 [`file-access-contract`](../../openspec/specs/file-access-contract/spec.md)，接线护栏已落地于 `testsupport/architecture_boundary_test.go`。
 
 ## 背景
 
@@ -41,7 +41,7 @@
 而 `docs/reviews/wire-audit.md` 已证明该形态会反复导致误判。
 
 **同一规则向前适用**：新增授权或审计端口时必须有真实调用方与组合根注入。
-不为"以后可能要用"预留空接缝，不创建空操作或伪实现（与 ADR 0007:105 一致）。
+不为"以后可能要用"预留空接缝，不创建空操作或伪实现（与 [ADR 0007](0007-internal-messaging-domain-decisions.md) §8 一致）。
 
 ### 3. 本决策删除的端口及其原始签名
 
@@ -208,7 +208,7 @@ type MessagingAuditEntry struct {
 因此本次是**删除**，不是「暂缓实现」：补实现等于引入从未被要求的新需求，属独立变更。
 
 为防重复误判，新增能力规格 `file-access-contract`
-（`openspec/changes/remove-unwired-ports/specs/file-access-contract/spec.md`），
+（[`openspec/specs/file-access-contract/spec.md`](../../openspec/specs/file-access-contract/spec.md)），
 把该契约写成可引用的事实，而不是只能靠读代码推断的隐含行为。
 
 **该规格的范围边界（验收时核实后收紧）**：契约只覆盖**普通文件记录**
@@ -223,12 +223,12 @@ type MessagingAuditEntry struct {
 
 | 接缝 | 书面依据 |
 | --- | --- |
-| `MessagingMetrics` / `ConsumerDLQPendingObservation` | `docs/adr/0007-internal-messaging-domain-decisions.md:95`（且实际已完整接线） |
-| 通知投影 Contract（`NotificationProjectionReader` / `ProjectNotificationRecipients`） | `docs/adr/0007:87`；`openspec/specs/internal-messaging/spec.md:83-89` |
-| 邮件 / 短信 Consumer | `docs/adr/0007:87,105`；`openspec/specs/internal-messaging/spec.md:83-89` |
-| `ExternalProxy`（外链与图片代理） | `docs/adr/0007:61,126`；所有者确认留给二次开发 |
+| `MessagingMetrics` / `ConsumerDLQPendingObservation` | [ADR 0007](0007-internal-messaging-domain-decisions.md) §7（且实际已完整接线） |
+| 通知投影 Contract（`NotificationProjectionReader` / `ProjectNotificationRecipients`） | [ADR 0007](0007-internal-messaging-domain-decisions.md) §7；[`internal-messaging`](../../openspec/specs/internal-messaging/spec.md) |
+| 邮件 / 短信 Consumer | [ADR 0007](0007-internal-messaging-domain-decisions.md) §7、§8；[`internal-messaging`](../../openspec/specs/internal-messaging/spec.md) |
+| `ExternalProxy`（外链与图片代理） | [ADR 0007](0007-internal-messaging-domain-decisions.md) §6；所有者确认留给二次开发 |
 
-`docs/adr/0007:105` 的原话是「只保留稳定的事件发布 Contract 和后续可接入的消费者扩展点，
+[ADR 0007](0007-internal-messaging-domain-decisions.md) §8 的原话是「只保留稳定的事件发布 Contract 和后续可接入的消费者扩展点，
 **不创建空操作或伪实现**」—— 它同时是保留上表、以及本 ADR 第 2 节禁止新增空接缝的依据。
 
 ## 约束与验证
@@ -239,9 +239,7 @@ type MessagingAuditEntry struct {
   `-tags=mysql_integration` 真实 MySQL 门禁、变更前后 120 条路由快照逐条比对。
 - 「既有测试全绿」是**结果**而非**证明**。删除的前置证据是**读取点可达性**：
   每个待删项先定位其唯一读取点，再确认该读取点在当前配置下不可达。
-- 顺序约束：接线护栏变更（`docs/reviews/wire-guardrail-design.md`）**必须在本决策落地后**实施 ——
-  护栏若把 `files.Dependencies.Authorization` 标为 `wiring: required`，
-  在字段仍存在时会使护栏立即失败。
+- 顺序约束（已完成）：接线护栏变更（`docs/reviews/wire-guardrail-design.md`）在本决策落地后已实施为 `testsupport/architecture_boundary_test.go` 中的 `TestArchitectureDeclaredDependenciesAreWired` —— 先删除未接线字段再启用 `wiring: required` 检查，避免护栏误报。
 
 ## 后果
 

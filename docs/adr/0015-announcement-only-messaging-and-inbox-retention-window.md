@@ -2,7 +2,7 @@
 
 ## 状态
 
-已接受（领域与架构决策；后端代码剥离、路由与 OpenSpec 主规范变更需通过后续独立 OpenSpec change 实施并验收）。
+已接受并已完成实施；后端路由收敛、100 条收件箱保留窗口与工作台入口均已落地并合入 [`internal-messaging`](../../openspec/specs/internal-messaging/spec.md) 主规格。
 
 本决策局部替代 [ADR 0007](0007-internal-messaging-domain-decisions.md) 中关于私信、管理员群发、收件箱删除及普通用户发送/撤销的条款；原记录的动态受众、跨组织独立副本、组织分类、WebSocket 刷新通道、富文本/图片/外链安全、RabbitMQ Outbox/Consumer 拓扑与邮箱验证条款继续有效。
 
@@ -42,8 +42,7 @@
 
 ## 后果
 
-- **实施边界**：本 ADR 仅锁定目标领域模型与架构取舍；在对应 OpenSpec change 完成实施前，当前主分支后端仍运行 [ADR 0007](0007-internal-messaging-domain-decisions.md) 的旧行为，属于显式过渡期。
-- **下一步动作**：需创建独立 OpenSpec change，同步更新 `openspec/specs/internal-messaging/spec.md`（及受影响的审计/文件/路由契约），清理后端私信与群发路由、领域类型、权限码、持久化兼容策略与测试，并实现 100 条收件箱滑动保留窗口与未读计数收敛。
+- **实施现状**：私信与管理员群发路由、权限码及收件箱删除入口已从后端与主规格移除，100 条收件箱滑动保留窗口已正式生效（运维与升级边界见 [`docs/runbooks/messaging.md`](../runbooks/messaging.md#领域收敛与非破坏性升级adr-0015)）。
 - **可扩展性**：若未来产品需要用户间私信或工单式点对点通知，可作为独立领域能力重新立项，不与当前通知公告读模型耦合。
 
 ## 关联记录

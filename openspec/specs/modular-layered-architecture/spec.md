@@ -36,9 +36,18 @@
 - **AND** Domain SHALL NOT 依赖 Application 或 Adapter
 
 #### Scenario: 简单模块保持局部性
-- **WHEN** 模块没有稳定领域规则、多个入口 Adapter 或复杂跨模块依赖
+- **WHEN** 模块属于低复杂度 CRUD 或纯进程内能力（如 `dictionary`、`uploadsecurity`、`routecatalog`、`apidoc`），不具备多真实 Adapter、复杂跨模块编排或独立可复用领域模型
 - **THEN** 模块 SHALL 能够在自身目录内保持扁平
-- **AND** 模块 SHALL NOT 为形式统一创建无职责的 Domain、Application 或 Repository 包
+- **AND** 模块 SHALL NOT 为目录形式统一创建 1:1 透传的 Domain、Application 或 Adapter 子包
+
+#### Scenario: 扁平模块升级为分层结构的触发条件
+- **WHEN** 团队评估是否将一个既有扁平模块拆分为 `domain / application / adapters` 分层结构
+- **THEN** 仅当该模块同时满足以下至少 2 条客观信号时才执行分层升级：
+  1. 存在至少 2 个真实外部 Adapter（而非单一 GORM 与本地 SQLite 测试替身）；
+  2. 对外暴露的接口与内部 GORM Model 或持久化 Adapter 需要编译期包级隔离；
+  3. 核心编排体量与 HTTP/ORM 共包已显著削弱局部定位，且需要接入 `/domain/` 与 `/application/` 核心层禁导入门禁；
+  4. 存在独立可复用的纯领域不变量或跨模块共享值类型需要独立 `domain` 包
+- **AND** 未达到上述条件时 SHALL 保持扁平
 
 #### Scenario: Authorization HTTP Adapter 按能力内聚
 - **WHEN** 架构测试检查 `internal/authorization/adapters/http`
@@ -70,7 +79,7 @@ Domain 和 Application SHALL 与 HTTP 框架、ORM Model、基础设施 SDK 及�
 - **THEN** Application SHALL NOT 导入 Gin、GORM Model、`global`、`initialize` 或其他业务模块的 Adapter
 
 ### Requirement: App 统一装配系统
-`internal/app` SHALL 是唯一系统组合根，并由 `internal/platform` 提供配置、数据库、缓存、对象存储、RabbitMQ 和日志等基础设施实例。
+`internal/app` SHALL 是唯一系统组合根，并由 `internal/platform` 提供配置、数据库、缓存、对象存储、RabbitMQ 和日志等基础设施实例。`internal/app` SHALL 保持薄组合根职责，只负责配置加载、基础设施装配、模块构造、纯类型转换桥接、Route Catalog/Gin 注册、后台任务挂载以及启动期迁移与 Seed 的阶段顺序编排，SHALL NOT 承载业务编排状态机、领域默认策略、脱敏白名单、集合交集、可见性裁剪或业务表直写 SQL。
 
 #### Scenario: 启动系统
 - **WHEN** 服务启动
@@ -100,9 +109,15 @@ Domain 和 Application SHALL 与 HTTP 框架、ORM Model、基础设施 SDK 及�
 - **AND** 待处置统计 SHALL 通过受保护查询和监控指标提供，而非公开就绪响应
 
 #### Scenario: 执行迁移和 Seed
-- **WHEN** 服务执行 AutoMigrate 或 Seed
-- **THEN** App SHALL 集中编排模块提供的 Model 和 Seed 能力
-- **AND** 各模块 SHALL 只维护自身拥有的数据定义和基础数据
+- **WHEN** 服务执行数据库迁移或 Seed
+- **THEN** `internal/app/migrate.go` SHALL 按显式三步编排执行：`PreMigrate(db)` → `AutoMigrate(models...)` → `PostMigrate(db)`，并汇总各模块导出的 `Models()` 而不直接列举业务表结构体或执行业务表回填 SQL
+- **AND** 各业务模块 SHALL 拥有并实现自身的迁移前/后幂等且快速失败的数据演进能力，以及自身基础数据与目录同步写入能力（含 `apimetadata` 拥有的 `SyncCatalogAPIs`）
+- **AND** `internal/app/seed.go` 与 `internal/app/seeddata/` SHALL 仅负责事务边界与阶段顺序编排，SHALL NOT 直接读写任何业务模块拥有的表
+
+#### Scenario: 组合根桥接器使用编译期强类型接口
+- **WHEN** `internal/app` 构造跨模块桥接适配器（Bridge）以满足调用方 Contract
+- **THEN** 桥接适配器 SHALL 仅做纯类型映射与方法委托，并在字段类型中显式声明全部所需提供方接口
+- **AND** 桥接适配器 SHALL NOT 使用运行时类型断言探测可选方法并在失配时静默返回空切片或空映射
 
 ### Requirement: 调用方拥有最小跨模块 Contract
 跨模块同步调用 SHALL 使用调用方定义的最小接口，并由 App 显式注入提供方实现。
@@ -298,4 +313,50 @@ SHALL NOT 存在未标注的字段。
 - **OR** 组合根使用位置参数形式的依赖字面量
 - **THEN** 架构测试 SHALL 失败
 - **AND** 系统 SHALL NOT 静默跳过该结构体的校验
+
+### Requirement: 组合根全目录防直写业务表 AST 门禁
+系统 SHALL 通过覆盖 `internal/app/` 全部生产 Go 文件的自动化 AST 架构测试禁止组合根直接读写业务表，并确保迁移回填复用业务策略的单一事实源。
+
+#### Scenario: 禁止 internal/app 全部生产文件直接调用业务表读写
+- **WHEN** 架构边界测试扫描 `internal/app/` 下全部生产 Go 文件（含 `migrate.go`、`seed.go`、`seeddata/` 及其他装配文件）
+- **THEN** 除显式放行的 `build.go` 连接生命周期、`migrate.go` 的 MySQL 版本查询与 `AutoMigrate` 以及 `seed.go` 的 `Transaction` 边界外，任何文件 SHALL NOT 对数据库句柄直接调用 `Model`、`Table`、`Create`、`Save`、`Updates`、`Update`、`UpdateColumn`、`UpdateColumns`、`Delete`、`First`、`Find`、`Take`、`Last`、`Where`、`Pluck`、`Count`、`Exec` 或 `Migrator`
+- **AND** 发现违规调用时架构测试 SHALL 失败并指明具体文件与方法名
+
+#### Scenario: 托管文件迁移降级复用 Upload Security 单一 MIME 事实源
+- **WHEN** `files` 模块的 `PostMigrate` 对超出 V1 托管文件策略的历史已验证记录执行降级
+- **THEN** 允许的规范 MIME 白名单 SHALL 从 `internal/uploadsecurity` 导出的单一函数读取
+- **AND** `internal/app` 与 `internal/files` SHALL NOT 另行硬编码重复的 V1 MIME 白名单常量
+
+### Requirement: Messaging 运行时编排与观测策略归属 Messaging 模块
+Messaging 的周期维护轮次编排、后台重试循环、就绪状态机、运行时日志脱敏白名单与组织/角色受众交集计算 SHALL 归属 `internal/messaging`，而 `internal/app` 只负责装配、薄传输适配与任务挂载。
+
+#### Scenario: 清理轮次编排归位且遵守 Files 图片清理所有权
+- **WHEN** 服务运行唯一 `messaging-cleanup` 后台任务
+- **THEN** 轮次超时预算（15 分钟父超时与各子任务超时）、5 任务串行顺序、30 天死信保留期、状态聚合与 7 个固定日志事件输出 SHALL 由 `internal/messaging/application` 拥有
+- **AND** `cleanup_message_images` SHALL 由 `internal/app` 通过中立任务回调接缝注入，回调结果仅包含中立计数与失败项值类型
+- **AND** `internal/messaging` SHALL NOT 导入 `internal/files` 或拥有消息图片清理队列与对象生命周期
+
+#### Scenario: Messaging 后台运行循环与就绪状态机归位
+- **WHEN** 服务运行 Outbox、Consumer、DLQ Recorder 与 Refresh Subscriber 后台任务或响应 `GET /api/ready`
+- **THEN** 4 个后台运行循环的重试退避、固定 `failure_code` 告警日志、默认重试延迟与 DLQ 保留期、`BrokerState` 状态机及 Outbox 待处理统计 SHALL 由 `internal/messaging` 拥有
+- **AND** `internal/app/readiness.go` SHALL 只保留 `/api/ready` Route Descriptor 与响应映射薄壳，且 SHALL NOT 为单一 RabbitMQ 探针预建通用多组件探针注册框架
+- **AND** `internal/messaging/application` SHALL 继续保持零 RabbitMQ/Redis/Gin/GORM 导入
+
+#### Scenario: 运行时日志脱敏白名单与受众交集归位
+- **WHEN** Messaging 输出受控运行时日志或计算组织内指定角色的受众成员集合
+- **THEN** 允许输出的 28 个运行时日志字段白名单过滤 SHALL 由 `internal/messaging/application` 拥有，`internal/app` 的日志适配器仅做下游字段编码
+- **AND** 组织成员与角色成员的交集计算 SHALL 由 `internal/messaging/application` 执行，而不是放在 `internal/app` 的跨模块桥接器内
+
+### Requirement: Authorization 总览聚合读模型由 Authorization Application 拥有
+授权总览与风险清单的跨模块事实聚合与操作者数据范围裁剪 SHALL 由 `internal/authorization/application` 完整拥有，`internal/app` 仅提供最小跨模块只读适配。
+
+#### Scenario: 使用自身仓储与两个最小跨模块只读 Contract 聚合总览事实
+- **WHEN** `authorization/application` 执行授权总览或分页风险清单查询
+- **THEN** `authorization/application` SHALL 直接通过自身 `Repository` 读取角色列表、用户角色摘要与角色权限事实，通过已注入的 `OverviewUserDirectory` 读取用户目录，并仅通过 2 个最小跨模块只读 Contract（分别面向 Navigation 与 Organization）读取角色菜单与组织成员/目录事实
+- **AND** 系统 SHALL 移除原宽接口 `AuthorizationOverviewReader` 及 `internal/app` 中的跨模块内存 Join 与可见性过滤逻辑
+
+#### Scenario: 组织总览读取不暴露 GORM Model
+- **WHEN** `internal/app` 为 `authorization/application` 适配 Organization 只读 Contract
+- **THEN** 适配 SHALL 通过 `organization.ScopeReader` 的无持久化模型值类型方法完成
+- **AND** 适配层 SHALL NOT 引用 `organization.Unit` GORM Model 或直接注入 `organization.Repository`
 
