@@ -29,7 +29,7 @@ func (repository rejectingConfigurationWrites) ReplaceRolePermissions(context.Co
 }
 
 func equalConfigurationService(fixture authorizationFixture) *application.Service {
-	return application.NewService(rejectingConfigurationWrites{fixture.repository}, fixture.transactions, organizationScopeReaderForTest(fixture), fixture.users, fixture.versions, nil, fixture.users, fixture.roleMenus)
+	return application.NewService(rejectingConfigurationWrites{fixture.repository}, fixture.transactions, organizationScopeReaderForTest(fixture), fixture.users, fixture.versions, nil, nil, fixture.users, fixture.roleMenus)
 }
 
 func TestEqualRoleConfigurationsDoNotWriteOrInitializeVersions(t *testing.T) {

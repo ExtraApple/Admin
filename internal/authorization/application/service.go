@@ -17,18 +17,39 @@ var (
 )
 
 type Service struct {
-	repository    Repository
-	transactions  TransactionRunner
-	organizations OrganizationScopeReader
-	users         UserDirectory
-	versions      AccessVersionStore
-	overview      AuthorizationOverviewReader
-	managedUsers  UserManagementReader
-	roleMenus     RoleMenuLifecycle
+	repository            Repository
+	transactions          TransactionRunner
+	organizations         OrganizationScopeReader
+	users                 OverviewUserDirectory
+	versions              AccessVersionStore
+	overviewNavigation    OverviewNavigationReader
+	overviewOrganizations OverviewOrganizationReader
+	managedUsers          UserManagementReader
+	roleMenus             RoleMenuLifecycle
 }
 
-func NewService(repository Repository, transactions TransactionRunner, organizations OrganizationScopeReader, users UserDirectory, versions AccessVersionStore, overview AuthorizationOverviewReader, managedUsers UserManagementReader, roleMenus RoleMenuLifecycle) *Service {
-	return &Service{repository: repository, transactions: transactions, organizations: organizations, users: users, versions: versions, overview: overview, managedUsers: managedUsers, roleMenus: roleMenus}
+func NewService(
+	repository Repository,
+	transactions TransactionRunner,
+	organizations OrganizationScopeReader,
+	users OverviewUserDirectory,
+	versions AccessVersionStore,
+	overviewNavigation OverviewNavigationReader,
+	overviewOrganizations OverviewOrganizationReader,
+	managedUsers UserManagementReader,
+	roleMenus RoleMenuLifecycle,
+) *Service {
+	return &Service{
+		repository:            repository,
+		transactions:          transactions,
+		organizations:         organizations,
+		users:                 users,
+		versions:              versions,
+		overviewNavigation:    overviewNavigation,
+		overviewOrganizations: overviewOrganizations,
+		managedUsers:          managedUsers,
+		roleMenus:             roleMenus,
+	}
 }
 
 // EnsureAccessVersion initializes a user's authorization version without invalidating existing tokens.

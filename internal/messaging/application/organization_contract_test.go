@@ -23,7 +23,7 @@ func (organizationAudienceReaderFake) MemberUserIDs(context.Context, uint) ([]ui
 	return []uint{1, 2}, nil
 }
 
-func (organizationAudienceReaderFake) RoleMemberUserIDs(context.Context, uint, uint) ([]uint, error) {
+func (organizationAudienceReaderFake) RoleUserIDs(context.Context, uint) ([]uint, error) {
 	return []uint{2}, nil
 }
 
@@ -40,8 +40,8 @@ func TestOrganizationAudienceContractCarriesMembershipJoinedAt(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(descendants, []uint{10, 11}) {
 		t.Fatalf("DescendantOrganizationIDs() = %v, %v", descendants, err)
 	}
-	users, err := reader.RoleMemberUserIDs(context.Background(), 10, 7)
+	users, err := reader.RoleUserIDs(context.Background(), 7)
 	if err != nil || !reflect.DeepEqual(users, []uint{2}) {
-		t.Fatalf("RoleMemberUserIDs() = %v, %v", users, err)
+		t.Fatalf("RoleUserIDs() = %v, %v", users, err)
 	}
 }

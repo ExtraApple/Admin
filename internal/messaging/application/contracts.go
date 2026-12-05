@@ -38,7 +38,31 @@ type OrganizationAudienceReader interface {
 	Memberships(context.Context, uint) ([]OrganizationMembership, error)
 	DescendantOrganizationIDs(context.Context, []uint) ([]uint, error)
 	MemberUserIDs(context.Context, uint) ([]uint, error)
-	RoleMemberUserIDs(context.Context, uint, uint) ([]uint, error)
+	RoleUserIDs(context.Context, uint) ([]uint, error)
+}
+
+// resolveRoleMemberUserIDs computes the intersection between current members of
+// organizationID and current assignees of roleID within Messaging Application.
+func resolveRoleMemberUserIDs(ctx context.Context, organizations OrganizationAudienceReader, organizationID, roleID uint) ([]uint, error) {
+	organizationUsers, err := organizations.MemberUserIDs(ctx, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	roleUsers, err := organizations.RoleUserIDs(ctx, roleID)
+	if err != nil {
+		return nil, err
+	}
+	members := make(map[uint]struct{}, len(organizationUsers))
+	for _, userID := range organizationUsers {
+		members[userID] = struct{}{}
+	}
+	result := make([]uint, 0, len(roleUsers))
+	for _, userID := range roleUsers {
+		if _, ok := members[userID]; ok {
+			result = append(result, userID)
+		}
+	}
+	return result, nil
 }
 
 // UserRoleIDsReader is an optional facet used to resolve current role filters.

@@ -131,7 +131,7 @@ func (service *Service) notificationAudience(ctx context.Context, message domain
 		case domain.AudienceTypeOrganization, domain.AudienceTypeAll:
 			users, err = service.organizations.MemberUserIDs(ctx, rule.OrganizationID)
 		case domain.AudienceTypeRole:
-			users, err = service.organizations.RoleMemberUserIDs(ctx, rule.OrganizationID, rule.RoleID)
+			users, err = resolveRoleMemberUserIDs(ctx, service.organizations, rule.OrganizationID, rule.RoleID)
 			roleSet[rule.RoleID] = struct{}{}
 		}
 		if err != nil {

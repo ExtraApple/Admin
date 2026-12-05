@@ -109,7 +109,7 @@ func (organization adminOrganizationFake) MemberUserIDs(context.Context, uint) (
 	return nil, nil
 }
 
-func (organization adminOrganizationFake) RoleMemberUserIDs(context.Context, uint, uint) ([]uint, error) {
+func (organization adminOrganizationFake) RoleUserIDs(context.Context, uint) ([]uint, error) {
 	return nil, nil
 }
 

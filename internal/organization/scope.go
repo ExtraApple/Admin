@@ -17,6 +17,8 @@ type ScopeReader interface {
 	WithLockedHierarchy(context.Context, func(context.Context) error) error
 	OrganizationNames(context.Context, []uint) (map[uint]string, error)
 	OrganizationSummaries(context.Context, []uint) ([]OrganizationSummary, error)
+	AllOrganizationSummaries(context.Context) ([]OrganizationSummary, error)
+	UserOrganizationFacts(context.Context, []uint) ([]UserOrganizationFact, error)
 }
 
 // OrganizationSummary exposes caller-safe organization catalog fields without
@@ -142,6 +144,22 @@ func (reader *scopeReader) OrganizationSummaries(ctx context.Context, ids []uint
 	if err != nil {
 		return nil, err
 	}
+	return organizationSummariesFromUnits(units), nil
+}
+
+func (reader *scopeReader) AllOrganizationSummaries(ctx context.Context) ([]OrganizationSummary, error) {
+	units, err := reader.repository.ListAllUnits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return organizationSummariesFromUnits(units), nil
+}
+
+func (reader *scopeReader) UserOrganizationFacts(ctx context.Context, userIDs []uint) ([]UserOrganizationFact, error) {
+	return reader.repository.UserOrganizationFacts(ctx, userIDs)
+}
+
+func organizationSummariesFromUnits(units []Unit) []OrganizationSummary {
 	summaries := make([]OrganizationSummary, len(units))
 	for index, unit := range units {
 		summaries[index] = OrganizationSummary{
@@ -153,5 +171,5 @@ func (reader *scopeReader) OrganizationSummaries(ctx context.Context, ids []uint
 			Status:   unit.Status,
 		}
 	}
-	return summaries, nil
+	return summaries
 }

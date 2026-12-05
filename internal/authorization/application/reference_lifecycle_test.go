@@ -28,7 +28,7 @@ func (versions failingLifecycleVersions) EnsureAndIncrement(ctx context.Context,
 }
 
 func lifecycleService(fixture authorizationFixture, transactions application.TransactionRunner, versions application.AccessVersionStore, facts application.UserManagementReader) *application.Service {
-	return application.NewService(fixture.repository, transactions, organizationScopeReaderForTest(fixture), fixture.users, versions, nil, facts, fixture.roleMenus)
+	return application.NewService(fixture.repository, transactions, organizationScopeReaderForTest(fixture), fixture.users, versions, nil, nil, facts, fixture.roleMenus)
 }
 
 func TestRoleDeletionAtomicallyClearsAllMappingsAndPreservesSharedResources(t *testing.T) {

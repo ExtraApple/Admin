@@ -222,8 +222,15 @@ func runIdentityEmailVerificationCleanup(ctx context.Context, service *identitya
 		}
 	}
 	cleanup()
-	for waitMessagingInterval(ctx, time.Hour) {
-		cleanup()
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			cleanup()
+		}
 	}
 }
 

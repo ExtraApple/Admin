@@ -44,7 +44,7 @@ func (lengthLimitOrganizationFake) MemberUserIDs(context.Context, uint) ([]uint,
 	return nil, nil
 }
 
-func (lengthLimitOrganizationFake) RoleMemberUserIDs(context.Context, uint, uint) ([]uint, error) {
+func (lengthLimitOrganizationFake) RoleUserIDs(context.Context, uint) ([]uint, error) {
 	return nil, nil
 }
 

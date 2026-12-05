@@ -24,7 +24,7 @@ func (facts managementFacts) ManagementUsersByIDs(_ context.Context, ids []uint)
 }
 
 func managementService(fixture authorizationFixture, facts managementFacts) *application.Service {
-	return application.NewService(fixture.repository, fixture.transactions, organizationScopeReaderForTest(fixture), fixture.users, fixture.versions, nil, facts, fixture.roleMenus)
+	return application.NewService(fixture.repository, fixture.transactions, organizationScopeReaderForTest(fixture), fixture.users, fixture.versions, nil, nil, facts, fixture.roleMenus)
 }
 
 func createAssignmentRole(t *testing.T, fixture authorizationFixture, code string, status int, scope domain.DataScope) domain.Role {

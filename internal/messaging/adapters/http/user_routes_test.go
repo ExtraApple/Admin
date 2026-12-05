@@ -27,7 +27,7 @@ func (userHandlerOrganizationFake) DescendantOrganizationIDs(context.Context, []
 func (userHandlerOrganizationFake) MemberUserIDs(context.Context, uint) ([]uint, error) {
 	panic("unused")
 }
-func (userHandlerOrganizationFake) RoleMemberUserIDs(context.Context, uint, uint) ([]uint, error) {
+func (userHandlerOrganizationFake) RoleUserIDs(context.Context, uint) ([]uint, error) {
 	panic("unused")
 }
 

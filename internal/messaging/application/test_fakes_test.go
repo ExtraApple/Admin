@@ -92,6 +92,6 @@ func (testOrganizationFake) MemberUserIDs(context.Context, uint) ([]uint, error)
 	panic("unused")
 }
 
-func (testOrganizationFake) RoleMemberUserIDs(context.Context, uint, uint) ([]uint, error) {
+func (testOrganizationFake) RoleUserIDs(context.Context, uint) ([]uint, error) {
 	panic("unused")
 }

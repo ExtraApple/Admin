@@ -63,7 +63,7 @@ func (notificationInboxStoreFake) ListInboxCategoryIDs(context.Context, applicat
 type notificationOrganizationFake struct {
 	memberships map[uint][]application.OrganizationMembership
 	members     map[uint][]uint
-	roleMembers map[[2]uint][]uint
+	roleUsers   map[uint][]uint
 }
 
 func (organization notificationOrganizationFake) Memberships(_ context.Context, userID uint) ([]application.OrganizationMembership, error) {
@@ -75,8 +75,8 @@ func (notificationOrganizationFake) DescendantOrganizationIDs(context.Context, [
 func (organization notificationOrganizationFake) MemberUserIDs(_ context.Context, organizationID uint) ([]uint, error) {
 	return append([]uint(nil), organization.members[organizationID]...), nil
 }
-func (organization notificationOrganizationFake) RoleMemberUserIDs(_ context.Context, organizationID, roleID uint) ([]uint, error) {
-	return append([]uint(nil), organization.roleMembers[[2]uint{organizationID, roleID}]...), nil
+func (organization notificationOrganizationFake) RoleUserIDs(_ context.Context, roleID uint) ([]uint, error) {
+	return append([]uint(nil), organization.roleUsers[roleID]...), nil
 }
 
 type notificationIdentityFake struct {
@@ -118,14 +118,14 @@ func TestNotificationProjectionDeduplicatesOverlappingAudienceRulesPerCopy(t *te
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	message := domain.Message{ID: 42, LogicalID: "logical-overlap", OrganizationID: 10, SenderID: 7, Kind: domain.MessageKindAnnouncement, Status: domain.MessageStatusPublished, Title: "Overlap", BodyHTML: "<p>Body</p>", PublishAt: projectionTimePtr(now.Add(-time.Hour)), AggregateVersion: 1}
 	service := application.NewService(application.Dependencies{
-		Messages: notificationMessageStoreFake{message: message, rules: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}, {OrganizationID: 10, Type: domain.AudienceTypeRole, RoleID: 3}}},
-		Inbox:    notificationInboxStoreFake{items: map[uint]application.InboxMessage{7: {Message: message}, 9: {Message: message}}},
+		Messages: notificationMessageStoreFake{message: message, rules: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}, {OrganizationID: 20, Type: domain.AudienceTypeRole, RoleID: 3}}},
+		Inbox:    notificationInboxStoreFake{items: map[uint]application.InboxMessage{7: {Message: message}, 9: {Message: message}, 99: {Message: message}}},
 		Organizations: notificationOrganizationFake{
-			memberships: map[uint][]application.OrganizationMembership{7: {{OrganizationID: 10}}, 9: {{OrganizationID: 10}}},
-			members:     map[uint][]uint{10: {7}},
-			roleMembers: map[[2]uint][]uint{{10, 3}: {7, 9}},
+			memberships: map[uint][]application.OrganizationMembership{7: {{OrganizationID: 10}}, 9: {{OrganizationID: 20}}, 99: {{OrganizationID: 30}}},
+			members:     map[uint][]uint{10: {7}, 20: {7, 9}},
+			roleUsers:   map[uint][]uint{3: {7, 9, 99}},
 		},
-		Identity: notificationIdentityFake{users: map[uint]application.IdentityUser{7: {ID: 7, DisplayName: "Alice", Enabled: true}, 9: {ID: 9, DisplayName: "Carol", Enabled: true}}},
+		Identity: notificationIdentityFake{users: map[uint]application.IdentityUser{7: {ID: 7, DisplayName: "Alice", Enabled: true}, 9: {ID: 9, DisplayName: "Carol", Enabled: true}, 99: {ID: 99, DisplayName: "Outsider", Enabled: true}}},
 		Clock:    application.ClockFunc(func() time.Time { return now }),
 	})
 

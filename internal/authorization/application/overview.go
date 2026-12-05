@@ -128,8 +128,40 @@ type AuthorizationOverviewFacts struct {
 	Organizations []AuthorizationOverviewOrganizationFact
 }
 
-type AuthorizationOverviewReader interface {
-	ReadAuthorizationFacts(context.Context, AuthorizationOverviewScope) (AuthorizationOverviewFacts, error)
+// OverviewRoleMenuAssignment links one role to one assigned menu for overview
+// risk evaluation without exposing navigation persistence models.
+type OverviewRoleMenuAssignment struct {
+	RoleID uint
+	MenuID uint
+}
+
+// OverviewNavigationReader is the minimal navigation read-only contract needed
+// to aggregate authorization overview facts.
+type OverviewNavigationReader interface {
+	RoleMenuAssignments(context.Context, []uint) ([]OverviewRoleMenuAssignment, error)
+	ListMenus(context.Context) ([]AuthorizationOverviewMenuFact, error)
+}
+
+// OverviewOrganizationSummary exposes only organization identity and display
+// name needed for overview aggregation.
+type OverviewOrganizationSummary struct {
+	ID   uint
+	Name string
+}
+
+// OverviewUserOrganizationFact records one current user-to-organization link
+// for overview aggregation.
+type OverviewUserOrganizationFact struct {
+	UserID         uint
+	OrganizationID uint
+}
+
+// OverviewOrganizationReader is the minimal organization read-only contract
+// needed to aggregate authorization overview facts.
+type OverviewOrganizationReader interface {
+	AllOrganizations(context.Context) ([]OverviewOrganizationSummary, error)
+	OrganizationsByIDs(context.Context, []uint) ([]OverviewOrganizationSummary, error)
+	UserOrganizationFacts(context.Context, []uint) ([]OverviewUserOrganizationFact, error)
 }
 
 func validateAuthorizationRiskListRequest(request AuthorizationRiskListRequest) error {

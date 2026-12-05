@@ -2,9 +2,7 @@ package app
 
 import (
 	"context"
-	"errors"
 	"strings"
-
 	apigorm "admin/internal/apimetadata/adapters/gorm"
 	apiapplication "admin/internal/apimetadata/application"
 	"admin/internal/app/seeddata"
@@ -63,6 +61,7 @@ func seedDescriptors(ctx context.Context, conf platformconfig.Config, db *gorm.D
 }
 
 func syncCatalogAPIs(ctx context.Context, db *gorm.DB, descriptors []routecatalog.Descriptor) error {
+	specs := make([]apigorm.CatalogAPISpec, 0, len(descriptors))
 	for _, descriptor := range descriptors {
 		method, err := apiapplication.NormalizeMethod(descriptor.Method)
 		if err != nil {
@@ -70,24 +69,6 @@ func syncCatalogAPIs(ctx context.Context, db *gorm.DB, descriptors []routecatalo
 		}
 		path, err := apiapplication.NormalizePath(descriptor.Path)
 		if err != nil || path == "/ping" || !strings.HasPrefix(path, "/api/") {
-			continue
-		}
-		var existing apigorm.API
-		result := db.WithContext(ctx).Unscoped().Where("method = ? AND path = ?", method, path).Order("id asc").Limit(1).Find(&existing)
-		if result.Error != nil {
-			return errors.New("查询API失败: " + result.Error.Error())
-		}
-		if result.RowsAffected > 0 {
-			updates := map[string]any{}
-			if existing.DeletedAt.Valid {
-				updates["deleted_at"] = nil
-				updates["status"] = 1
-			}
-			if len(updates) > 0 {
-				if err := db.WithContext(ctx).Unscoped().Model(&existing).Updates(updates).Error; err != nil {
-					return errors.New("同步API配置失败: " + err.Error())
-				}
-			}
 			continue
 		}
 		needAuth := 1
@@ -102,26 +83,17 @@ func syncCatalogAPIs(ctx context.Context, db *gorm.DB, descriptors []routecatalo
 		if strings.TrimSpace(descriptor.DefaultAuditCategory) != "" {
 			needAudit = 1
 		}
-		api := apigorm.API{
-			Name: strings.TrimSpace(descriptor.Name), Method: method, Path: path,
-			Group: strings.TrimSpace(descriptor.Group), PermissionCode: permissionCode,
-			Status: 1, NeedAuth: needAuth, NeedAudit: needAudit,
-		}
-		if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if err := tx.Create(&api).Error; err != nil {
-				return err
-			}
-			if needAuth == 0 {
-				if err := tx.Model(&api).UpdateColumn("need_auth", 0).Error; err != nil {
-					return err
-				}
-			}
-			return nil
-		}); err != nil {
-			return errors.New("同步API失败: " + err.Error())
-		}
+		specs = append(specs, apigorm.CatalogAPISpec{
+			Name:           strings.TrimSpace(descriptor.Name),
+			Method:         method,
+			Path:           path,
+			Group:          strings.TrimSpace(descriptor.Group),
+			PermissionCode: permissionCode,
+			NeedAuth:       needAuth,
+			NeedAudit:      needAudit,
+		})
 	}
-	return nil
+	return apigorm.SyncCatalogAPIs(ctx, db, specs)
 }
 
 func syncCatalogPermissions(ctx context.Context, db *gorm.DB, descriptors []routecatalog.Descriptor) error {
@@ -142,7 +114,7 @@ func syncCatalogPermissions(ctx context.Context, db *gorm.DB, descriptors []rout
 	authorization := authapplication.NewService(
 		authgorm.NewRepository(db),
 		platformdatabase.NewTransactionRunner(db),
-		nil, nil, authgorm.NewAccessVersions(db), nil, nil, nil,
+		nil, nil, authgorm.NewAccessVersions(db), nil, nil, nil, nil,
 	)
 	_, err := authorization.SyncPermissions(ctx, routes)
 	return err

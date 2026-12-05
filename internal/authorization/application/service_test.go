@@ -2,8 +2,8 @@ package application_test
 
 import (
 	"context"
+	"sort"
 	"testing"
-
 	authgorm "admin/internal/authorization/adapters/gorm"
 	"admin/internal/authorization/application"
 	"admin/internal/authorization/domain"
@@ -26,6 +26,15 @@ func (directory fixtureUserDirectory) ListUsersByIDs(_ context.Context, userIDs 
 		}
 	}
 	return users, nil
+}
+
+func (directory fixtureUserDirectory) ListUserIDs(context.Context) ([]uint, error) {
+	ids := make([]uint, 0, len(directory))
+	for id := range directory {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ids, nil
 }
 
 func (directory fixtureUserDirectory) ManagementUsersByIDs(_ context.Context, userIDs []uint) ([]application.ManagedUserFact, error) {
@@ -70,6 +79,7 @@ func newAuthorizationFixture(t *testing.T) authorizationFixture {
 		organization.NewScopeReader(organizationRepository, hierarchy),
 		users,
 		versions,
+		nil,
 		nil,
 		users,
 		roleMenus,
@@ -470,7 +480,7 @@ func TestSetUserRolesRevalidatesScopeAfterConcurrentOperatorRevocation(t *testin
 		t.Fatal(err)
 	}
 	transactions := revokingScopeTransaction{base: fixture.transactions, revoke: func(ctx context.Context) error { return setFixtureUserRoles(ctx, fixture.repository, 10, []uint{}) }}
-	service := application.NewService(fixture.repository, transactions, organization.NewScopeReader(fixture.organizations, organization.NewHierarchy(fixture.organizations)), fixture.users, fixture.versions, nil, fixture.users, fixture.roleMenus)
+	service := application.NewService(fixture.repository, transactions, organization.NewScopeReader(fixture.organizations, organization.NewHierarchy(fixture.organizations)), fixture.users, fixture.versions, nil, nil, fixture.users, fixture.roleMenus)
 	if _, err := service.SetUserRoles(ctx, 10, 20, application.UpdateUserRolesRequest{RoleIDs: []uint{}, ExpectedAccessVersion: 1}); err == nil {
 		t.Fatal("revoked operator changed target roles")
 	} else if code, _ := application.CodeOf(err); code != application.CodeInvalidUser {

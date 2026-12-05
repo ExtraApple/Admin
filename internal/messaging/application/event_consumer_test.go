@@ -43,7 +43,7 @@ func (store consumerMessageStoreFake) ListAudienceRulesByMessageIDs(context.Cont
 
 type consumerOrganizationFake struct {
 	members map[uint][]uint
-	roles   map[[2]uint][]uint
+	roles   map[uint][]uint
 }
 
 func (organization consumerOrganizationFake) Memberships(context.Context, uint) ([]application.OrganizationMembership, error) {
@@ -55,8 +55,8 @@ func (organization consumerOrganizationFake) DescendantOrganizationIDs(context.C
 func (organization consumerOrganizationFake) MemberUserIDs(_ context.Context, organizationID uint) ([]uint, error) {
 	return append([]uint(nil), organization.members[organizationID]...), nil
 }
-func (organization consumerOrganizationFake) RoleMemberUserIDs(_ context.Context, organizationID, roleID uint) ([]uint, error) {
-	return append([]uint(nil), organization.roles[[2]uint{organizationID, roleID}]...), nil
+func (organization consumerOrganizationFake) RoleUserIDs(_ context.Context, roleID uint) ([]uint, error) {
+	return append([]uint(nil), organization.roles[roleID]...), nil
 }
 
 type consumerIdentityFake struct {
@@ -188,7 +188,7 @@ func TestEventConsumerSnapshotsDeduplicatedEnabledAudienceBeforeRefreshWrites(t 
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	store := &consumerStoreFake{claim: application.EventConsumption{ConsumerName: "websocket", EventID: "event-1", MessageCopyID: 41, AggregateVersion: 1, Status: domain.EventConsumptionStatusSnapshotting, WorkerID: "worker-a", SnapshotFence: 3, LeaseExpiresAt: timePtr(now.Add(time.Minute))}, acquired: true}
 	stream := &refreshStreamFake{}
-	consumer := application.NewEventConsumer(application.EventConsumerConfig{ConsumerName: "websocket", WorkerID: "worker-a", Lease: 30 * time.Second, BatchSize: 500, MaxAudienceUsers: 100000, Messages: consumerMessageStoreFake{rules: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}, {OrganizationID: 10, Type: domain.AudienceTypeRole, RoleID: 3}}}, Organizations: consumerOrganizationFake{members: map[uint][]uint{10: {2, 3}}, roles: map[[2]uint][]uint{{10, 3}: {3, 4}}}, Identity: consumerIdentityFake{users: map[uint]application.IdentityUser{2: {ID: 2, Enabled: true}, 3: {ID: 3, Enabled: true}, 4: {ID: 4, Enabled: false}}}, Store: store, Stream: stream, Clock: application.ClockFunc(func() time.Time { return now })})
+	consumer := application.NewEventConsumer(application.EventConsumerConfig{ConsumerName: "websocket", WorkerID: "worker-a", Lease: 30 * time.Second, BatchSize: 500, MaxAudienceUsers: 100000, Messages: consumerMessageStoreFake{rules: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}, {OrganizationID: 10, Type: domain.AudienceTypeRole, RoleID: 3}}}, Organizations: consumerOrganizationFake{members: map[uint][]uint{10: {2, 3, 4}}, roles: map[uint][]uint{3: {3, 4, 5}}}, Identity: consumerIdentityFake{users: map[uint]application.IdentityUser{2: {ID: 2, Enabled: true}, 3: {ID: 3, Enabled: true}, 4: {ID: 4, Enabled: false}, 5: {ID: 5, Enabled: true}}}, Store: store, Stream: stream, Clock: application.ClockFunc(func() time.Time { return now })})
 	event := domain.MessageEvent{EventID: "event-1", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}
 	if result, err := consumer.Process(context.Background(), event); err != nil || !result.Completed || len(store.batches) != 1 || len(store.batches[0].UserIDs) != 2 || len(stream.refreshes) != 2 || store.completion.Status != domain.EventConsumptionStatusCompleted {
 		t.Fatalf("Process() result=%#v err=%v batches=%#v refreshes=%#v completion=%#v", result, err, store.batches, stream.refreshes, store.completion)
@@ -234,7 +234,7 @@ func TestEventConsumerStopsAfterSnapshotLeaseLossBeforeRefreshAndAck(t *testing.
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	store := &consumerStoreFake{claim: application.EventConsumption{ConsumerName: "websocket", EventID: "event-fence", MessageCopyID: 41, AggregateVersion: 1, Status: domain.EventConsumptionStatusSnapshotting, WorkerID: "worker-a", SnapshotFence: 3, LeaseExpiresAt: timePtr(now.Add(time.Minute))}, acquired: true, failRenewAt: 1}
 	stream := &refreshStreamFake{}
-	consumer := application.NewEventConsumer(application.EventConsumerConfig{ConsumerName: "websocket", WorkerID: "worker-a", Lease: 30 * time.Second, BatchSize: 500, MaxAudienceUsers: 100000, Messages: consumerMessageStoreFake{rules: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}}}, Organizations: consumerOrganizationFake{members: map[uint][]uint{10: {2}}, roles: map[[2]uint][]uint{}}, Identity: consumerIdentityFake{users: map[uint]application.IdentityUser{2: {ID: 2, Enabled: true}}}, Store: store, Stream: stream, Clock: application.ClockFunc(func() time.Time { return now })})
+	consumer := application.NewEventConsumer(application.EventConsumerConfig{ConsumerName: "websocket", WorkerID: "worker-a", Lease: 30 * time.Second, BatchSize: 500, MaxAudienceUsers: 100000, Messages: consumerMessageStoreFake{rules: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}}}, Organizations: consumerOrganizationFake{members: map[uint][]uint{10: {2}}, roles: map[uint][]uint{}}, Identity: consumerIdentityFake{users: map[uint]application.IdentityUser{2: {ID: 2, Enabled: true}}}, Store: store, Stream: stream, Clock: application.ClockFunc(func() time.Time { return now })})
 	event := domain.MessageEvent{EventID: "event-fence", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}
 	if _, err := consumer.Process(context.Background(), event); err != application.ErrLeaseNotHeld {
 		t.Fatalf("Process() error = %v, want ErrLeaseNotHeld", err)

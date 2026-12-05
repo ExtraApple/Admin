@@ -57,7 +57,7 @@ func (service *Service) ListAuthorizationRisks(ctx context.Context, operatorID u
 }
 
 func (service *Service) readAuthorizationOverviewSnapshot(ctx context.Context, operatorID uint) (authorizationOverviewSnapshot, error) {
-	if service.overview == nil {
+	if service.overviewNavigation == nil || service.overviewOrganizations == nil || service.users == nil {
 		return authorizationOverviewSnapshot{}, NewError(CodeInternalError, nil)
 	}
 	if operatorID == 0 {
@@ -82,7 +82,7 @@ func (service *Service) readAuthorizationOverviewSnapshot(ctx context.Context, o
 			User:         userScope,
 			Organization: organizationScope,
 		}
-		facts, err := service.overview.ReadAuthorizationFacts(tx, overviewScope)
+		facts, err := service.readAuthorizationOverviewFacts(tx, overviewScope)
 		if err != nil {
 			return err
 		}
@@ -97,6 +97,175 @@ func (service *Service) readAuthorizationOverviewSnapshot(ctx context.Context, o
 		return authorizationOverviewSnapshot{}, err
 	}
 	return authorizationOverviewSnapshot{}, NewError(CodeInternalError, err)
+}
+
+func (service *Service) readAuthorizationOverviewFacts(ctx context.Context, scope AuthorizationOverviewScope) (AuthorizationOverviewFacts, error) {
+	userIDs, err := service.overviewVisibleUserIDs(ctx, scope.User)
+	if err != nil {
+		return AuthorizationOverviewFacts{}, err
+	}
+	users, err := service.users.ListUsersByIDs(ctx, userIDs)
+	if err != nil {
+		return AuthorizationOverviewFacts{}, err
+	}
+	roleSummaries, err := service.repository.UserRoleSummaries(ctx, userIDs)
+	if err != nil {
+		return AuthorizationOverviewFacts{}, err
+	}
+	roles, _, err := service.repository.ListRoles(ctx, 0, -1)
+	if err != nil {
+		return AuthorizationOverviewFacts{}, err
+	}
+
+	userRoleIDs := make(map[uint][]uint, len(users))
+	roleUserIDs := make(map[uint][]uint, len(roles))
+	for _, summary := range roleSummaries {
+		userRoleIDs[summary.UserID] = append(userRoleIDs[summary.UserID], summary.RoleID)
+		roleUserIDs[summary.RoleID] = append(roleUserIDs[summary.RoleID], summary.UserID)
+	}
+	visibleRoleIDs := make([]uint, 0, len(roles))
+	roleFacts := make([]AuthorizationOverviewRoleFact, 0, len(roles))
+	roleIndexByID := make(map[uint]int, len(roles))
+	for _, role := range roles {
+		assignedUsers := uniqueOverviewIDs(roleUserIDs[role.ID])
+		if !scope.User.All && len(assignedUsers) == 0 {
+			continue
+		}
+		roleIndexByID[role.ID] = len(roleFacts)
+		visibleRoleIDs = append(visibleRoleIDs, role.ID)
+		roleFacts = append(roleFacts, AuthorizationOverviewRoleFact{
+			ID:        role.ID,
+			Name:      role.Name,
+			Code:      role.Code,
+			Status:    role.Status,
+			DataScope: string(role.DataScope),
+			UserIDs:   assignedUsers,
+		})
+	}
+
+	permissionFacts, err := service.repository.RolePermissionFacts(ctx, visibleRoleIDs)
+	if err != nil {
+		return AuthorizationOverviewFacts{}, err
+	}
+	permissionsByRole := make(map[uint][]string, len(visibleRoleIDs))
+	for _, fact := range permissionFacts {
+		permissionsByRole[fact.RoleID] = append(permissionsByRole[fact.RoleID], fact.Code)
+	}
+	menuAssignments, err := service.overviewNavigation.RoleMenuAssignments(ctx, visibleRoleIDs)
+	if err != nil {
+		return AuthorizationOverviewFacts{}, err
+	}
+	menus, err := service.overviewNavigation.ListMenus(ctx)
+	if err != nil {
+		return AuthorizationOverviewFacts{}, err
+	}
+	menuIDs := make(map[uint]struct{}, len(menuAssignments))
+	for _, assignment := range menuAssignments {
+		menuIDs[assignment.MenuID] = struct{}{}
+		if index, ok := roleIndexByID[assignment.RoleID]; ok {
+			roleFacts[index].MenuIDs = append(roleFacts[index].MenuIDs, assignment.MenuID)
+		}
+	}
+	menuFacts := make([]AuthorizationOverviewMenuFact, 0, len(menus))
+	for _, menu := range menus {
+		if _, exists := menuIDs[menu.ID]; !exists {
+			continue
+		}
+		menuFacts = append(menuFacts, menu)
+	}
+	for index := range roleFacts {
+		roleFacts[index].PermissionCodes = append([]string{}, permissionsByRole[roleFacts[index].ID]...)
+		if roleFacts[index].UserIDs == nil {
+			roleFacts[index].UserIDs = []uint{}
+		}
+		if roleFacts[index].MenuIDs == nil {
+			roleFacts[index].MenuIDs = []uint{}
+		}
+		if roleFacts[index].PermissionCodes == nil {
+			roleFacts[index].PermissionCodes = []string{}
+		}
+	}
+
+	organizationFacts, visibleOrganizationIDs, err := service.overviewVisibleOrganizations(ctx, scope.Organization)
+	if err != nil {
+		return AuthorizationOverviewFacts{}, err
+	}
+	organizationFactsByUser, err := service.overviewOrganizations.UserOrganizationFacts(ctx, userIDs)
+	if err != nil {
+		return AuthorizationOverviewFacts{}, err
+	}
+	allowedOrganizations := make(map[uint]struct{}, len(visibleOrganizationIDs))
+	for _, organizationID := range visibleOrganizationIDs {
+		allowedOrganizations[organizationID] = struct{}{}
+	}
+	organizationsByUser := make(map[uint][]uint, len(users))
+	for _, fact := range organizationFactsByUser {
+		if _, allowed := allowedOrganizations[fact.OrganizationID]; !allowed {
+			continue
+		}
+		organizationsByUser[fact.UserID] = append(organizationsByUser[fact.UserID], fact.OrganizationID)
+	}
+	userFacts := make([]AuthorizationOverviewUserFact, 0, len(users))
+	for _, user := range users {
+		userFacts = append(userFacts, AuthorizationOverviewUserFact{
+			User:            user,
+			RoleIDs:         uniqueOverviewIDs(userRoleIDs[user.ID]),
+			OrganizationIDs: uniqueOverviewIDs(organizationsByUser[user.ID]),
+		})
+	}
+	return AuthorizationOverviewFacts{
+		Roles:         roleFacts,
+		Menus:         menuFacts,
+		Users:         userFacts,
+		Organizations: organizationFacts,
+	}, nil
+}
+
+func (service *Service) overviewVisibleUserIDs(ctx context.Context, scope domain.UserScope) ([]uint, error) {
+	if !scope.All {
+		return append([]uint(nil), scope.UserIDs...), nil
+	}
+	ids, err := service.users.ListUserIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return uniqueOverviewIDs(ids), nil
+}
+
+func (service *Service) overviewVisibleOrganizations(ctx context.Context, scope domain.OrganizationScope) ([]AuthorizationOverviewOrganizationFact, []uint, error) {
+	var summaries []OverviewOrganizationSummary
+	var err error
+	if scope.All {
+		summaries, err = service.overviewOrganizations.AllOrganizations(ctx)
+	} else {
+		summaries, err = service.overviewOrganizations.OrganizationsByIDs(ctx, scope.OrganizationIDs)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	facts := make([]AuthorizationOverviewOrganizationFact, len(summaries))
+	ids := make([]uint, len(summaries))
+	for index, summary := range summaries {
+		facts[index] = AuthorizationOverviewOrganizationFact{ID: summary.ID, Name: summary.Name, Manageable: true}
+		ids[index] = summary.ID
+	}
+	return facts, ids, nil
+}
+
+func uniqueOverviewIDs(ids []uint) []uint {
+	result := make([]uint, 0, len(ids))
+	seen := make(map[uint]struct{}, len(ids))
+	for _, id := range ids {
+		if id == 0 {
+			continue
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
+		result = append(result, id)
+	}
+	return result
 }
 
 func (service *Service) effectiveDataScope(ctx context.Context, operatorID uint) (domain.DataScope, error) {

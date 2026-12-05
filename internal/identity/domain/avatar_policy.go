@@ -7,7 +7,10 @@ import (
 	"github.com/google/uuid"
 )
 
-const AvatarValidationStatusValidated = "validated"
+const (
+	AvatarValidationStatusValidated        = "validated"
+	AvatarValidationStatusLegacyUnverified = "legacy_unverified"
+)
 
 // TrustedAvatarObjectName accepts only server-issued avatar objects owned by
 // the requested user and carrying the MIME type that matches the file suffix.

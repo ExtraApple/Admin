@@ -100,7 +100,7 @@ func TestMySQLRoleAndOrganizationWritesShareOneOptimisticVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	versions := authgorm.NewAccessVersions(db)
-	authorization := authapplication.NewService(roles, transactions, organization.NewScopeReader(organizations, organization.NewHierarchy(organizations)), directory, versions, nil, liveMembershipGateUsers{directory: directory}, nil)
+	authorization := authapplication.NewService(roles, transactions, organization.NewScopeReader(organizations, organization.NewHierarchy(organizations)), directory, versions, nil, nil, liveMembershipGateUsers{directory: directory}, nil)
 	memberships := organization.NewUserMembershipService(organizations, membershipVisibility{organization.OrganizationScope{All: true}}, membershipTargetPolicy{organization.ManagedUser{Exists: true, Visible: true}}, versions, transactions)
 	for _, initialized := range []bool{false, true} {
 		t.Run(fmt.Sprintf("version_row_exists_%t", initialized), func(t *testing.T) {

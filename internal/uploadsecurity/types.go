@@ -2,6 +2,7 @@ package uploadsecurity
 
 import (
 	"mime"
+	"sort"
 	"strings"
 )
 
@@ -88,4 +89,18 @@ func IsManagedFileType(canonicalType CanonicalType) bool {
 	default:
 		return false
 	}
+}
+
+// ManagedFileAllowedMIMEs returns the sorted canonical MIME types allowed by
+// the V1 managed-file upload policy. Callers such as persistence migrations
+// must derive policy allowlists from this single source of truth.
+func ManagedFileAllowedMIMEs() []string {
+	mimes := make([]string, 0, len(typeDefinitions))
+	for canonicalType, definition := range typeDefinitions {
+		if IsManagedFileType(canonicalType) {
+			mimes = append(mimes, definition.MIME)
+		}
+	}
+	sort.Strings(mimes)
+	return mimes
 }

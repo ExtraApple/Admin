@@ -20,21 +20,17 @@ func newAuthorizationService(resources Resources, users authapplication.Overview
 	hierarchy := organization.NewHierarchy(organizationRepository)
 	organizations := organization.NewScopeReader(organizationRepository, hierarchy)
 	versions := authgorm.NewAccessVersions(resources.DB)
-	overview := authorizationOverviewReader{
-		authorization: repository,
-		navigation:    navigation.NewGORMRepository(resources.DB),
-		organizations: organizationRepository,
-		users:         users,
-	}
+	navigationRepository := navigation.NewGORMRepository(resources.DB)
 	return authapplication.NewService(
 		repository,
 		platformdatabase.NewTransactionRunner(resources.DB),
 		organizations,
 		users,
 		versions,
-		overview,
+		authorizationOverviewNavigationAdapter{repository: navigationRepository},
+		authorizationOverviewOrganizationAdapter{scope: organizations},
 		authorizationManagedUsers{reader: managedUsers},
-		navigation.NewGORMRepository(resources.DB),
+		navigationRepository,
 	)
 }
 
@@ -54,7 +50,7 @@ func (adapter authorizationManagedUsers) ManagementUsersByIDs(ctx context.Contex
 	return facts, nil
 }
 
-var _ authapplication.UserDirectory = (*identityapplication.DirectoryService)(nil)
+var _ authapplication.OverviewUserDirectory = (*identityapplication.DirectoryService)(nil)
 
 func authorizationDescriptors(application *authapplication.Service, existing []routecatalog.Descriptor) []routecatalog.Descriptor {
 	initial := authhttp.Routes(application, nil)

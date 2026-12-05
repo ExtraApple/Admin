@@ -288,7 +288,7 @@ func (consumer *EventConsumer) resolveAudience(ctx context.Context, messageCopyI
 		case domain.AudienceTypeOrganization, domain.AudienceTypeAll:
 			users, err = consumer.organizations.MemberUserIDs(ctx, rule.OrganizationID)
 		case domain.AudienceTypeRole:
-			users, err = consumer.organizations.RoleMemberUserIDs(ctx, rule.OrganizationID, rule.RoleID)
+			users, err = resolveRoleMemberUserIDs(ctx, consumer.organizations, rule.OrganizationID, rule.RoleID)
 		default:
 			return nil, false, fmt.Errorf("unsupported audience type %q", rule.Type)
 		}

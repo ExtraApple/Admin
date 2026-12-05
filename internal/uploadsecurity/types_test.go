@@ -1,6 +1,7 @@
 package uploadsecurity_test
 
 import (
+	"reflect"
 	"testing"
 
 	"admin/internal/uploadsecurity"
@@ -81,5 +82,23 @@ func TestCanonicalTypeMappingsRejectUnlistedTypes(t *testing.T) {
 		if got, ok := uploadsecurity.LookupTypeByMIME(mimeType); ok {
 			t.Errorf("MIME %q unexpectedly mapped to %q", mimeType, got)
 		}
+	}
+}
+
+func TestManagedFileAllowedMIMEsDerivesFromPolicy(t *testing.T) {
+	got := uploadsecurity.ManagedFileAllowedMIMEs()
+	want := []string{"application/pdf", "text/csv", "text/plain"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ManagedFileAllowedMIMEs() = %v, want %v", got, want)
+	}
+	for _, mimeType := range got {
+		canonicalType, ok := uploadsecurity.LookupTypeByMIME(mimeType)
+		if !ok || !uploadsecurity.IsManagedFileType(canonicalType) {
+			t.Fatalf("MIME %q is not an allowed managed file type", mimeType)
+		}
+	}
+	got[0] = "image/png"
+	if fresh := uploadsecurity.ManagedFileAllowedMIMEs(); !reflect.DeepEqual(fresh, want) {
+		t.Fatalf("ManagedFileAllowedMIMEs() leaked mutable slice: %v", fresh)
 	}
 }

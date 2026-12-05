@@ -35,7 +35,7 @@ type messagingComposition struct {
 	tickets   *messagingapplication.WebSocketTicketService
 	gateway   *messagingapplication.WebSocketGateway
 	refresh   *messagingapplication.RefreshHub
-	readiness *messagingReadiness
+	readiness *messagingapplication.ReadinessService
 	jobs      []BackgroundJob
 	close     func() error
 }
@@ -43,7 +43,7 @@ type messagingComposition struct {
 func newMessagingComposition(resources Resources, config platformconfig.Config, identity identityCore, authorization *authapplication.Service, files filesComposition) messagingComposition {
 	repository := messaginggorm.NewRepository(resources.DB)
 	configured := messagingBrokerConfigured(config.RabbitMQ)
-	brokerState := &messagingBrokerState{}
+	brokerState := messagingapplication.NewBrokerState()
 	organizations := organization.NewGORMRepository(resources.DB)
 	scope := organization.NewScopeReader(organizations, organization.NewHierarchy(organizations))
 	roles := authgorm.NewRepository(resources.DB)
@@ -52,13 +52,13 @@ func newMessagingComposition(resources Resources, config platformconfig.Config, 
 	var retryDelays []time.Duration
 	var factory *messagingrabbitmq.ResilientChannelFactory
 	workerID := "messaging-" + uuid.NewString()
-	runtimeLogger := messagingRuntimeLogger{logger: resources.Logger}
+	runtimeLogger := newMessagingRuntimeLogger(resources.Logger)
 	var replayService *messagingapplication.ConsumerDeadLetterReplayService
 	if configured {
-		retryDelays = messagingRetryDelays(config.RabbitMQ)
+		retryDelays = messagingapplication.DefaultRetryDelays(config.RabbitMQ.RetryDelaysSeconds)
 		factory = messagingrabbitmq.NewResilientChannelFactory(func(ctx context.Context) (*amqp.Connection, error) {
 			return platformrabbitmq.OpenContext(ctx, config.RabbitMQ)
-		}, messagingrabbitmq.Topology{Consumer: messagingConsumerName, RetryDelays: retryDelays, DLQRetention: messagingDLQRetention(config.RabbitMQ)})
+		}, messagingrabbitmq.Topology{Consumer: messagingConsumerName, RetryDelays: retryDelays, DLQRetention: messagingapplication.DefaultDLQRetention(config.RabbitMQ.DLQRetentionDays)})
 		replayService = messagingapplication.NewConsumerDeadLetterReplayService(messagingapplication.ConsumerDeadLetterReplayConfig{Store: repository, Publisher: messagingrabbitmq.NewConsumerReplayPublisher(factory), WorkerID: workerID, Logger: runtimeLogger})
 	}
 	service := messagingapplication.NewService(messagingapplication.Dependencies{
@@ -73,7 +73,7 @@ func newMessagingComposition(resources Resources, config platformconfig.Config, 
 		},
 	})
 	hub := messagingapplication.NewRefreshHub()
-	readiness := newMessagingReadiness(configured, brokerState, repository)
+	readiness := messagingapplication.NewReadinessService(configured, brokerState, repository)
 
 	ticketService := messagingapplication.NewWebSocketTicketService(messagingredis.NewWebSocketTicketStore(resources.Redis))
 	gateway := messagingapplication.NewWebSocketGateway(messagingapplication.WebSocketGatewayConfig{
@@ -82,19 +82,37 @@ func newMessagingComposition(resources Resources, config platformconfig.Config, 
 		Recovery: messagingredis.NewRefreshReplayStore(resources.Redis),
 		Users:    messagingWebSocketUserGuard{users: identity.repository},
 	})
-	cleanupJob := BackgroundJob{Name: "messaging-cleanup", Run: func(ctx context.Context) {
-		runMessagingCleanup(ctx, files.service, service, repository, runtimeLogger, workerID, config.Messaging.CleanupBatchSize, configured, filesapplication.RotationConfig{Enabled: config.FileRotation.Enabled, Days: config.FileRotation.Days, HotBucket: config.FileRotation.HotBucket, ColdBucket: config.FileRotation.ColdBucket, BatchSize: config.FileRotation.BatchSize})
-	}}
+	rotation := filesapplication.RotationConfig{
+		Enabled:    config.FileRotation.Enabled,
+		Days:       config.FileRotation.Days,
+		HotBucket:  config.FileRotation.HotBucket,
+		ColdBucket: config.FileRotation.ColdBucket,
+		BatchSize:  config.FileRotation.BatchSize,
+	}
+	cleanupRunner := messagingapplication.NewCleanupRunner(messagingapplication.CleanupRunnerConfig{
+		Store:            repository,
+		Service:          service,
+		ImageCleanup:     newMessagingImageCleanupTask(files.service, rotation),
+		Logger:           runtimeLogger,
+		WorkerID:         workerID,
+		BatchSize:        config.Messaging.CleanupBatchSize,
+		BrokerConfigured: configured,
+	})
+	refreshSubscriber := messagingredis.NewRefreshSubscriber(resources.Redis)
 	composition := messagingComposition{
 		service: service, tickets: ticketService, gateway: gateway, refresh: hub, readiness: readiness,
-		jobs: []BackgroundJob{{Name: "messaging-refresh-subscriber", Run: func(ctx context.Context) {
-			runMessagingRefreshSubscriber(ctx, messagingredis.NewRefreshSubscriber(resources.Redis), hub, runtimeLogger)
-		}}, cleanupJob},
+		jobs: []BackgroundJob{
+			{Name: "messaging-refresh-subscriber", Run: func(ctx context.Context) {
+				messagingapplication.RunRefreshSubscriberLoop(ctx, func(loopCtx context.Context) error {
+					return refreshSubscriber.Run(loopCtx, hub)
+				}, runtimeLogger)
+			}},
+			{Name: "messaging-cleanup", Run: cleanupRunner.Run},
+		},
 	}
 	if !configured {
 		return composition
 	}
-	retryDelays = messagingRetryDelays(config.RabbitMQ)
 	outbox := messagingapplication.NewOutboxWorker(messagingapplication.OutboxWorkerConfig{
 		Store:          repository,
 		Publisher:      messagingrabbitmq.NewPublisher(factory),
@@ -104,7 +122,7 @@ func newMessagingComposition(resources Resources, config platformconfig.Config, 
 		RetryDelays:    retryDelays,
 		Logger:         runtimeLogger,
 	})
-	recorder := messagingapplication.NewConsumerDeadLetterRecorder(messagingapplication.ConsumerDeadLetterRecorderConfig{Store: repository, Metrics: messagingZapMetrics{logger: runtimeLogger}, Logger: runtimeLogger})
+	recorder := messagingapplication.NewConsumerDeadLetterRecorder(messagingapplication.ConsumerDeadLetterRecorderConfig{Store: repository, Metrics: messagingapplication.NewLoggingMetrics(runtimeLogger), Logger: runtimeLogger})
 	failureRouter := messagingrabbitmq.NewRecordingFailureRouter(messagingrabbitmq.NewConsumerFailurePublisher(messagingConsumerName, factory))
 	consumer := messagingapplication.NewEventConsumer(messagingapplication.EventConsumerConfig{
 		ConsumerName:         messagingConsumerName,
@@ -122,8 +140,12 @@ func newMessagingComposition(resources Resources, config platformconfig.Config, 
 	})
 	competing := messagingrabbitmq.NewCompetingConsumer(messagingrabbitmq.CompetingConsumerConfig{Queue: messagingrabbitmq.ConsumerQueueName(messagingConsumerName), ConsumerName: messagingConsumerName, Channels: factory, Processor: consumer, Failures: failureRouter, Logger: runtimeLogger})
 	composition.jobs = append(composition.jobs,
-		BackgroundJob{Name: "messaging-outbox", Run: func(ctx context.Context) { runMessagingOutbox(ctx, outbox, runtimeLogger, brokerState) }},
-		BackgroundJob{Name: "messaging-consumer", Run: func(ctx context.Context) { runMessagingConsumer(ctx, competing, runtimeLogger, brokerState) }},
+		BackgroundJob{Name: "messaging-outbox", Run: func(ctx context.Context) {
+			messagingapplication.RunOutboxLoop(ctx, outbox, runtimeLogger, brokerState)
+		}},
+		BackgroundJob{Name: "messaging-consumer", Run: func(ctx context.Context) {
+			messagingapplication.RunConsumerLoop(ctx, competing.Run, runtimeLogger, brokerState)
+		}},
 	)
 	for attempt := 1; attempt <= len(retryDelays); attempt++ {
 		recorderConsumer := messagingrabbitmq.NewConsumerDeadLetterConsumer(messagingrabbitmq.ConsumerDeadLetterConsumerConfig{
@@ -136,7 +158,7 @@ func newMessagingComposition(resources Resources, config platformconfig.Config, 
 		})
 		currentRecorderConsumer := recorderConsumer
 		composition.jobs = append(composition.jobs, BackgroundJob{Name: "messaging-dlq-recorder-" + strconv.Itoa(attempt), Run: func(ctx context.Context) {
-			runMessagingDeadLetterConsumer(ctx, currentRecorderConsumer, runtimeLogger)
+			messagingapplication.RunDeadLetterConsumerLoop(ctx, currentRecorderConsumer.Run, runtimeLogger)
 		}})
 	}
 
@@ -148,291 +170,57 @@ func messagingBrokerConfigured(config platformconfig.RabbitMQConfig) bool {
 	return config.Host != "" && config.Port > 0
 }
 
-func messagingRetryDelays(config platformconfig.RabbitMQConfig) []time.Duration {
-	seconds := config.RetryDelaysSeconds
-	if len(seconds) != 5 {
-		seconds = []int{1, 2, 4, 8, 16}
-	}
-	delays := make([]time.Duration, len(seconds))
-	for index, second := range seconds {
-		delays[index] = time.Duration(second) * time.Second
-	}
-	return delays
-}
-
-func messagingDLQRetention(config platformconfig.RabbitMQConfig) time.Duration {
-	days := config.DLQRetentionDays
-	if days < 1 {
-		days = 7
-	}
-	return time.Duration(days) * 24 * time.Hour
-}
-
-func runMessagingOutbox(ctx context.Context, worker *messagingapplication.OutboxWorker, logger messagingapplication.RuntimeLogger, brokerState *messagingBrokerState) {
-	for {
-		if _, err := worker.RunOnce(ctx, 100); err != nil && ctx.Err() == nil {
-			brokerState.MarkUnavailable("rabbitmq_publish_failed")
-			logger.Warn("messaging_outbox_run_deferred", messagingapplication.RuntimeLogField{Key: "stage", Value: "run"}, messagingapplication.RuntimeLogField{Key: "failure_code", Value: "rabbitmq_publish_failed"})
-		} else if err == nil {
-			brokerState.MarkHealthy()
-		}
-		if !waitMessagingInterval(ctx, time.Second) {
-			return
-		}
-	}
-}
-
-func runMessagingConsumer(ctx context.Context, consumer *messagingrabbitmq.CompetingConsumer, logger messagingapplication.RuntimeLogger, brokerState *messagingBrokerState) {
-	for {
-		if err := consumer.Run(ctx); err != nil && ctx.Err() == nil {
-			brokerState.MarkUnavailable("consumer_unavailable")
-			logger.Warn("messaging_consumer_run_deferred", messagingapplication.RuntimeLogField{Key: "stage", Value: "run"}, messagingapplication.RuntimeLogField{Key: "failure_code", Value: "consumer_unavailable"})
-		} else if err == nil {
-			brokerState.MarkHealthy()
-		}
-		if !waitMessagingInterval(ctx, time.Second) {
-			return
-		}
-	}
-}
-
-func runMessagingDeadLetterConsumer(ctx context.Context, consumer *messagingrabbitmq.ConsumerDeadLetterConsumer, logger messagingapplication.RuntimeLogger) {
-	for {
-		if err := consumer.Run(ctx); err != nil && ctx.Err() == nil {
-			logger.Warn("messaging_dlq_recorder_run_deferred", messagingapplication.RuntimeLogField{Key: "stage", Value: "run"}, messagingapplication.RuntimeLogField{Key: "failure_code", Value: "consumer_dlq_recorder_unavailable"})
-		}
-		if !waitMessagingInterval(ctx, time.Second) {
-			return
-		}
-	}
-}
-
-func runMessagingRefreshSubscriber(ctx context.Context, subscriber *messagingredis.RefreshSubscriber, hub *messagingapplication.RefreshHub, logger messagingapplication.RuntimeLogger) {
-	for {
-		if err := subscriber.Run(ctx, hub); err != nil && ctx.Err() == nil {
-			logger.Warn("messaging_refresh_subscription_deferred", messagingapplication.RuntimeLogField{Key: "stage", Value: "run"}, messagingapplication.RuntimeLogField{Key: "failure_code", Value: "refresh_subscription_unavailable"})
-		}
-		if !waitMessagingInterval(ctx, time.Second) {
-			return
-		}
-	}
-}
-
-type messagingCleanupItem struct {
-	fileID, cleanupJobID, messageCopyID, retryAttempt uint
-	stage, failureCode                                string
-}
-
-type messagingCleanupTaskResult struct {
-	processed, succeeded, skipped, failed int
-	status                                string
-	timedOut                              bool
-	items                                 []messagingCleanupItem
-}
-
-func runMessagingCleanup(ctx context.Context, filesService *filesapplication.Service, service *messagingapplication.Service, repository *messaginggorm.Repository, logger messagingapplication.RuntimeLogger, workerID string, batchSize int, brokerConfigured bool, rotation filesapplication.RotationConfig) {
-	if batchSize < 1 {
-		batchSize = 100
-	}
-	imageScan := &filesapplication.MessageImageCleanupScan{}
-	publishScan := &messagingapplication.AnnouncementScan{}
-	expireScan := &messagingapplication.AnnouncementScan{}
-	runMessagingCleanupRound(ctx, filesService, service, repository, logger, workerID, batchSize, brokerConfigured, rotation, imageScan, publishScan, expireScan)
-	for waitMessagingInterval(ctx, time.Hour) {
-		runMessagingCleanupRound(ctx, filesService, service, repository, logger, workerID, batchSize, brokerConfigured, rotation, imageScan, publishScan, expireScan)
-	}
-}
-
-func runMessagingCleanupRound(ctx context.Context, filesService *filesapplication.Service, service *messagingapplication.Service, repository *messaginggorm.Repository, logger messagingapplication.RuntimeLogger, workerID string, batchSize int, brokerConfigured bool, rotation filesapplication.RotationConfig, imageScan *filesapplication.MessageImageCleanupScan, publishScan, expireScan *messagingapplication.AnnouncementScan) {
-	now := time.Now().UTC()
-	runID := uuid.NewString()
-	started := time.Now()
-	roundResult := messagingCleanupTaskResult{}
-	roundStatus := "succeeded"
-	roundTimedOut := false
-	logger.Info("messaging_cleanup_started", messagingapplication.RuntimeLogField{Key: "run_id", Value: runID}, messagingapplication.RuntimeLogField{Key: "worker_id", Value: workerID}, messagingapplication.RuntimeLogField{Key: "run_at", Value: now.Format(time.RFC3339Nano)}, messagingapplication.RuntimeLogField{Key: "batch_size", Value: batchSize})
-	parent, cancel := context.WithTimeout(ctx, 15*time.Minute)
-	defer cancel()
-	runTask := func(task string, timeout time.Duration, execute func(context.Context) messagingCleanupTaskResult) {
-		if parent.Err() != nil {
-			logger.Info("messaging_cleanup_task_skipped", append(cleanupTaskFields(runID, workerID, task, messagingCleanupTaskResult{status: "skipped"}), messagingapplication.RuntimeLogField{Key: "duration_ms", Value: int64(0)})...)
-			return
-		}
-		logger.Info("messaging_cleanup_task_started", messagingapplication.RuntimeLogField{Key: "run_id", Value: runID}, messagingapplication.RuntimeLogField{Key: "worker_id", Value: workerID}, messagingapplication.RuntimeLogField{Key: "task", Value: task})
-		taskStarted := time.Now()
-		child, stop := context.WithTimeout(parent, timeout)
-		result := execute(child)
-		childErr := child.Err()
-		stop()
-		if errors.Is(childErr, context.DeadlineExceeded) {
-			result.timedOut = true
-			result.status = "timed_out"
-			roundTimedOut = true
-			roundStatus = "timed_out"
-		} else {
-			if result.status == "" {
-				if result.failed > 0 {
-					result.status = "failed"
-				} else {
-					result.status = "succeeded"
-				}
-			}
-			if result.status == "timed_out" {
-				result.timedOut = true
-				roundTimedOut = true
-				roundStatus = "timed_out"
-			} else if result.status == "failed" || result.failed > 0 {
-				if roundStatus == "succeeded" {
-					roundStatus = "failed"
-				}
-			}
-		}
-		roundResult.processed += result.processed
-		roundResult.succeeded += result.succeeded
-		roundResult.skipped += result.skipped
-		roundResult.failed += result.failed
-		for _, item := range result.items {
-			fields := []messagingapplication.RuntimeLogField{{Key: "run_id", Value: runID}, {Key: "worker_id", Value: workerID}, {Key: "task", Value: task}, {Key: "stage", Value: item.stage}, {Key: "failure_code", Value: item.failureCode}}
-			if item.fileID != 0 {
-				fields = append(fields, messagingapplication.RuntimeLogField{Key: "file_id", Value: item.fileID})
-			}
-			if item.cleanupJobID != 0 {
-				fields = append(fields, messagingapplication.RuntimeLogField{Key: "cleanup_job_id", Value: item.cleanupJobID})
-			}
-			if item.messageCopyID != 0 {
-				fields = append(fields, messagingapplication.RuntimeLogField{Key: "message_copy_id", Value: item.messageCopyID})
-			}
-			if item.retryAttempt != 0 {
-				fields = append(fields, messagingapplication.RuntimeLogField{Key: "retry_attempt", Value: item.retryAttempt})
-			}
-			logger.Warn("messaging_cleanup_item_failed", fields...)
-			if item.stage == "dead" {
-				logger.Warn("messaging_cleanup_dead_lettered", fields...)
-			}
-		}
-		logger.Info("messaging_cleanup_task_finished", append(cleanupTaskFields(runID, workerID, task, result), messagingapplication.RuntimeLogField{Key: "duration_ms", Value: time.Since(taskStarted).Milliseconds()})...)
-	}
-	legacyResult := func(taskCtx context.Context, cleanup func(context.Context) (int64, error)) messagingCleanupTaskResult {
-		processed, err := cleanup(taskCtx)
-		result := messagingCleanupTaskResult{processed: int(processed), succeeded: int(processed)}
-		if err != nil {
-			result.processed = 0
-			result.succeeded = 0
-			result.status = "failed"
-		}
-		return result
-	}
-	runTask("cleanup_audience_deliveries", 30*time.Second, func(taskCtx context.Context) messagingCleanupTaskResult {
-		if repository == nil {
-			return messagingCleanupTaskResult{status: "failed"}
-		}
-		return legacyResult(taskCtx, func(cleanupCtx context.Context) (int64, error) {
-			return repository.CleanupAudienceDeliveries(cleanupCtx, now, 500)
-		})
-	})
-	runTask("cleanup_consumer_dead_letters", 30*time.Second, func(taskCtx context.Context) messagingCleanupTaskResult {
-		if repository == nil {
-			return messagingCleanupTaskResult{status: "failed"}
-		}
-		return legacyResult(taskCtx, func(cleanupCtx context.Context) (int64, error) {
-			return repository.CleanupFinalConsumerDeadLetters(cleanupCtx, now.Add(-30*24*time.Hour), 500)
-		})
-	})
-	runTask("cleanup_message_images", 5*time.Minute, func(taskCtx context.Context) messagingCleanupTaskResult {
+func newMessagingImageCleanupTask(filesService *filesapplication.Service, rotation filesapplication.RotationConfig) messagingapplication.CleanupTaskFunc {
+	scan := &filesapplication.MessageImageCleanupScan{}
+	return func(ctx context.Context, now time.Time, batchSize int) messagingapplication.CleanupTaskReport {
 		if filesService == nil {
-			return messagingCleanupTaskResult{status: "failed"}
+			return messagingapplication.CleanupTaskReport{Status: "failed"}
 		}
-		result, err := filesService.CleanupMessageImages(taskCtx, now, batchSize, imageScan, rotation)
-		mapped := messagingCleanupTaskResult{processed: result.Processed, succeeded: result.Succeeded, skipped: result.Skipped, failed: result.Failed}
+		result, err := filesService.CleanupMessageImages(ctx, now, batchSize, scan, rotation)
+		report := messagingapplication.CleanupTaskReport{
+			Processed: result.Processed,
+			Succeeded: result.Succeeded,
+			Skipped:   result.Skipped,
+			Failed:    result.Failed,
+		}
 		for _, item := range result.Items {
 			if item.FailureCode != "" {
-				mapped.items = append(mapped.items, messagingCleanupItem{fileID: item.FileID, cleanupJobID: item.CleanupJobID, retryAttempt: item.RetryAttempt, stage: item.Stage, failureCode: item.FailureCode})
+				report.Items = append(report.Items, messagingapplication.CleanupFailureItem{
+					FileID:       item.FileID,
+					CleanupJobID: item.CleanupJobID,
+					RetryAttempt: item.RetryAttempt,
+					Stage:        item.Stage,
+					FailureCode:  item.FailureCode,
+				})
 			}
 		}
 		if err != nil {
-			mapped.status = "failed"
+			report.Status = "failed"
 		}
-		return mapped
-	})
-	if brokerConfigured {
-		runTask("publish_due_announcements", 5*time.Minute, func(taskCtx context.Context) messagingCleanupTaskResult {
-			if service == nil {
-				return messagingCleanupTaskResult{status: "failed"}
-			}
-			result, err := service.PublishDueAnnouncements(taskCtx, now, batchSize, publishScan)
-			mapped := messagingCleanupTaskResult{processed: result.Processed, succeeded: result.Succeeded, skipped: result.Skipped, failed: result.Failed}
-			for _, item := range result.Items {
-				if item.Status == "failed" {
-					mapped.items = append(mapped.items, messagingCleanupItem{messageCopyID: item.MessageCopyID, stage: "transition", failureCode: item.FailureCode})
-				}
-			}
-			if err != nil {
-				mapped.status = "failed"
-			}
-			return mapped
-		})
-	} else if parent.Err() != nil {
-		runTask("publish_due_announcements", 5*time.Minute, func(context.Context) messagingCleanupTaskResult { return messagingCleanupTaskResult{} })
-	} else {
-		logger.Info("messaging_cleanup_task_skipped", append(cleanupTaskFields(runID, workerID, "publish_due_announcements", messagingCleanupTaskResult{status: "skipped"}), messagingapplication.RuntimeLogField{Key: "duration_ms", Value: int64(0)}, messagingapplication.RuntimeLogField{Key: "failure_code", Value: "rabbitmq_not_configured"})...)
-	}
-	runTask("expire_due_announcements", 5*time.Minute, func(taskCtx context.Context) messagingCleanupTaskResult {
-		if service == nil {
-			return messagingCleanupTaskResult{status: "failed"}
-		}
-		result, err := service.ExpireDueAnnouncements(taskCtx, now, batchSize, expireScan)
-		mapped := messagingCleanupTaskResult{processed: result.Processed, succeeded: result.Succeeded, skipped: result.Skipped, failed: result.Failed}
-		for _, item := range result.Items {
-			if item.Status == "failed" {
-				mapped.items = append(mapped.items, messagingCleanupItem{messageCopyID: item.MessageCopyID, stage: "transition", failureCode: item.FailureCode})
-			}
-		}
-		if err != nil {
-			mapped.status = "failed"
-		}
-		return mapped
-	})
-	if parent.Err() != nil && errors.Is(parent.Err(), context.DeadlineExceeded) {
-		roundTimedOut = true
-		roundStatus = "timed_out"
-	}
-	logger.Info("messaging_cleanup_finished", append(cleanupTaskFields(runID, workerID, "messaging-cleanup", messagingCleanupTaskResult{processed: roundResult.processed, succeeded: roundResult.succeeded, skipped: roundResult.skipped, failed: roundResult.failed, status: roundStatus, timedOut: roundTimedOut}), messagingapplication.RuntimeLogField{Key: "duration_ms", Value: time.Since(started).Milliseconds()})...)
-}
-
-func cleanupTaskFields(runID, workerID, task string, result messagingCleanupTaskResult) []messagingapplication.RuntimeLogField {
-	return []messagingapplication.RuntimeLogField{{Key: "run_id", Value: runID}, {Key: "worker_id", Value: workerID}, {Key: "task", Value: task}, {Key: "status", Value: result.status}, {Key: "processed", Value: result.processed}, {Key: "succeeded", Value: result.succeeded}, {Key: "skipped", Value: result.skipped}, {Key: "failed", Value: result.failed}, {Key: "timed_out", Value: result.timedOut}}
-}
-
-func waitMessagingInterval(ctx context.Context, interval time.Duration) bool {
-	timer := time.NewTimer(interval)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
+		return report
 	}
 }
 
-type messagingRuntimeLogger struct{ logger *zap.Logger }
-
-func (runtime messagingRuntimeLogger) Info(message string, fields ...messagingapplication.RuntimeLogField) {
-	runtime.log(zap.InfoLevel, message, fields...)
+func newMessagingRuntimeLogger(logger *zap.Logger) messagingapplication.RuntimeLogger {
+	return messagingapplication.NewAllowlistedRuntimeLogger(messagingZapSink{logger: logger})
 }
 
-func (runtime messagingRuntimeLogger) Warn(message string, fields ...messagingapplication.RuntimeLogField) {
-	runtime.log(zap.WarnLevel, message, fields...)
+type messagingZapSink struct{ logger *zap.Logger }
+
+func (sink messagingZapSink) Info(message string, fields ...messagingapplication.RuntimeLogField) {
+	sink.log(zap.InfoLevel, message, fields...)
 }
 
-func (runtime messagingRuntimeLogger) log(level zapcore.Level, message string, fields ...messagingapplication.RuntimeLogField) {
-	if runtime.logger == nil {
+func (sink messagingZapSink) Warn(message string, fields ...messagingapplication.RuntimeLogField) {
+	sink.log(zap.WarnLevel, message, fields...)
+}
+
+func (sink messagingZapSink) log(level zapcore.Level, message string, fields ...messagingapplication.RuntimeLogField) {
+	if sink.logger == nil {
 		return
 	}
 	encoded := make([]zap.Field, 0, len(fields))
 	for _, field := range fields {
-		if !messagingRuntimeLogKeyAllowed(field.Key) {
-			continue
-		}
 		switch value := field.Value.(type) {
 		case string:
 			encoded = append(encoded, zap.String(field.Key, value))
@@ -450,27 +238,7 @@ func (runtime messagingRuntimeLogger) log(level zapcore.Level, message string, f
 			encoded = append(encoded, zap.Duration(field.Key, value))
 		}
 	}
-	runtime.logger.Check(level, message).Write(encoded...)
-}
-
-func messagingRuntimeLogKeyAllowed(key string) bool {
-	switch key {
-	case "consumer", "event_id", "failure_code", "stage", "retry_attempt", "worker_id", "outbox_id", "dead_lettered", "state", "audience_observed_count", "projection_id", "replay_cycle", "result", "pending_count", "oldest_pending_age", "run_id", "task", "status", "processed", "succeeded", "skipped", "failed", "duration_ms", "timed_out", "file_id", "cleanup_job_id", "message_copy_id", "batch_size", "run_at":
-		return true
-	default:
-		return false
-	}
-}
-
-type messagingZapMetrics struct {
-	logger messagingapplication.RuntimeLogger
-}
-
-func (metrics messagingZapMetrics) RecordConsumerDLQPending(_ context.Context, observation messagingapplication.ConsumerDLQPendingObservation) {
-	if metrics.logger == nil {
-		return
-	}
-	metrics.logger.Warn("messaging_consumer_dlq_pending", messagingapplication.RuntimeLogField{Key: "consumer", Value: observation.ConsumerName}, messagingapplication.RuntimeLogField{Key: "failure_code", Value: observation.FailureCode}, messagingapplication.RuntimeLogField{Key: "pending_count", Value: observation.PendingCount}, messagingapplication.RuntimeLogField{Key: "oldest_pending_age", Value: observation.OldestPendingAge})
+	sink.logger.Check(level, message).Write(encoded...)
 }
 
 type messagingWebSocketUserGuard struct {
@@ -488,8 +256,13 @@ func (guard messagingWebSocketUserGuard) IsActive(ctx context.Context, userID ui
 	return user.Enabled(), nil
 }
 
+type messagingUserReader interface {
+	identityapplication.UserRepository
+	identityapplication.UserDisplayNameReader
+}
+
 type messagingIdentityReader struct {
-	users identityapplication.UserRepository
+	users messagingUserReader
 }
 
 func (reader messagingIdentityReader) LookupUser(ctx context.Context, userID uint) (messagingapplication.IdentityUser, error) {
@@ -516,40 +289,18 @@ func (reader messagingIdentityReader) LookupVerifiedEmail(ctx context.Context, u
 }
 
 func (reader messagingIdentityReader) LookupUserDisplayNames(ctx context.Context, userIDs []uint) (map[uint]string, error) {
-	if batch, ok := reader.users.(identityapplication.UserDisplayNameReader); ok {
-		return batch.LookupDisplayNamesByIDs(ctx, userIDs)
-	}
-	names := make(map[uint]string, len(userIDs))
-	for _, id := range userIDs {
-		if id == 0 {
-			continue
-		}
-		if _, exists := names[id]; exists {
-			continue
-		}
-		user, err := reader.LookupUser(ctx, id)
-		if err != nil {
-			if errors.Is(err, identityapplication.ErrUserNotFound) {
-				continue
-			}
-			return nil, err
-		}
-		names[id] = user.DisplayName
-	}
-	return names, nil
+	return reader.users.LookupDisplayNamesByIDs(ctx, userIDs)
 }
 
-type roleMemberReader interface {
+type messagingRoleReader interface {
 	UserIDsByRole(context.Context, uint) ([]uint, error)
-}
-
-type userRoleReader interface {
 	RoleIDsByUser(context.Context, uint) ([]uint, error)
+	authapplication.RoleCatalogReader
 }
 
 type messagingOrganizationReader struct {
 	scope organization.ScopeReader
-	roles roleMemberReader
+	roles messagingRoleReader
 }
 
 func (reader messagingOrganizationReader) Memberships(ctx context.Context, userID uint) ([]messagingapplication.OrganizationMembership, error) {
@@ -575,34 +326,12 @@ func (reader messagingOrganizationReader) MemberUserIDs(ctx context.Context, org
 	return reader.scope.MemberUserIDs(ctx, organizationID)
 }
 
-func (reader messagingOrganizationReader) RoleMemberUserIDs(ctx context.Context, organizationID, roleID uint) ([]uint, error) {
-	organizationUsers, err := reader.scope.MemberUserIDs(ctx, organizationID)
-	if err != nil {
-		return nil, err
-	}
-	roleUsers, err := reader.roles.UserIDsByRole(ctx, roleID)
-	if err != nil {
-		return nil, err
-	}
-	members := make(map[uint]struct{}, len(organizationUsers))
-	for _, userID := range organizationUsers {
-		members[userID] = struct{}{}
-	}
-	result := make([]uint, 0, len(roleUsers))
-	for _, userID := range roleUsers {
-		if _, ok := members[userID]; ok {
-			result = append(result, userID)
-		}
-	}
-	return result, nil
+func (reader messagingOrganizationReader) RoleUserIDs(ctx context.Context, roleID uint) ([]uint, error) {
+	return reader.roles.UserIDsByRole(ctx, roleID)
 }
 
 func (reader messagingOrganizationReader) RoleIDs(ctx context.Context, userID uint) ([]uint, error) {
-	roleReader, ok := reader.roles.(userRoleReader)
-	if !ok {
-		return nil, nil
-	}
-	return roleReader.RoleIDsByUser(ctx, userID)
+	return reader.roles.RoleIDsByUser(ctx, userID)
 }
 
 func (reader messagingOrganizationReader) OrganizationNames(ctx context.Context, ids []uint) (map[uint]string, error) {
@@ -629,11 +358,7 @@ func (reader messagingOrganizationReader) ManagedOrganizationSummaries(ctx conte
 }
 
 func (reader messagingOrganizationReader) ListSelectableRoles(ctx context.Context) ([]messagingapplication.RoleOption, error) {
-	catalog, ok := reader.roles.(authapplication.RoleCatalogReader)
-	if !ok {
-		return []messagingapplication.RoleOption{}, nil
-	}
-	roles, err := catalog.ListEnabledRoles(ctx)
+	roles, err := reader.roles.ListEnabledRoles(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -650,11 +375,7 @@ func (reader messagingOrganizationReader) ListSelectableRoles(ctx context.Contex
 }
 
 func (reader messagingOrganizationReader) RoleNames(ctx context.Context, roleIDs []uint) (map[uint]string, error) {
-	catalog, ok := reader.roles.(authapplication.RoleCatalogReader)
-	if !ok {
-		return map[uint]string{}, nil
-	}
-	roles, err := catalog.ListRolesByIDs(ctx, roleIDs)
+	roles, err := reader.roles.ListRolesByIDs(ctx, roleIDs)
 	if err != nil {
 		return nil, err
 	}

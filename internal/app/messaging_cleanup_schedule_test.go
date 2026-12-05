@@ -57,8 +57,17 @@ func scheduleService(db *gorm.DB) *messagingapplication.Service {
 	return messagingapplication.NewService(messagingapplication.Dependencies{Messages: messaginggorm.NewRepository(db), Transactions: platformdatabase.NewTransactionRunner(db)})
 }
 
-func scheduleRound(ctx context.Context, db *gorm.DB, logger messagingapplication.RuntimeLogger, batch int, broker bool, publishScan, expireScan *messagingapplication.AnnouncementScan) {
-	runMessagingCleanupRound(ctx, nil, scheduleService(db), messaginggorm.NewRepository(db), logger, "scheduler-regression", batch, broker, filesapplication.RotationConfig{}, &filesapplication.MessageImageCleanupScan{}, publishScan, expireScan)
+func scheduleRound(ctx context.Context, db *gorm.DB, logger messagingapplication.RuntimeLogger, batch int, broker bool) {
+	runner := messagingapplication.NewCleanupRunner(messagingapplication.CleanupRunnerConfig{
+		Store:            messaginggorm.NewRepository(db),
+		Service:          scheduleService(db),
+		ImageCleanup:     newMessagingImageCleanupTask(nil, filesapplication.RotationConfig{}),
+		Logger:           logger,
+		WorkerID:         "scheduler-regression",
+		BatchSize:        batch,
+		BrokerConfigured: broker,
+	})
+	runner.RunRound(ctx)
 }
 
 func scheduleStatus(t *testing.T, db *gorm.DB, id uint) domain.MessageStatus {
@@ -95,7 +104,7 @@ func TestMessagingCleanupParentCancellationSkipsLaterTasks(t *testing.T) {
 			skipped = append(skipped, task)
 		}
 	}}
-	scheduleRound(ctx, db, logger, 1, true, &messagingapplication.AnnouncementScan{}, &messagingapplication.AnnouncementScan{})
+	scheduleRound(ctx, db, logger, 1, true)
 	if len(started) != 3 || started[0] != "cleanup_audience_deliveries" || started[1] != "cleanup_consumer_dead_letters" || started[2] != "cleanup_message_images" {
 		t.Fatalf("tasks started after cancellation: %v", started)
 	}
@@ -133,7 +142,7 @@ func TestMessagingCleanupRetainsLegacyDeletionRulesAndLimits(t *testing.T) {
 	if err := db.Create(&notDue).Error; err != nil {
 		t.Fatal(err)
 	}
-	scheduleRound(context.Background(), db, scheduleLogger{}, 1, false, &messagingapplication.AnnouncementScan{}, &messagingapplication.AnnouncementScan{})
+	scheduleRound(context.Background(), db, scheduleLogger{}, 1, false)
 	var deliveries, letters int64
 	if err := db.Model(&messaginggorm.MessageEventDelivery{}).Count(&deliveries).Error; err != nil {
 		t.Fatal(err)
@@ -171,11 +180,18 @@ func TestMessagingCleanupAnnouncementBatchAdvancesPastFailuresAndFixedUpper(t *t
 	}
 	service := scheduleService(db)
 	repository := messaginggorm.NewRepository(db)
-	publishScan, expireScan := &messagingapplication.AnnouncementScan{}, &messagingapplication.AnnouncementScan{}
 	core, logs := observer.New(zap.InfoLevel)
-	logger := messagingRuntimeLogger{logger: zap.New(core)}
+	runner := messagingapplication.NewCleanupRunner(messagingapplication.CleanupRunnerConfig{
+		Store:            repository,
+		Service:          service,
+		ImageCleanup:     newMessagingImageCleanupTask(nil, filesapplication.RotationConfig{}),
+		Logger:           newMessagingRuntimeLogger(zap.New(core)),
+		WorkerID:         "scheduler-regression",
+		BatchSize:        1,
+		BrokerConfigured: true,
+	})
 	round := func() {
-		runMessagingCleanupRound(context.Background(), nil, service, repository, logger, "scheduler-regression", 1, true, filesapplication.RotationConfig{}, &filesapplication.MessageImageCleanupScan{}, publishScan, expireScan)
+		runner.RunRound(context.Background())
 	}
 	round()
 	if got := scheduleStatus(t, db, bad); got != domain.MessageStatusScheduled {
@@ -298,7 +314,15 @@ func TestMessagingCleanupStartsOnceAndRetriesImageInNextControlledRound(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	runMessagingCleanupRound(context.Background(), files.service, scheduleService(db), messaginggorm.NewRepository(db), messagingRuntimeLogger{logger: resources.Logger}, "scheduler-regression", 1, false, filesapplication.RotationConfig{}, &filesapplication.MessageImageCleanupScan{}, &messagingapplication.AnnouncementScan{}, &messagingapplication.AnnouncementScan{})
+	retryRunner := messagingapplication.NewCleanupRunner(messagingapplication.CleanupRunnerConfig{
+		Store:        messaginggorm.NewRepository(db),
+		Service:      scheduleService(db),
+		ImageCleanup: newMessagingImageCleanupTask(files.service, filesapplication.RotationConfig{}),
+		Logger:       newMessagingRuntimeLogger(resources.Logger),
+		WorkerID:     "scheduler-regression",
+		BatchSize:    1,
+	})
+	retryRunner.RunRound(context.Background())
 	if err := db.Table("message_image_cleanup_jobs").First(&queued).Error; err != nil || queued.RetryCount != 1 || queued.Status != "pending" {
 		t.Fatalf("retry after startup image failure: %+v, %v", queued, err)
 	}

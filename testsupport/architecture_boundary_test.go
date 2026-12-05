@@ -1,6 +1,7 @@
 package testsupport
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -295,6 +296,147 @@ func TestArchitectureSeedOrchestrationDoesNotWriteOwnedModels(t *testing.T) {
 	}
 }
 
+func TestArchitectureAppDoesNotDirectlyQueryOrWriteBusinessTables(t *testing.T) {
+	root := architectureRepositoryRoot(t)
+	appRoot := filepath.Join(root, "internal", "app")
+	for _, path := range architectureProductionGoFiles(t, appRoot) {
+		relativePath, err := filepath.Rel(root, path)
+		if err != nil {
+			t.Fatalf("resolve relative path for %s: %v", path, err)
+		}
+		relativePath = filepath.ToSlash(relativePath)
+		source, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", relativePath, err)
+		}
+		violations, err := architectureAppDirectDBViolations(relativePath, source)
+		if err != nil {
+			t.Fatalf("parse %s: %v", relativePath, err)
+		}
+		for _, violation := range violations {
+			t.Error(violation)
+		}
+	}
+}
+
+func TestArchitectureAppDirectDBViolationDetection(t *testing.T) {
+	tests := []struct {
+		name          string
+		relativePath  string
+		source        string
+		wantViolation string
+	}{
+		{
+			name:         "seeddata direct tx.Create",
+			relativePath: "internal/app/seeddata/seed.go",
+			source: `package seeddata
+import "gorm.io/gorm"
+func f(tx *gorm.DB) { tx.Create(&struct{}{}) }`,
+			wantViolation: "Create",
+		},
+		{
+			name:         "seed chained Where and Find",
+			relativePath: "internal/app/seed.go",
+			source: `package app
+import ("context"; "gorm.io/gorm")
+func f(ctx context.Context, db *gorm.DB) { var x int; db.WithContext(ctx).Unscoped().Where("id = ?", 1).Find(&x) }`,
+			wantViolation: "Where",
+		},
+		{
+			name:         "migrate direct Model Update",
+			relativePath: "internal/app/migrate.go",
+			source: `package app
+import "gorm.io/gorm"
+func f(db *gorm.DB) { db.Model(&struct{}{}).Update("status", 1) }`,
+			wantViolation: "Model",
+		},
+		{
+			name:         "migrate direct Migrator",
+			relativePath: "internal/app/migrate.go",
+			source: `package app
+import "gorm.io/gorm"
+func f(db *gorm.DB) { _ = db.Migrator().HasTable("files") }`,
+			wantViolation: "Migrator",
+		},
+		{
+			name:         "migrate direct Table and Exec",
+			relativePath: "internal/app/migrate.go",
+			source: `package app
+import "gorm.io/gorm"
+func f(db *gorm.DB) { db.Exec("UPDATE files SET purpose = 'x'") }`,
+			wantViolation: "Exec",
+		},
+		{
+			name:         "migrate non-version Raw SQL",
+			relativePath: "internal/app/migrate.go",
+			source: `package app
+import "gorm.io/gorm"
+func f(db *gorm.DB) { db.Raw("SELECT * FROM users") }`,
+			wantViolation: "Raw",
+		},
+		{
+			name:         "composition file aliased resources.DB Pluck",
+			relativePath: "internal/app/authorization.go",
+			source: `package app
+type res struct { DB any }
+func f(resources res) { q := resources.DB; q.Pluck("id", nil) }`,
+			wantViolation: "Pluck",
+		},
+		{
+			name:         "allowed migrate version probe and AutoMigrate",
+			relativePath: "internal/app/migrate.go",
+			source: `package app
+import "gorm.io/gorm"
+func f(db *gorm.DB) { var v string; _ = db.Raw("SELECT VERSION()").Scan(&v).Error; _ = db.AutoMigrate(&struct{}{}) }`,
+		},
+		{
+			name:         "allowed seed transaction boundary",
+			relativePath: "internal/app/seed.go",
+			source: `package app
+import ("context"; "gorm.io/gorm")
+func f(ctx context.Context, db *gorm.DB) error { return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { _ = tx; return nil }) }`,
+		},
+		{
+			name:         "allowed build connection handle",
+			relativePath: "internal/app/build.go",
+			source: `package app
+import platformdatabase "admin/internal/platform/database"
+func f() { db, _ := platformdatabase.OpenMySQL(nil, nil); sqlDB, _ := db.DB(); _ = sqlDB.Close() }`,
+		},
+		{
+			name:         "allowed non-DB service method named Delete",
+			relativePath: "internal/app/files.go",
+			source: `package app
+type svc interface{ Delete(uint) error }
+func f(service svc) error { return service.Delete(1) }`,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			violations, err := architectureAppDirectDBViolations(test.relativePath, []byte(test.source))
+			if err != nil {
+				t.Fatalf("parse fixture: %v", err)
+			}
+			if test.wantViolation == "" {
+				if len(violations) != 0 {
+					t.Fatalf("unexpected violations: %v", violations)
+				}
+				return
+			}
+			matched := false
+			for _, violation := range violations {
+				if strings.Contains(violation, test.wantViolation) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				t.Fatalf("violations = %v, want match for %q", violations, test.wantViolation)
+			}
+		})
+	}
+}
+
 func TestArchitectureProductionDoesNotDiscoverGinRoutes(t *testing.T) {
 	root := architectureRepositoryRoot(t)
 	for _, path := range architectureProductionGoFiles(t, root) {
@@ -356,6 +498,7 @@ func TestArchitectureIdentityImportClassification(t *testing.T) {
 		{name: "Identity avatar composition may construct Object Storage Adapter", relativePath: "internal/app/identity_avatar.go", importPath: "admin/internal/identity/adapters/objectstorage", wantAllowed: true},
 		{name: "App root may expose Identity HTTP Adapter", relativePath: "internal/app/app.go", importPath: "admin/internal/identity/adapters/http", wantAllowed: true},
 		{name: "migration may collect Identity model", relativePath: "internal/app/migrate.go", importPath: "admin/internal/identity", wantAllowed: true},
+		{name: "migration may invoke Identity PostMigrate Adapter", relativePath: "internal/app/migrate.go", importPath: "admin/internal/identity/adapters/gorm", wantAllowed: true},
 		{name: "Seed orchestration may invoke Identity Seed Adapter", relativePath: "internal/app/seeddata/seed.go", importPath: "admin/internal/identity/adapters/gorm", wantAllowed: true},
 		{name: "cross-module composition may use Identity Application", relativePath: "internal/app/authorization.go", importPath: "admin/internal/identity/application", wantAllowed: true},
 		{name: "cross-module composition may use Identity public value", relativePath: "internal/app/organization.go", importPath: "admin/internal/identity/domain", wantAllowed: true},
@@ -379,8 +522,8 @@ func TestArchitectureIdentityPolicyLiteralClassification(t *testing.T) {
 		literal      string
 		wantAllowed  bool
 	}{
-		{relativePath: "internal/app/migrate.go", literal: "avatar_object_name", wantAllowed: true},
-		{relativePath: "internal/app/migrate.go", literal: "avatar_validation_status", wantAllowed: true},
+		{relativePath: "internal/app/migrate.go", literal: "avatar_object_name", wantAllowed: false},
+		{relativePath: "internal/app/migrate.go", literal: "avatar_validation_status", wantAllowed: false},
 		{relativePath: "internal/app/authorization.go", literal: "avatar_validation_status", wantAllowed: false},
 		{relativePath: "internal/app/organization.go", literal: "TrustedAvatarObjectName", wantAllowed: false},
 		{relativePath: "internal/app/navigation.go", literal: "/api/avatars/", wantAllowed: false},
@@ -677,10 +820,7 @@ func architectureImportPaths(file *ast.File) map[string]string {
 }
 
 func architectureIdentityPolicyLiteralAllowed(relativePath, literal string) bool {
-	if filepath.ToSlash(relativePath) != "internal/app/migrate.go" {
-		return false
-	}
-	return literal == "avatar_object_name" || literal == "avatar_validation_status"
+	return false
 }
 
 func architectureIdentityImportAllowed(relativePath, importPath string) bool {
@@ -698,10 +838,228 @@ func architectureIdentityImportAllowed(relativePath, importPath string) bool {
 	case "internal/app/app.go":
 		return importPath == identityRoot+"/adapters/http"
 	case "internal/app/migrate.go":
-		return importPath == identityRoot
+		return importPath == identityRoot || importPath == identityRoot+"/adapters/gorm"
 	}
 	if strings.HasPrefix(relativePath, "internal/app/seeddata/") {
 		return importPath == identityRoot+"/adapters/gorm"
+	}
+	return false
+}
+
+var architectureAppForbiddenDBMethods = map[string]struct{}{
+	"Model":         {},
+	"Table":         {},
+	"Create":        {},
+	"Save":          {},
+	"Updates":       {},
+	"Update":        {},
+	"UpdateColumn":  {},
+	"UpdateColumns": {},
+	"Delete":        {},
+	"First":         {},
+	"Find":          {},
+	"Take":          {},
+	"Last":          {},
+	"Where":         {},
+	"Pluck":         {},
+	"Count":         {},
+	"Exec":          {},
+	"Migrator":      {},
+	"Raw":           {},
+}
+
+func architectureAppDirectDBViolations(relativePath string, source []byte) ([]string, error) {
+	file, err := parser.ParseFile(token.NewFileSet(), relativePath, source, 0)
+	if err != nil {
+		return nil, err
+	}
+	gormAliases := map[string]struct{}{}
+	dbOpeners := map[string]struct{}{}
+	for _, specification := range file.Imports {
+		importPath, unquoteErr := strconv.Unquote(specification.Path.Value)
+		if unquoteErr != nil {
+			continue
+		}
+		alias := importPath
+		if index := strings.LastIndex(importPath, "/"); index >= 0 {
+			alias = importPath[index+1:]
+		}
+		if specification.Name != nil && specification.Name.Name != "_" && specification.Name.Name != "." {
+			alias = specification.Name.Name
+		}
+		if importPath == "gorm.io/gorm" {
+			gormAliases[alias] = struct{}{}
+		}
+		if importPath == "admin/internal/platform/database" {
+			dbOpeners[alias] = struct{}{}
+		}
+	}
+
+	dbFieldNames := map[string]struct{}{"DB": {}}
+	dbIdents := map[string]struct{}{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.FuncType:
+			if typed.Params != nil {
+				for _, field := range typed.Params.List {
+					if architectureIsGormDBType(field.Type, gormAliases) {
+						for _, name := range field.Names {
+							dbIdents[name.Name] = struct{}{}
+						}
+					}
+				}
+			}
+		case *ast.FuncDecl:
+			if typed.Recv != nil {
+				for _, field := range typed.Recv.List {
+					if architectureIsGormDBType(field.Type, gormAliases) {
+						for _, name := range field.Names {
+							dbIdents[name.Name] = struct{}{}
+						}
+					}
+				}
+			}
+		case *ast.StructType:
+			if typed.Fields != nil {
+				for _, field := range typed.Fields.List {
+					if architectureIsGormDBType(field.Type, gormAliases) {
+						for _, name := range field.Names {
+							dbFieldNames[name.Name] = struct{}{}
+						}
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			if architectureIsGormDBType(typed.Type, gormAliases) {
+				for _, name := range typed.Names {
+					dbIdents[name.Name] = struct{}{}
+				}
+			}
+		}
+		return true
+	})
+
+	for changed := true; changed; {
+		changed = false
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch typed := node.(type) {
+			case *ast.AssignStmt:
+				for index, lhs := range typed.Lhs {
+					ident, ok := lhs.(*ast.Ident)
+					if !ok || ident.Name == "_" {
+						continue
+					}
+					var rhs ast.Expr
+					if index < len(typed.Rhs) {
+						rhs = typed.Rhs[index]
+					} else if index == 0 && len(typed.Rhs) == 1 {
+						rhs = typed.Rhs[0]
+					}
+					if rhs != nil && architectureIsDBExpr(rhs, dbIdents, dbFieldNames, gormAliases, dbOpeners) {
+						if _, exists := dbIdents[ident.Name]; !exists {
+							dbIdents[ident.Name] = struct{}{}
+							changed = true
+						}
+					}
+				}
+			case *ast.ValueSpec:
+				for index, name := range typed.Names {
+					if name.Name == "_" || index >= len(typed.Values) {
+						continue
+					}
+					if architectureIsDBExpr(typed.Values[index], dbIdents, dbFieldNames, gormAliases, dbOpeners) {
+						if _, exists := dbIdents[name.Name]; !exists {
+							dbIdents[name.Name] = struct{}{}
+							changed = true
+						}
+					}
+				}
+			}
+			return true
+		})
+	}
+
+	var violations []string
+	ast.Inspect(file, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		selector, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if _, forbidden := architectureAppForbiddenDBMethods[selector.Sel.Name]; !forbidden {
+			return true
+		}
+		if !architectureIsDBExpr(selector.X, dbIdents, dbFieldNames, gormAliases, dbOpeners) {
+			return true
+		}
+		if architectureAppDBCallAllowed(relativePath, call, selector) {
+			return true
+		}
+		violations = append(violations, fmt.Sprintf("%s directly accesses business tables via .%s(); delegate data evolution and persistence to the owning module", relativePath, selector.Sel.Name))
+		return true
+	})
+	return violations, nil
+}
+
+func architectureIsGormDBType(expr ast.Expr, gormAliases map[string]struct{}) bool {
+	star, ok := expr.(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+	selector, ok := star.X.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "DB" {
+		return false
+	}
+	ident, ok := selector.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	_, exists := gormAliases[ident.Name]
+	return exists
+}
+
+func architectureIsDBExpr(expr ast.Expr, dbIdents, dbFieldNames, gormAliases, dbOpeners map[string]struct{}) bool {
+	switch typed := expr.(type) {
+	case *ast.ParenExpr:
+		return architectureIsDBExpr(typed.X, dbIdents, dbFieldNames, gormAliases, dbOpeners)
+	case *ast.Ident:
+		_, ok := dbIdents[typed.Name]
+		return ok
+	case *ast.SelectorExpr:
+		_, ok := dbFieldNames[typed.Sel.Name]
+		return ok
+	case *ast.CallExpr:
+		selector, ok := typed.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		if ident, ok := selector.X.(*ast.Ident); ok {
+			if _, isGorm := gormAliases[ident.Name]; isGorm && selector.Sel.Name == "Open" {
+				return true
+			}
+			if _, isOpener := dbOpeners[ident.Name]; isOpener && (selector.Sel.Name == "OpenMySQL" || selector.Sel.Name == "FromContext") {
+				return true
+			}
+		}
+		if selector.Sel.Name == "DB" {
+			return false
+		}
+		return architectureIsDBExpr(selector.X, dbIdents, dbFieldNames, gormAliases, dbOpeners)
+	default:
+		return false
+	}
+}
+
+func architectureAppDBCallAllowed(relativePath string, call *ast.CallExpr, selector *ast.SelectorExpr) bool {
+	if filepath.ToSlash(relativePath) == "internal/app/migrate.go" && selector.Sel.Name == "Raw" && len(call.Args) == 1 {
+		if literal, ok := call.Args[0].(*ast.BasicLit); ok && literal.Kind == token.STRING {
+			if unquoted, err := strconv.Unquote(literal.Value); err == nil && strings.EqualFold(strings.TrimSpace(unquoted), "SELECT VERSION()") {
+				return true
+			}
+		}
 	}
 	return false
 }

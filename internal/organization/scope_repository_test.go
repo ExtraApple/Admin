@@ -106,3 +106,43 @@ func TestScopeReaderResolvesOrganizationNamesByIDs(t *testing.T) {
 		t.Fatalf("OrganizationNames() = %#v, want %#v", got, want)
 	}
 }
+
+func TestScopeReaderListsAllOrganizationSummariesAndUserOrganizationFacts(t *testing.T) {
+	fixture := newTopologyFixture(t)
+	ctx := context.Background()
+	if err := fixture.repository.CreateMemberships(ctx, []organization.Membership{
+		{UserID: 7, OrganizationID: fixture.root.ID},
+		{UserID: 7, OrganizationID: fixture.child.ID},
+		{UserID: 9, OrganizationID: fixture.outside.ID},
+	}); err != nil {
+		t.Fatalf("create memberships: %v", err)
+	}
+	reader := organization.NewScopeReader(fixture.repository, organization.NewHierarchy(fixture.repository))
+
+	summaries, err := reader.AllOrganizationSummaries(ctx)
+	if err != nil {
+		t.Fatalf("AllOrganizationSummaries() err = %v", err)
+	}
+	gotNames := map[uint]string{}
+	for _, summary := range summaries {
+		gotNames[summary.ID] = summary.Name
+	}
+	if len(summaries) != 4 || gotNames[fixture.root.ID] != fixture.root.Name || gotNames[fixture.outside.ID] != fixture.outside.Name {
+		t.Fatalf("AllOrganizationSummaries() = %#v", summaries)
+	}
+
+	facts, err := reader.UserOrganizationFacts(ctx, []uint{7, 9})
+	if err != nil {
+		t.Fatalf("UserOrganizationFacts() err = %v", err)
+	}
+	if len(facts) != 3 {
+		t.Fatalf("UserOrganizationFacts() = %#v, want 3 facts", facts)
+	}
+	byUser := map[uint][]uint{}
+	for _, fact := range facts {
+		byUser[fact.UserID] = append(byUser[fact.UserID], fact.OrganizationID)
+	}
+	if !reflect.DeepEqual(byUser[7], []uint{fixture.root.ID, fixture.child.ID}) || !reflect.DeepEqual(byUser[9], []uint{fixture.outside.ID}) {
+		t.Fatalf("UserOrganizationFacts grouped = %#v", byUser)
+	}
+}

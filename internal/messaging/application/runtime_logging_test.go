@@ -79,6 +79,7 @@ func TestDeadLetterRecorderLogsMetricsAdapterFailureWithoutBlocking(t *testing.T
 		t.Fatal("metrics adapter failure was not logged")
 	}
 }
+
 func TestEventConsumerLogsControlledLeaseFailure(t *testing.T) {
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	logger := &runtimeLoggerFake{}
@@ -103,5 +104,72 @@ func TestConsumerDeadLetterReplayLogsControlledFailure(t *testing.T) {
 		if record.message == "broker password=secret" {
 			t.Fatalf("runtime logger received raw error: %#v", record)
 		}
+	}
+}
+
+type capturedRuntimeLog struct {
+	level   string
+	message string
+	fields  map[string]any
+}
+
+type runtimeLogSinkSpy struct {
+	entries []capturedRuntimeLog
+}
+
+func (spy *runtimeLogSinkSpy) Info(message string, fields ...application.RuntimeLogField) {
+	spy.record("info", message, fields)
+}
+
+func (spy *runtimeLogSinkSpy) Warn(message string, fields ...application.RuntimeLogField) {
+	spy.record("warn", message, fields)
+}
+
+func (spy *runtimeLogSinkSpy) record(level, message string, fields []application.RuntimeLogField) {
+	mapped := make(map[string]any, len(fields))
+	for _, field := range fields {
+		mapped[field.Key] = field.Value
+	}
+	spy.entries = append(spy.entries, capturedRuntimeLog{level: level, message: message, fields: mapped})
+}
+
+func TestAllowlistedRuntimeLoggerFiltersDisallowedFields(t *testing.T) {
+	sink := &runtimeLogSinkSpy{}
+	logger := application.NewAllowlistedRuntimeLogger(sink)
+	logger.Warn(
+		"messaging_test",
+		application.RuntimeLogField{Key: "oldest_pending_age", Value: 2 * time.Minute},
+		application.RuntimeLogField{Key: "raw_error", Value: "database password=secret"},
+		application.RuntimeLogField{Key: "object_name", Value: "message-images/private.png"},
+	)
+	if len(sink.entries) != 1 {
+		t.Fatalf("entries = %d, want 1", len(sink.entries))
+	}
+	fields := sink.entries[0].fields
+	if fields["oldest_pending_age"] != 2*time.Minute {
+		t.Fatalf("allowed oldest_pending_age dropped: %#v", fields)
+	}
+	for _, forbidden := range []string{"raw_error", "object_name"} {
+		if _, exists := fields[forbidden]; exists {
+			t.Fatalf("disallowed field %q leaked: %#v", forbidden, fields)
+		}
+	}
+}
+
+func TestLoggingMetricsEmitsControlledDLQPendingObservation(t *testing.T) {
+	sink := &runtimeLogSinkSpy{}
+	metrics := application.NewLoggingMetrics(application.NewAllowlistedRuntimeLogger(sink))
+	metrics.RecordConsumerDLQPending(context.Background(), application.ConsumerDLQPendingObservation{
+		ConsumerName:     "websocket",
+		FailureCode:      "consumer_failed",
+		PendingCount:     4,
+		OldestPendingAge: 3 * time.Minute,
+	})
+	if len(sink.entries) != 1 || sink.entries[0].level != "warn" || sink.entries[0].message != "messaging_consumer_dlq_pending" {
+		t.Fatalf("unexpected metrics log: %#v", sink.entries)
+	}
+	fields := sink.entries[0].fields
+	if fields["consumer"] != "websocket" || fields["failure_code"] != "consumer_failed" || fields["pending_count"] != int64(4) || fields["oldest_pending_age"] != 3*time.Minute {
+		t.Fatalf("unexpected metrics fields: %#v", fields)
 	}
 }

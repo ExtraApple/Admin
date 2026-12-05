@@ -13,7 +13,7 @@ import (
 )
 
 func hierarchyDependencyService(fixture authorizationFixture, repository application.Repository, organizations application.OrganizationScopeReader) *application.Service {
-	return application.NewService(repository, fixture.transactions, organizations, fixture.users, fixture.versions, nil, fixture.users, fixture.roleMenus)
+	return application.NewService(repository, fixture.transactions, organizations, fixture.users, fixture.versions, nil, nil, fixture.users, fixture.roleMenus)
 }
 
 func hierarchyDependencyUnit(t *testing.T, fixture authorizationFixture, code string, parentID uint) organization.Unit {

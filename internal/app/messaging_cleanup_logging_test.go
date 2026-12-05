@@ -14,6 +14,7 @@ import (
 	filesadapter "admin/internal/files/adapters/gorm"
 	filesapplication "admin/internal/files/application"
 	messaginggorm "admin/internal/messaging/adapters/gorm"
+	messagingapplication "admin/internal/messaging/application"
 	"admin/internal/uploadsecurity"
 	"admin/testsupport/testutil"
 	"go.uber.org/zap"
@@ -91,7 +92,13 @@ func cleanupFile(t *testing.T, db *gorm.DB, object string) files.File {
 func runImageCleanupRound(t *testing.T, db *gorm.DB, storage filesapplication.ObjectStorage, logger *zap.Logger, ctx context.Context, batch int) {
 	t.Helper()
 	service := filesapplication.NewService(filesapplication.Dependencies{Repository: filesadapter.NewRepository(db), MessageImages: filesadapter.NewRepository(db), Storage: storage})
-	runMessagingCleanupRound(ctx, service, nil, nil, messagingRuntimeLogger{logger: logger}, "worker-fixed", batch, false, filesapplication.RotationConfig{}, &filesapplication.MessageImageCleanupScan{}, nil, nil)
+	runner := messagingapplication.NewCleanupRunner(messagingapplication.CleanupRunnerConfig{
+		ImageCleanup: newMessagingImageCleanupTask(service, filesapplication.RotationConfig{}),
+		Logger:       newMessagingRuntimeLogger(logger),
+		WorkerID:     "worker-fixed",
+		BatchSize:    batch,
+	})
+	runner.RunRound(ctx)
 }
 
 func decodeCleanupLogs(t *testing.T, sink *bytes.Buffer) []map[string]any {
@@ -186,7 +193,13 @@ func TestMessagingCleanupLoggingKeepsZeroOnQueryFailureAndConfiguredSkip(t *test
 	logger, sink := cleanupSink(t)
 	imageService := filesapplication.NewService(filesapplication.Dependencies{Repository: filesadapter.NewRepository(db), MessageImages: filesadapter.NewRepository(db), Storage: &cleanupLoggingStorage{objects: map[string]bool{}}})
 	// The dropped queue table makes the image candidate query fail without attempting a row.
-	runMessagingCleanupRound(context.Background(), imageService, nil, nil, messagingRuntimeLogger{logger: logger}, "worker-query", 1, false, filesapplication.RotationConfig{}, &filesapplication.MessageImageCleanupScan{}, nil, nil)
+	runner := messagingapplication.NewCleanupRunner(messagingapplication.CleanupRunnerConfig{
+		ImageCleanup: newMessagingImageCleanupTask(imageService, filesapplication.RotationConfig{}),
+		Logger:       newMessagingRuntimeLogger(logger),
+		WorkerID:     "worker-query",
+		BatchSize:    1,
+	})
+	runner.RunRound(context.Background())
 	_ = logger.Sync()
 	entries := decodeCleanupLogs(t, sink)
 	for _, task := range []string{"cleanup_audience_deliveries", "cleanup_consumer_dead_letters", "cleanup_message_images", "expire_due_announcements"} {

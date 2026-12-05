@@ -126,7 +126,7 @@ func (adminOrganizationFake) DescendantOrganizationIDs(context.Context, []uint) 
 func (adminOrganizationFake) MemberUserIDs(context.Context, uint) ([]uint, error) {
 	return []uint{7}, nil
 }
-func (adminOrganizationFake) RoleMemberUserIDs(context.Context, uint, uint) ([]uint, error) {
+func (adminOrganizationFake) RoleUserIDs(context.Context, uint) ([]uint, error) {
 	return []uint{7}, nil
 }
 func (adminOrganizationFake) AllOrganizationIDs(context.Context) ([]uint, error) {
