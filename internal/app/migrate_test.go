@@ -158,3 +158,19 @@ func TestMigratePreservesValidatedMessageImages(t *testing.T) {
 		t.Fatalf("migration failed to isolate ordinary file policy: %+v", records)
 	}
 }
+
+func TestMigrateDoesNotDeclareLegacyTokenVersionSchema(t *testing.T) {
+	db := testutil.OpenIsolatedSQLite(t)
+	if err := app.Migrate(db); err != nil {
+		t.Fatalf("migrate application database: %v", err)
+	}
+	if db.Migrator().HasColumn(&identity.User{}, "token_version") {
+		t.Fatal("AutoMigrate still declares legacy users.token_version")
+	}
+	if !db.Migrator().HasTable(&authgorm.UserAccessVersion{}) {
+		t.Fatal("AutoMigrate did not create user_access_versions")
+	}
+	if db.Migrator().HasTable("access_version_migration_states") {
+		t.Fatal("AutoMigrate recreated retired access_version_migration_states")
+	}
+}

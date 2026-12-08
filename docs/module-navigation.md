@@ -30,6 +30,7 @@
 | `internal/platform` | 配置、日志、数据库、缓存、对象存储和事务运行器 | 对应基础设施子目录 |
 | `internal/app` | 唯一薄组合根、Gin 注册、迁移/Seed 阶段顺序编排与后台任务挂载（不直写业务表） | `build.go`、`app.go`、`migrate.go`、`seed.go` |
 | `web/` | React 工作台、内存会话、集中响应 Client 与权限导航 | `src/App.tsx`、`src/lib/api.ts`、`src/lib/session.tsx`、`src/pages/ManagementPages.tsx` |
+| `testsupport/` | 全仓测试基建：架构边界与命名长度 AST 门禁、隔离 SQLite 辅助、前后端共享响应契约夹具与真实中间件门禁 | `architecture_boundary_test.go`、`testutil/README.md`、`testdata/api-response-contract.json` |
 
 ## 模块内依赖
 

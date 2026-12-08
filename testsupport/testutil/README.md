@@ -5,7 +5,7 @@
 日常开发和普通 CI 执行：
 
 ```powershell
-.\testsupport\testutil\run-sqlite-gate.ps1
+go test ./... -count=1
 ```
 
 - 默认测试不得依赖外部 MySQL。
@@ -38,13 +38,7 @@ MySQL 测试文件使用：
 - `SELECT ... FOR UPDATE`、并发初始化和并发失效；
 - 事务隔离、死锁识别和有界重试；
 - 授权版本主写与用户生命周期业务更新的原子提交；
-- `user_access_versions` 的 AutoMigrate、索引、外键和软删除交互；
-- 启动不会声明或重建已退役的 `users.token_version` 与
-  `access_version_migration_states`。
-
-旧字段迁移锁、固定 cutoff、镜像写、一致性观察、回滚预检和独立删列工具已经随
-退出里程碑退役。相关原始日志保留在 OpenSpec Change 的历史证据目录中，不再作为
-当前测试入口。
+- `user_access_versions` 的 AutoMigrate、索引、外键和软删除交互。
 
 ## Redis 强制门禁
 
@@ -61,7 +55,7 @@ $env:ADMIN_TEST_REDIS_ADDR = "127.0.0.1:6379"
 
 ## MinIO 强制门禁
 
-对象存储 Put/Open/Stat/List/Delete 真实链路验收：
+对象存储 Put/Open/Stat/List/Delete 与消息图片清理真实链路验收：
 
 ```powershell
 $env:ADMIN_TEST_MINIO_ENDPOINT = "127.0.0.1:9000"

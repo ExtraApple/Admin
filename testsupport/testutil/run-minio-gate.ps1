@@ -20,7 +20,7 @@ $env:ADMIN_TEST_MINIO_SECURE = $Secure
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 Push-Location $repoRoot
 try {
-    & go test -tags=minio_integration ./internal/platform/objectstorage -count=1
+    & go test -tags=minio_integration ./internal/platform/objectstorage ./internal/files/application -run TestMinIO -count=1
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
