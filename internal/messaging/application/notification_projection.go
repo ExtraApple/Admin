@@ -22,7 +22,7 @@ type NotificationProjectionRequest struct {
 // email and SMS consumers. It intentionally exposes a projection method only;
 // it is not a provider or delivery interface.
 type NotificationProjectionReader interface {
-	ProjectNotificationRecipients(context.Context, NotificationProjectionRequest) ([]NotificationProjection, error)
+	ProjectRecipients(context.Context, NotificationProjectionRequest) ([]NotificationProjection, error)
 }
 
 var _ NotificationProjectionReader = (*Service)(nil)
@@ -41,11 +41,11 @@ type NotificationProjection struct {
 	BodyText         string
 }
 
-// ProjectNotificationRecipients returns the current unread recipients for a
+// ProjectRecipients returns the current unread recipients for a
 // notification lifecycle event. Dynamic audiences are resolved at projection
 // time, so membership and role changes affect delayed, retried, and replayed
 // deliveries. A user already marked read is never returned.
-func (service *Service) ProjectNotificationRecipients(ctx context.Context, request NotificationProjectionRequest) ([]NotificationProjection, error) {
+func (service *Service) ProjectRecipients(ctx context.Context, request NotificationProjectionRequest) ([]NotificationProjection, error) {
 	if service == nil || service.messages == nil || service.inbox == nil || service.identity == nil || service.organizations == nil {
 		return nil, ErrMessagingDependency
 	}
@@ -59,7 +59,7 @@ func (service *Service) ProjectNotificationRecipients(ctx context.Context, reque
 	if message.ID != request.Event.MessageCopyID || message.OrganizationID != request.Event.OrganizationID {
 		return nil, ErrNotificationProjectionInvalid
 	}
-	if !notificationLifecycleAllowed(message.Kind, request.Event.EventName) {
+	if !lifecycleAllowsNotify(message.Kind, request.Event.EventName) {
 		return []NotificationProjection{}, nil
 	}
 	if message.AggregateVersion != request.Event.AggregateVersion {
@@ -111,7 +111,7 @@ func (service *Service) ProjectNotificationRecipients(ctx context.Context, reque
 	return projections, nil
 }
 
-func notificationLifecycleAllowed(kind domain.MessageKind, eventName domain.EventName) bool {
+func lifecycleAllowsNotify(kind domain.MessageKind, eventName domain.EventName) bool {
 	return kind == domain.MessageKindAnnouncement && eventName == domain.EventNameMessagePublished
 }
 

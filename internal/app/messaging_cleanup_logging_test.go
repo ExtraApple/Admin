@@ -91,10 +91,10 @@ func cleanupFile(t *testing.T, db *gorm.DB, object string) files.File {
 
 func runImageCleanupRound(t *testing.T, db *gorm.DB, storage filesapplication.ObjectStorage, logger *zap.Logger, ctx context.Context, batch int) {
 	t.Helper()
-	service := filesapplication.NewService(filesapplication.Dependencies{Repository: filesadapter.NewRepository(db), MessageImages: filesadapter.NewRepository(db), Storage: storage})
+	service := filesapplication.NewService(filesapplication.Dependencies{Repository: filesadapter.NewRepository(db), MessageImages: filesadapter.NewMessageImageStore(db), Storage: storage})
 	runner := messagingapplication.NewCleanupRunner(messagingapplication.CleanupRunnerConfig{
-		ImageCleanup: newMessagingImageCleanupTask(service, filesapplication.RotationConfig{}),
-		Logger:       newMessagingRuntimeLogger(logger),
+		ImageCleanup: newImageCleanupTask(service, filesapplication.RotationConfig{}),
+		Logger:       newMessagingLogger(logger),
 		WorkerID:     "worker-fixed",
 		BatchSize:    batch,
 	})
@@ -191,11 +191,11 @@ func TestMessagingCleanupLoggingKeepsZeroOnQueryFailureAndConfiguredSkip(t *test
 		t.Fatal(err)
 	}
 	logger, sink := cleanupSink(t)
-	imageService := filesapplication.NewService(filesapplication.Dependencies{Repository: filesadapter.NewRepository(db), MessageImages: filesadapter.NewRepository(db), Storage: &cleanupLoggingStorage{objects: map[string]bool{}}})
+	imageService := filesapplication.NewService(filesapplication.Dependencies{Repository: filesadapter.NewRepository(db), MessageImages: filesadapter.NewMessageImageStore(db), Storage: &cleanupLoggingStorage{objects: map[string]bool{}}})
 	// The dropped queue table makes the image candidate query fail without attempting a row.
 	runner := messagingapplication.NewCleanupRunner(messagingapplication.CleanupRunnerConfig{
-		ImageCleanup: newMessagingImageCleanupTask(imageService, filesapplication.RotationConfig{}),
-		Logger:       newMessagingRuntimeLogger(logger),
+		ImageCleanup: newImageCleanupTask(imageService, filesapplication.RotationConfig{}),
+		Logger:       newMessagingLogger(logger),
 		WorkerID:     "worker-query",
 		BatchSize:    1,
 	})

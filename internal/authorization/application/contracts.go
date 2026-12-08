@@ -18,12 +18,12 @@ type TransactionRunner interface {
 type OrganizationScopeReader interface {
 	WithLockedHierarchy(context.Context, func(context.Context) error) error
 	MemberOrganizationIDs(context.Context, uint) ([]uint, error)
-	CurrentMemberOrganizationIDs(context.Context, uint) ([]uint, error)
-	DescendantOrganizationIDs(context.Context, []uint) ([]uint, error)
+	MemberOrgIDs(context.Context, uint) ([]uint, error)
+	DescendantIDs(context.Context, []uint) ([]uint, error)
 	ExistingOrganizationIDs(context.Context, []uint) ([]uint, error)
 	MemberUserIDs(context.Context, uint) ([]uint, error)
 	CurrentMemberUserIDs(context.Context, uint) ([]uint, error)
-	CurrentMemberUserIDsByOrganizations(context.Context, []uint) ([]uint, error)
+	CurrentMembersByOrgs(context.Context, []uint) ([]uint, error)
 }
 
 // UserDirectory is the identity capability used for password-free role-user responses.

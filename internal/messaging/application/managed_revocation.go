@@ -37,7 +37,7 @@ func (service *Service) RevokeManagedMessage(ctx context.Context, request Manage
 		return domain.Message{}, err
 	}
 	if !actorScope.All {
-		managedOrganizationIDs, err := service.organizations.DescendantOrganizationIDs(ctx, actorScope.OrganizationIDs)
+		managedOrganizationIDs, err := service.organizations.DescendantIDs(ctx, actorScope.OrganizationIDs)
 		if err != nil {
 			return domain.Message{}, err
 		}

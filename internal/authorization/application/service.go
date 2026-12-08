@@ -209,7 +209,7 @@ func (service *Service) UpdateRole(ctx context.Context, roleID uint, request Upd
 			}
 			scopeChanged := false
 			if request.DataScope != "" {
-				organizationIDs, err := service.repository.CurrentCustomOrganizationIDs(tx, roleID)
+				organizationIDs, err := service.repository.CustomOrgIDs(tx, roleID)
 				if err != nil {
 					return wrapError(err)
 				}
@@ -322,7 +322,7 @@ func (service *Service) AssignUsersToRole(ctx context.Context, operatorID, roleI
 		if !sameIDs(currentIDs, oldIDs) {
 			return NewError(CodeConflict, nil)
 		}
-		scope, err := service.ResolveUserManagementScope(tx, domain.Principal{UserID: operatorID})
+		scope, err := service.ResolveUserManageScope(tx, domain.Principal{UserID: operatorID})
 		if err != nil {
 			return err
 		}
@@ -395,7 +395,7 @@ func (service *Service) SetUserRoles(ctx context.Context, operatorID, targetUser
 				return NewError(CodeConflict, nil)
 			}
 		}
-		scope, err := service.ResolveUserManagementScope(tx, domain.Principal{UserID: operatorID})
+		scope, err := service.ResolveUserManageScope(tx, domain.Principal{UserID: operatorID})
 		if err != nil {
 			return err
 		}
@@ -539,7 +539,7 @@ func (service *Service) AssignRoleDataScope(ctx context.Context, roleID uint, sc
 					return NewError(CodeValidationInvalid, nil)
 				}
 			}
-			currentIDs, err := service.repository.CurrentCustomOrganizationIDs(tx, roleID)
+			currentIDs, err := service.repository.CustomOrgIDs(tx, roleID)
 			if err != nil {
 				return err
 			}
@@ -750,10 +750,10 @@ func (service *Service) ResolveUserScope(ctx context.Context, principal domain.P
 	return service.resolveUserScope(ctx, principal, false)
 }
 
-// ResolveUserManagementScope uses current locked facts only for a management
+// ResolveUserManageScope uses current locked facts only for a management
 // mutation. Ordinary snapshot readers retain their repeatable-read semantics.
 // The caller already holds its gathered user/role targets in the same transaction.
-func (service *Service) ResolveUserManagementScope(ctx context.Context, principal domain.Principal) (domain.UserScope, error) {
+func (service *Service) ResolveUserManageScope(ctx context.Context, principal domain.Principal) (domain.UserScope, error) {
 	var scope domain.UserScope
 	err := service.organizations.WithLockedHierarchy(ctx, func(tx context.Context) error {
 		var err error
@@ -792,9 +792,9 @@ func (service *Service) ResolveOrganizationScope(ctx context.Context, principal 
 	return service.resolveOrganizationScope(ctx, principal, false)
 }
 
-// ResolveOrganizationManagementScope is used after the caller's hierarchy and
+// ResolveOrgManageScope is used after the caller's hierarchy and
 // current management dependencies have been locked, never by runtime snapshots.
-func (service *Service) ResolveOrganizationManagementScope(ctx context.Context, principal domain.Principal) (domain.OrganizationScope, error) {
+func (service *Service) ResolveOrgManageScope(ctx context.Context, principal domain.Principal) (domain.OrganizationScope, error) {
 	return service.resolveOrganizationScope(ctx, principal, true)
 }
 
@@ -844,7 +844,7 @@ func (service *Service) scopeOrganizations(ctx context.Context, operatorID uint,
 			var ids []uint
 			var err error
 			if current {
-				ids, err = service.organizations.CurrentMemberOrganizationIDs(ctx, operatorID)
+				ids, err = service.organizations.MemberOrgIDs(ctx, operatorID)
 			} else {
 				ids, err = service.organizations.MemberOrganizationIDs(ctx, operatorID)
 			}
@@ -852,7 +852,7 @@ func (service *Service) scopeOrganizations(ctx context.Context, operatorID uint,
 				return false, nil, wrapError(err)
 			}
 			if role.DataScope == domain.DataScopeOrgAndChildren {
-				ids, err = service.organizations.DescendantOrganizationIDs(ctx, ids)
+				ids, err = service.organizations.DescendantIDs(ctx, ids)
 				if err != nil {
 					return false, nil, wrapError(err)
 				}
@@ -862,7 +862,7 @@ func (service *Service) scopeOrganizations(ctx context.Context, operatorID uint,
 			var ids []uint
 			var err error
 			if current {
-				ids, err = service.repository.CurrentCustomOrganizationIDs(ctx, role.ID)
+				ids, err = service.repository.CustomOrgIDs(ctx, role.ID)
 			} else {
 				ids, err = service.repository.CustomOrganizationIDs(ctx, role.ID)
 			}
@@ -875,16 +875,16 @@ func (service *Service) scopeOrganizations(ctx context.Context, operatorID uint,
 	return false, uniqueIDs(organizationIDs), nil
 }
 
-// HierarchyDependentUserIDs reads individual role dependencies, not merged scope:
+// DependentUserIDs reads individual role dependencies, not merged scope:
 // an all/admin role must not hide another role's org_and_children dependency.
 // The caller holds Organization's hierarchy barrier and keeps this context's
 // transaction open through the hierarchy write and access-version increments.
-func (service *Service) HierarchyDependentUserIDs(ctx context.Context, changedRootIDs []uint) ([]uint, error) {
+func (service *Service) DependentUserIDs(ctx context.Context, changedRootIDs []uint) ([]uint, error) {
 	roots := uniqueIDs(changedRootIDs)
 	if len(roots) == 0 {
 		return []uint{}, nil
 	}
-	userIDs, err := service.organizations.CurrentMemberUserIDsByOrganizations(ctx, roots)
+	userIDs, err := service.organizations.CurrentMembersByOrgs(ctx, roots)
 	if err != nil {
 		return nil, wrapError(err)
 	}
@@ -892,7 +892,7 @@ func (service *Service) HierarchyDependentUserIDs(ctx context.Context, changedRo
 	if len(userIDs) == 0 {
 		return []uint{}, nil
 	}
-	references, err := service.repository.CurrentUserRoleReferences(ctx, userIDs)
+	references, err := service.repository.UserRoleRefs(ctx, userIDs)
 	if err != nil {
 		return nil, wrapError(err)
 	}
@@ -914,7 +914,7 @@ func (service *Service) HierarchyDependentUserIDs(ctx context.Context, changedRo
 	for _, role := range roles {
 		eligible[role.ID] = role.Status == 1 && role.DataScope == domain.DataScopeOrgAndChildren && !domain.IsProtectedRole(role.Code)
 	}
-	current, err := service.repository.CurrentUserRoleReferences(ctx, userIDs)
+	current, err := service.repository.UserRoleRefs(ctx, userIDs)
 	if err != nil {
 		return nil, wrapError(err)
 	}
@@ -963,23 +963,23 @@ func (service *Service) ProtectedUserIDs(ctx context.Context, userIDs []uint) ([
 	return protected, err
 }
 
-func (service *Service) HasCustomOrganizationReferences(ctx context.Context, organizationID uint) (bool, error) {
-	return service.lockOrganizationReferences(ctx, organizationID, nil)
+func (service *Service) HasCustomOrgRefs(ctx context.Context, organizationID uint) (bool, error) {
+	return service.lockOrgRefs(ctx, organizationID, nil)
 }
 
-// LockOrganizationReferences gathers the operator, current members and raw
+// LockOrgRefs gathers the operator, current members and raw
 // custom-reference roles before any policy scope read acquires role locks.
 // The caller already holds Organization's hierarchy barrier.
-func (service *Service) LockOrganizationReferences(ctx context.Context, operatorID, organizationID uint, memberIDs []uint) (bool, error) {
+func (service *Service) LockOrgRefs(ctx context.Context, operatorID, organizationID uint, memberIDs []uint) (bool, error) {
 	userIDs := uniqueIDs(append(append([]uint{}, memberIDs...), operatorID))
 	if _, err := service.managedUsers.ManagementUsersByIDs(ctx, userIDs); err != nil {
 		return false, wrapError(err)
 	}
-	return service.lockOrganizationReferences(ctx, organizationID, userIDs)
+	return service.lockOrgRefs(ctx, organizationID, userIDs)
 }
 
-func (service *Service) lockOrganizationReferences(ctx context.Context, organizationID uint, userIDs []uint) (bool, error) {
-	references, err := service.repository.OrganizationReferenceRoleIDs(ctx, organizationID)
+func (service *Service) lockOrgRefs(ctx context.Context, organizationID uint, userIDs []uint) (bool, error) {
+	references, err := service.repository.OrgRefRoleIDs(ctx, organizationID)
 	if err != nil {
 		return false, wrapError(err)
 	}
@@ -987,7 +987,7 @@ func (service *Service) lockOrganizationReferences(ctx context.Context, organiza
 	if err != nil {
 		return false, err
 	}
-	current, err := service.repository.OrganizationReferenceRoleIDs(ctx, organizationID)
+	current, err := service.repository.OrgRefRoleIDs(ctx, organizationID)
 	if err != nil {
 		return false, wrapError(err)
 	}
@@ -1052,7 +1052,7 @@ type PermissionGroupPage struct {
 }
 
 func (service *Service) CreatePermissionGroup(ctx context.Context, name string, sort int) (domain.PermissionGroup, error) {
-	exists, err := service.repository.PermissionGroupNameExists(ctx, name, 0)
+	exists, err := service.repository.GroupNameExists(ctx, name, 0)
 	if err != nil {
 		return domain.PermissionGroup{}, wrapError(err)
 	}
@@ -1078,7 +1078,7 @@ func (service *Service) UpdatePermissionGroup(ctx context.Context, groupID uint,
 		return domain.PermissionGroup{}, NewError(CodeValidationInvalid, nil)
 	}
 	if name != "" {
-		exists, err := service.repository.PermissionGroupNameExists(ctx, name, groupID)
+		exists, err := service.repository.GroupNameExists(ctx, name, groupID)
 		if err != nil {
 			return domain.PermissionGroup{}, wrapError(err)
 		}

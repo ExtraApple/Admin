@@ -38,7 +38,7 @@ func TestRabbitMQMessagingIntegrationDeclaresQuorumTopologyAndConfirmsPublish(t 
 	}
 	_ = channel.Close()
 
-	factory := messagingrabbitmq.NewResilientChannelFactory(func(ctx context.Context) (*amqp.Connection, error) {
+	factory := messagingrabbitmq.NewChannelFactory(func(ctx context.Context) (*amqp.Connection, error) {
 		return platformrabbitmq.OpenContext(ctx, config)
 	}, topology)
 	defer factory.Close()
@@ -90,7 +90,7 @@ func integrationMessagingQueues(consumer string) []string {
 	}
 	queues = append(queues, messagingrabbitmq.DeadLetterQueueName(consumer))
 	for attempt := 2; attempt <= 5; attempt++ {
-		queues = append(queues, messagingrabbitmq.ConsumerDeadLetterAttemptQueueName(consumer, attempt))
+		queues = append(queues, messagingrabbitmq.DLQAttemptQueueName(consumer, attempt))
 	}
 	for attempt := 1; attempt <= 5; attempt++ {
 		queues = append(queues, messagingrabbitmq.RecorderRetryQueueName(consumer, attempt))

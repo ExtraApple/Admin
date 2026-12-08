@@ -47,8 +47,8 @@ type CleanupTaskFunc func(ctx context.Context, now time.Time, batchSize int) Cle
 
 // CleanupMaintenanceStore exposes Messaging-owned retention cleanup queries.
 type CleanupMaintenanceStore interface {
-	CleanupAudienceDeliveries(ctx context.Context, cutoff time.Time, limit int) (int64, error)
-	CleanupFinalConsumerDeadLetters(ctx context.Context, cutoff time.Time, limit int) (int64, error)
+	PurgeDeliveries(ctx context.Context, cutoff time.Time, limit int) (int64, error)
+	PurgeFinalDLQ(ctx context.Context, cutoff time.Time, limit int) (int64, error)
 }
 
 type CleanupRunnerConfig struct {
@@ -241,7 +241,7 @@ func (runner *CleanupRunner) RunRound(ctx context.Context) {
 			return CleanupTaskReport{Status: "failed"}
 		}
 		return legacyResult(taskCtx, func(cleanupCtx context.Context) (int64, error) {
-			return runner.store.CleanupAudienceDeliveries(cleanupCtx, now, defaultCleanupLegacyLimit)
+			return runner.store.PurgeDeliveries(cleanupCtx, now, defaultCleanupLegacyLimit)
 		})
 	})
 
@@ -250,7 +250,7 @@ func (runner *CleanupRunner) RunRound(ctx context.Context) {
 			return CleanupTaskReport{Status: "failed"}
 		}
 		return legacyResult(taskCtx, func(cleanupCtx context.Context) (int64, error) {
-			return runner.store.CleanupFinalConsumerDeadLetters(cleanupCtx, now.Add(-defaultFinalDeadLetterRetentionAge), defaultCleanupLegacyLimit)
+			return runner.store.PurgeFinalDLQ(cleanupCtx, now.Add(-defaultFinalDeadLetterRetentionAge), defaultCleanupLegacyLimit)
 		})
 	})
 
@@ -267,7 +267,7 @@ func (runner *CleanupRunner) RunRound(ctx context.Context) {
 				return CleanupTaskReport{Status: "failed"}
 			}
 			result, err := runner.service.PublishDueAnnouncements(taskCtx, now, runner.batchSize, runner.publishScan)
-			return announcementCleanupReport(result, err)
+			return cleanupReport(result, err)
 		})
 	} else if parent.Err() != nil {
 		runTask("publish_due_announcements", defaultCleanupTaskTimeout, func(context.Context) CleanupTaskReport {
@@ -289,7 +289,7 @@ func (runner *CleanupRunner) RunRound(ctx context.Context) {
 			return CleanupTaskReport{Status: "failed"}
 		}
 		result, err := runner.service.ExpireDueAnnouncements(taskCtx, now, runner.batchSize, runner.expireScan)
-		return announcementCleanupReport(result, err)
+		return cleanupReport(result, err)
 	})
 
 	if parent.Err() != nil && errors.Is(parent.Err(), context.DeadlineExceeded) {
@@ -312,7 +312,7 @@ func (runner *CleanupRunner) RunRound(ctx context.Context) {
 	)
 }
 
-func announcementCleanupReport(result AnnouncementMaintenanceResult, err error) CleanupTaskReport {
+func cleanupReport(result AnnouncementMaintenanceResult, err error) CleanupTaskReport {
 	report := CleanupTaskReport{
 		Processed: result.Processed,
 		Succeeded: result.Succeeded,

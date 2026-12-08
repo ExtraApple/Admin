@@ -65,11 +65,12 @@ func TestMinIOMessageImageCleanupRecovery(t *testing.T) {
 	if err := db.AutoMigrate(files.Models()...); err != nil {
 		t.Fatal(err)
 	}
-	r := adapter.NewRepository(db)
+	filesRepo := adapter.NewRepository(db)
+	r := adapter.NewMessageImageStore(db)
 	provider := storage.NewStore(client)
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	expired := now.Add(-time.Minute)
-	s := application.NewService(application.Dependencies{Repository: r, MessageImages: r, Storage: storageadapter.New(provider), Clock: application.ClockFunc(func() time.Time { return now })})
+	s := application.NewService(application.Dependencies{Repository: filesRepo, MessageImages: r, Storage: storageadapter.New(provider), Clock: application.ClockFunc(func() time.Time { return now })})
 	name := "message-images/" + uuid.NewString() + ".png"
 	for _, bucket := range []string{original, cold} {
 		if _, err := provider.Put(ctx, storage.PutInput{Bucket: bucket, Name: name, Reader: bytes.NewReader([]byte("image")), Size: 5, ContentType: "image/png"}); err != nil {
@@ -85,7 +86,7 @@ func TestMinIOMessageImageCleanupRecovery(t *testing.T) {
 	if result.Status != "failed" {
 		t.Fatalf("missing bucket treated as absent object: %+v", result)
 	}
-	jobs, err := r.FindMessageImageCleanupRetries(ctx, now.Add(time.Hour), application.CleanupCursor{UpperID: result.CleanupJobID}, 1)
+	jobs, err := r.FindCleanupRetries(ctx, now.Add(time.Hour), application.CleanupCursor{UpperID: result.CleanupJobID}, 1)
 	if err != nil || len(jobs) != 1 || jobs[0].Bucket != original {
 		t.Fatalf("lost location: %+v %v", jobs, err)
 	}
@@ -104,7 +105,7 @@ func TestMinIOMessageImageCleanupRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	denied := application.NewService(application.Dependencies{Repository: r, MessageImages: r, Storage: storageadapter.New(storage.NewStore(anonymous)), Clock: application.ClockFunc(func() time.Time { return now })})
+	denied := application.NewService(application.Dependencies{Repository: filesRepo, MessageImages: r, Storage: storageadapter.New(storage.NewStore(anonymous)), Clock: application.ClockFunc(func() time.Time { return now })})
 	file.ID = 0
 	file.ObjectName = "message-images/" + uuid.NewString() + ".png"
 	if _, err := provider.Put(ctx, storage.PutInput{Bucket: original, Name: file.ObjectName, Reader: bytes.NewReader([]byte("keep")), Size: 4}); err != nil {
@@ -124,8 +125,8 @@ func TestMinIOMessageImageCleanupRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	slow := application.NewService(application.Dependencies{Repository: r, MessageImages: r, Storage: storageadapter.New(storage.NewStore(slowClient)), Clock: application.ClockFunc(func() time.Time { return now })})
-	jobs, err = r.FindMessageImageCleanupRetries(ctx, now.Add(time.Hour), application.CleanupCursor{UpperID: result.CleanupJobID}, 1)
+	slow := application.NewService(application.Dependencies{Repository: filesRepo, MessageImages: r, Storage: storageadapter.New(storage.NewStore(slowClient)), Clock: application.ClockFunc(func() time.Time { return now })})
+	jobs, err = r.FindCleanupRetries(ctx, now.Add(time.Hour), application.CleanupCursor{UpperID: result.CleanupJobID}, 1)
 	if err != nil || len(jobs) != 1 {
 		t.Fatalf("denied job lost: %+v %v", jobs, err)
 	}
@@ -139,7 +140,7 @@ func TestMinIOMessageImageCleanupRecovery(t *testing.T) {
 	if _, err := provider.Stat(ctx, original, file.ObjectName); err != nil {
 		t.Fatal("timeout lost object")
 	}
-	jobs, err = r.FindMessageImageCleanupRetries(ctx, now.Add(time.Hour), application.CleanupCursor{UpperID: result.CleanupJobID}, 1)
+	jobs, err = r.FindCleanupRetries(ctx, now.Add(time.Hour), application.CleanupCursor{UpperID: result.CleanupJobID}, 1)
 	if err != nil || len(jobs) != 1 || jobs[0].RetryCount != 1 {
 		t.Fatalf("timeout lost recovery: %+v %v", jobs, err)
 	}

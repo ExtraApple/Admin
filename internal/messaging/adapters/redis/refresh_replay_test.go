@@ -7,7 +7,7 @@ import (
 )
 
 func TestParseRefreshStreamMessageUsesDurableEntryIDAsCursor(t *testing.T) {
-	event, err := parseRefreshStreamMessage(goredis.XMessage{ID: "1724461324000-1", Values: map[string]any{"event_id": "event-2", "message_copy_id": "42", "aggregate_version": "4"}}, 7)
+	event, err := parseStreamMessage(goredis.XMessage{ID: "1724461324000-1", Values: map[string]any{"event_id": "event-2", "message_copy_id": "42", "aggregate_version": "4"}}, 7)
 	if err != nil {
 		t.Fatalf("parseRefreshStreamMessage() = %v", err)
 	}

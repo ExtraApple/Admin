@@ -30,7 +30,7 @@ func orgInternal() httpresponse.ErrorDefinition {
 func orgPermissionDenied() httpresponse.ErrorDefinition {
 	return httpresponse.ErrorDefinition{Owner: "organization", Code: "ORG_PERMISSION_DENIED", Status: http.StatusForbidden, Message: "organization operation is not permitted"}
 }
-func classifyOrganizationError(err error) httpresponse.ErrorDefinition {
+func classifyError(err error) httpresponse.ErrorDefinition {
 	if code, ok := CodeOf(err); ok {
 		switch code {
 		case CodeNotFound:
@@ -49,5 +49,5 @@ func classifyOrganizationError(err error) httpresponse.ErrorDefinition {
 }
 func organizationSuccess(c *gin.Context, data any) { httpresponse.WriteSuccess(c, http.StatusOK, data) }
 func organizationError(c *gin.Context, err error) {
-	httpresponse.WriteError(c, classifyOrganizationError(err), err, nil)
+	httpresponse.WriteError(c, classifyError(err), err, nil)
 }

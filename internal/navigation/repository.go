@@ -35,7 +35,7 @@ type Repository interface {
 	MenuIDsByAPIIDs(context.Context, []uint, bool) ([]uint, error)
 	ReplaceMenuAPIs(context.Context, uint, []uint) error
 	DeleteMenuAPIsByAPI(context.Context, uint) error
-	UpdateMenusPermissionCode(context.Context, []uint, string) error
+	UpdateMenusPermCode(context.Context, []uint, string) error
 	CountPermissionCode(context.Context, string) (int64, error)
 }
 
@@ -281,7 +281,7 @@ func (repository *GORMRepository) ReplaceMenuAPIs(ctx context.Context, menuID ui
 func (repository *GORMRepository) DeleteMenuAPIsByAPI(ctx context.Context, apiID uint) error {
 	return repository.connection(ctx).Where("api_id = ?", apiID).Delete(&MenuAPIModel{}).Error
 }
-func (repository *GORMRepository) UpdateMenusPermissionCode(ctx context.Context, ids []uint, code string) error {
+func (repository *GORMRepository) UpdateMenusPermCode(ctx context.Context, ids []uint, code string) error {
 	ids = uniqueUintIDs(ids)
 	if len(ids) == 0 {
 		return nil

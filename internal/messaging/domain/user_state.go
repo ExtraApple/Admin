@@ -9,9 +9,9 @@ type MessageUserState struct {
 	ReadAt    *time.Time
 }
 
-var ErrMessageUserStateInvalid = errMessageUserStateInvalid()
+var ErrMessageUserStateInvalid = errUserStateInvalid()
 
-func errMessageUserStateInvalid() error {
+func errUserStateInvalid() error {
 	return &messageUserStateError{}
 }
 
@@ -35,6 +35,6 @@ func ValidateMessageUserState(state MessageUserState) error {
 	}
 }
 
-func ShouldInitializeMessageUnread(publishedAt, audienceEnteredAt time.Time) bool {
+func NeedsInitialUnread(publishedAt, audienceEnteredAt time.Time) bool {
 	return !publishedAt.Before(audienceEnteredAt)
 }

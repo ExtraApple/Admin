@@ -20,7 +20,7 @@ func apiMetaValidation() httpresponse.ErrorDefinition {
 func apiMetaInternal() httpresponse.ErrorDefinition {
 	return httpresponse.ErrorDefinition{Owner: "apimetadata", Code: "API_META_INTERNAL_ERROR", Status: http.StatusInternalServerError, Message: "api metadata operation failed"}
 }
-func apiMetaPermissionNotConfigured() httpresponse.ErrorDefinition {
+func errPermNotConfigured() httpresponse.ErrorDefinition {
 	return httpresponse.ErrorDefinition{Owner: "apimetadata", Code: "API_META_PERMISSION_NOT_CONFIGURED", Status: http.StatusForbidden, Message: "api permission policy is not configured"}
 }
 func apiMetaDisabled() httpresponse.ErrorDefinition {
@@ -43,7 +43,7 @@ func classifyAPIMetaError(err error) httpresponse.ErrorDefinition {
 		case application.CodeValidationInvalid:
 			return apiMetaValidation()
 		case application.CodePermissionNotConfigured:
-			return apiMetaPermissionNotConfigured()
+			return errPermNotConfigured()
 		case application.CodeDisabled:
 			return apiMetaDisabled()
 		case application.CodePermissionMissing:
@@ -65,6 +65,6 @@ func apiMetaSuccess(c *gin.Context, data any) {
 	httpresponse.WriteSuccess(c, http.StatusOK, data)
 }
 
-func PermissionErrorDefinitions() []httpresponse.ErrorDefinition {
-	return []httpresponse.ErrorDefinition{apiMetaPermissionNotConfigured(), apiMetaDisabled(), apiMetaPermissionMissing(), apiMetaPermissionDenied(), apiMetaInternal()}
+func PermErrorDefinitions() []httpresponse.ErrorDefinition {
+	return []httpresponse.ErrorDefinition{errPermNotConfigured(), apiMetaDisabled(), apiMetaPermissionMissing(), apiMetaPermissionDenied(), apiMetaInternal()}
 }

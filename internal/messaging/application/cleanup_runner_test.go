@@ -20,13 +20,13 @@ type cleanupStoreSpy struct {
 	deadLetterErr    error
 }
 
-func (spy *cleanupStoreSpy) CleanupAudienceDeliveries(_ context.Context, cutoff time.Time, limit int) (int64, error) {
+func (spy *cleanupStoreSpy) PurgeDeliveries(_ context.Context, cutoff time.Time, limit int) (int64, error) {
 	spy.audienceCutoff = cutoff
 	spy.audienceLimit = limit
 	return spy.audienceRemoved, spy.audienceErr
 }
 
-func (spy *cleanupStoreSpy) CleanupFinalConsumerDeadLetters(_ context.Context, cutoff time.Time, limit int) (int64, error) {
+func (spy *cleanupStoreSpy) PurgeFinalDLQ(_ context.Context, cutoff time.Time, limit int) (int64, error) {
 	spy.deadLetterCutoff = cutoff
 	spy.deadLetterLimit = limit
 	return spy.deadLetterCount, spy.deadLetterErr
@@ -39,7 +39,7 @@ func TestCleanupRunnerRunsLegacyLimitsAndSkipsPublishWhenBrokerUnconfigured(t *t
 	imageCalls := 0
 	runner := application.NewCleanupRunner(application.CleanupRunnerConfig{
 		Store:            store,
-		Logger:           application.NewAllowlistedRuntimeLogger(sink),
+		Logger:           application.NewAllowlistLogger(sink),
 		WorkerID:         "worker-cleanup-test",
 		BatchSize:        20,
 		BrokerConfigured: false,

@@ -171,11 +171,11 @@ func (capability navigationAuthorizationCapability) EnsurePermission(ctx context
 func (capability navigationAuthorizationCapability) MergePermissionRoles(ctx context.Context, fromID, toID uint) error {
 	return capability.repository.MergePermissionRoles(ctx, fromID, toID)
 }
-func (capability navigationAuthorizationCapability) PermissionHasRoleReferences(ctx context.Context, permissionID uint) (bool, error) {
-	return capability.repository.PermissionHasRoleReferences(ctx, permissionID)
+func (capability navigationAuthorizationCapability) PermissionUsedByRoles(ctx context.Context, permissionID uint) (bool, error) {
+	return capability.repository.PermissionUsedByRoles(ctx, permissionID)
 }
 func (capability navigationAuthorizationCapability) DeletePermission(ctx context.Context, permissionID uint) error {
-	return capability.repository.DeletePermissionForNavigation(ctx, permissionID)
+	return capability.repository.DeleteNavPermission(ctx, permissionID)
 }
 func (capability navigationAuthorizationCapability) IncrementAccessVersions(ctx context.Context, userIDs []uint) error {
 	return capability.versions.Increment(ctx, userIDs)
@@ -208,8 +208,8 @@ func (coordinator apiNavigationCoordinator) ExistingPermissionCodes(ctx context.
 func (coordinator apiNavigationCoordinator) ChangeAPIPermissionCode(ctx context.Context, apiID uint, code string, update func(context.Context) error) error {
 	return apiCoordinatorError(coordinator.navigation.ChangeAPIPermissionCode(ctx, apiID, code, update))
 }
-func (coordinator apiNavigationCoordinator) ChangeAPIPermissionCodeWithGuard(ctx context.Context, apiID uint, code string, guard func(context.Context) error, update func(context.Context) error) error {
-	return apiCoordinatorError(coordinator.navigation.ChangeAPIPermissionCodeWithGuard(ctx, apiID, code, guard, update))
+func (coordinator apiNavigationCoordinator) ChangeAPICodeGuarded(ctx context.Context, apiID uint, code string, guard func(context.Context) error, update func(context.Context) error) error {
+	return apiCoordinatorError(coordinator.navigation.ChangeAPICodeGuarded(ctx, apiID, code, guard, update))
 }
 func (coordinator apiNavigationCoordinator) DeleteAPI(ctx context.Context, apiID uint, deleteAPI func(context.Context) error) error {
 	return apiCoordinatorError(coordinator.navigation.DeleteAPI(ctx, apiID, deleteAPI))
@@ -240,8 +240,8 @@ func (coordinator apiNavigationCoordinator) GenerateMenuButton(ctx context.Conte
 	menu, err := coordinator.navigation.GenerateMenuButton(ctx, apiID, parentID, name, sort)
 	return apiapplication.Button{ID: menu.ID, ParentID: menu.ParentID, Name: menu.Name, Path: menu.Path, Component: menu.Component, Icon: menu.Icon, PermissionCode: menu.PermissionCode, Sort: menu.Sort, Type: menu.Type, Status: menu.Status}, err
 }
-func (coordinator apiNavigationCoordinator) GenerateMenuButtonWithGuard(ctx context.Context, apiID, parentID uint, name string, sort int, guard func(context.Context) error) (apiapplication.Button, error) {
-	menu, err := coordinator.navigation.GenerateMenuButtonWithGuard(ctx, apiID, parentID, name, sort, guard)
+func (coordinator apiNavigationCoordinator) CreateButtonGuarded(ctx context.Context, apiID, parentID uint, name string, sort int, guard func(context.Context) error) (apiapplication.Button, error) {
+	menu, err := coordinator.navigation.CreateButtonGuarded(ctx, apiID, parentID, name, sort, guard)
 	return apiapplication.Button{ID: menu.ID, ParentID: menu.ParentID, Name: menu.Name, Path: menu.Path, Component: menu.Component, Icon: menu.Icon, PermissionCode: menu.PermissionCode, Sort: menu.Sort, Type: menu.Type, Status: menu.Status}, err
 }
 

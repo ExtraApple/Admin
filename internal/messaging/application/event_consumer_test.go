@@ -37,7 +37,7 @@ func (store consumerMessageStoreFake) ListAudienceRules(context.Context, uint) (
 func (store consumerMessageStoreFake) DeleteDraftMessage(context.Context, uint, uint64) (bool, error) {
 	panic("unused")
 }
-func (store consumerMessageStoreFake) ListAudienceRulesByMessageIDs(context.Context, []uint) (map[uint][]domain.AudienceRule, error) {
+func (store consumerMessageStoreFake) AudienceRulesByMsgIDs(context.Context, []uint) (map[uint][]domain.AudienceRule, error) {
 	panic("unused")
 }
 
@@ -49,7 +49,7 @@ type consumerOrganizationFake struct {
 func (organization consumerOrganizationFake) Memberships(context.Context, uint) ([]application.OrganizationMembership, error) {
 	return nil, nil
 }
-func (organization consumerOrganizationFake) DescendantOrganizationIDs(context.Context, []uint) ([]uint, error) {
+func (organization consumerOrganizationFake) DescendantIDs(context.Context, []uint) ([]uint, error) {
 	return nil, nil
 }
 func (organization consumerOrganizationFake) MemberUserIDs(_ context.Context, organizationID uint) ([]uint, error) {
@@ -107,7 +107,7 @@ func hasConsumerSnapshotTransactionMarker(ctx context.Context) bool {
 func (store *consumerStoreFake) ClaimEventConsumption(context.Context, application.EventConsumptionClaim) (application.EventConsumption, bool, error) {
 	return store.claim, store.acquired, nil
 }
-func (store *consumerStoreFake) RenewEventConsumptionLease(_ context.Context, _ application.EventConsumptionLease) (bool, error) {
+func (store *consumerStoreFake) RenewConsumeLease(_ context.Context, _ application.EventConsumptionLease) (bool, error) {
 	store.renewCalls++
 	if store.failRenewAt > 0 && store.renewCalls >= store.failRenewAt {
 		return false, nil
@@ -115,12 +115,12 @@ func (store *consumerStoreFake) RenewEventConsumptionLease(_ context.Context, _ 
 	return true, nil
 }
 
-func (store *consumerStoreFake) ResetIncompleteAudienceSnapshot(context.Context, application.EventConsumptionLease) (bool, error) {
+func (store *consumerStoreFake) ResetAudienceSnapshot(context.Context, application.EventConsumptionLease) (bool, error) {
 	store.resetCalls++
 	store.snapshotUserIDs = nil
 	return true, nil
 }
-func (store *consumerStoreFake) PersistAudienceDeliveryBatch(ctx context.Context, batch application.AudienceDeliveryBatch) (bool, error) {
+func (store *consumerStoreFake) SaveDeliveryBatch(ctx context.Context, batch application.AudienceDeliveryBatch) (bool, error) {
 	store.persistContexts = append(store.persistContexts, ctx)
 	if store.failPersistAt > 0 && len(store.persistContexts) >= store.failPersistAt {
 		if store.persistErr == nil {
@@ -132,7 +132,7 @@ func (store *consumerStoreFake) PersistAudienceDeliveryBatch(ctx context.Context
 	return true, nil
 }
 
-func (store *consumerStoreFake) DiscardAudienceDeliverySnapshot(context.Context, application.EventConsumptionLease) (bool, error) {
+func (store *consumerStoreFake) DiscardAudienceSnapshot(context.Context, application.EventConsumptionLease) (bool, error) {
 	store.discardCalls++
 	store.batches = nil
 	return true, nil
@@ -142,7 +142,7 @@ func (store *consumerStoreFake) FailEventConsumption(_ context.Context, failure 
 	return true, nil
 }
 
-func (store *consumerStoreFake) MarkAudienceSnapshotComplete(ctx context.Context, _ application.EventConsumptionLease) (bool, error) {
+func (store *consumerStoreFake) CompleteAudienceSnapshot(ctx context.Context, _ application.EventConsumptionLease) (bool, error) {
 	store.completeContexts = append(store.completeContexts, ctx)
 	store.marked++
 	store.claim.SnapshotComplete = true
@@ -152,10 +152,10 @@ func (store *consumerStoreFake) FinalizeEventConsumption(_ context.Context, _ ap
 	store.completion = application.EventConsumptionFinalization{Status: domain.EventConsumptionStatusCompleted, Completed: true}
 	return store.completion, nil
 }
-func (store *consumerStoreFake) ListAudienceDeliveryUserIDs(context.Context, string, string) ([]uint, error) {
+func (store *consumerStoreFake) DeliveryUserIDs(context.Context, string, string) ([]uint, error) {
 	return append([]uint(nil), store.snapshotUserIDs...), nil
 }
-func (store *consumerStoreFake) CleanupAudienceDeliveries(context.Context, time.Time, int) (int64, error) {
+func (store *consumerStoreFake) PurgeDeliveries(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }
 

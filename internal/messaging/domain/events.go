@@ -179,7 +179,7 @@ func MarkConsumerDLQReplayed(deadLetter *ConsumerDeadLetter, workerID string, fe
 	return nil
 }
 
-func ReopenConsumerDLQAfterFailure(deadLetter *ConsumerDeadLetter, failureCode string) error {
+func ReopenDLQOnFailure(deadLetter *ConsumerDeadLetter, failureCode string) error {
 	if deadLetter == nil || deadLetter.Status != ConsumerDLQStatusReplayed || failureCode == "" {
 		return ErrConsumerDLQInvalid
 	}

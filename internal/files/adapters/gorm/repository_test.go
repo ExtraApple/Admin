@@ -69,12 +69,13 @@ func TestRepositoryExcludesMessageImagesFromOrdinaryFileList(t *testing.T) {
 		t.Fatalf("migrate Files models: %v", err)
 	}
 	repository := gormadapter.NewRepository(db)
+	images := gormadapter.NewMessageImageStore(db)
 	managed := domain.File{Name: "report.pdf", Bucket: "files", ObjectName: "report.pdf", ContentType: "application/pdf", Purpose: string(uploadsecurity.PurposeManagedFile), ValidationStatus: domain.ValidationStatusValidated}
 	if err := repository.Create(context.Background(), &managed); err != nil {
 		t.Fatalf("create managed file: %v", err)
 	}
 	image := domain.File{Name: "notice.png", Bucket: "files", ObjectName: "message-images/notice.png", ContentType: "image/png", Purpose: string(uploadsecurity.PurposeMessageImage), ValidationStatus: domain.ValidationStatusValidated}
-	if err := repository.CreateMessageImage(context.Background(), &image); err != nil {
+	if err := images.CreateMessageImage(context.Background(), &image); err != nil {
 		t.Fatalf("create message image: %v", err)
 	}
 	list, total, err := repository.List(context.Background(), 1, 10, "")
@@ -88,8 +89,9 @@ func TestRepositoryHidesMessageImagesFromOrdinaryFindByID(t *testing.T) {
 		t.Fatalf("migrate Files models: %v", err)
 	}
 	repository := gormadapter.NewRepository(db)
+	images := gormadapter.NewMessageImageStore(db)
 	image := domain.File{Name: "notice.png", Bucket: "files", ObjectName: "message-images/notice.png", ContentType: "image/png", Purpose: string(uploadsecurity.PurposeMessageImage), ValidationStatus: domain.ValidationStatusValidated}
-	if err := repository.CreateMessageImage(context.Background(), &image); err != nil {
+	if err := images.CreateMessageImage(context.Background(), &image); err != nil {
 		t.Fatalf("create message image: %v", err)
 	}
 	if _, err := repository.FindByID(context.Background(), image.ID); err != application.ErrFileNotFound {
@@ -102,7 +104,7 @@ func TestRepositoryListsBoundValidatedMessageImageIDsInAscendingOrder(t *testing
 	if err := db.AutoMigrate(files.Models()...); err != nil {
 		t.Fatalf("migrate Files models: %v", err)
 	}
-	repository := gormadapter.NewRepository(db)
+	repository := gormadapter.NewMessageImageStore(db)
 	ctx := context.Background()
 
 	empty, err := repository.ListBoundMessageImageIDs(ctx, []string{"", ""})

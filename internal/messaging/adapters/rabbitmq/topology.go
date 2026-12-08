@@ -42,7 +42,7 @@ func DeadLetterQueueName(consumer string) string {
 	return ConsumerQueueName(consumer) + ".dlq"
 }
 
-func ConsumerDeadLetterAttemptQueueName(consumer string, attempt int) string {
+func DLQAttemptQueueName(consumer string, attempt int) string {
 	if attempt <= 1 {
 		return DeadLetterQueueName(consumer)
 	}
@@ -65,7 +65,7 @@ func RecorderRetryRoutingKey(consumer string, attempt int) string {
 	return "consumer." + consumer + ".recorder.retry." + strconv.Itoa(attempt)
 }
 
-func RecorderAttemptRoutingKey(consumer string, attempt int) string {
+func RecorderAttemptKey(consumer string, attempt int) string {
 	return "consumer." + consumer + ".recorder." + strconv.Itoa(attempt)
 }
 
@@ -147,7 +147,7 @@ func DeclareTopology(channel TopologyChannel, topology Topology) error {
 		return fmt.Errorf("bind dead-letter queue: %w", err)
 	}
 	for attempt := 2; attempt <= len(topology.RetryDelays); attempt++ {
-		queueName := ConsumerDeadLetterAttemptQueueName(topology.Consumer, attempt)
+		queueName := DLQAttemptQueueName(topology.Consumer, attempt)
 		if _, err := channel.QueueDeclare(queueName, true, false, false, false, amqp.Table{
 			"x-queue-type":              "quorum",
 			"x-dead-letter-exchange":    RecorderRetryExchange,
@@ -155,14 +155,14 @@ func DeclareTopology(channel TopologyChannel, topology Topology) error {
 		}); err != nil {
 			return fmt.Errorf("declare Consumer dead-letter recorder queue %d: %w", attempt, err)
 		}
-		if err := channel.QueueBind(queueName, RecorderAttemptRoutingKey(topology.Consumer, attempt), DeadLetterExchange, false, nil); err != nil {
+		if err := channel.QueueBind(queueName, RecorderAttemptKey(topology.Consumer, attempt), DeadLetterExchange, false, nil); err != nil {
 			return fmt.Errorf("bind Consumer dead-letter recorder queue %d: %w", attempt, err)
 		}
 	}
 	for attempt, delay := range topology.RetryDelays {
 		queueName := RecorderRetryQueueName(topology.Consumer, attempt+1)
 		nextExchange := DeadLetterExchange
-		nextRoutingKey := RecorderAttemptRoutingKey(topology.Consumer, attempt+2)
+		nextRoutingKey := RecorderAttemptKey(topology.Consumer, attempt+2)
 		if attempt+1 == len(topology.RetryDelays) {
 			nextExchange = RecorderAlertExchange
 			nextRoutingKey = "consumer." + topology.Consumer

@@ -14,14 +14,14 @@ type authorizationOverviewSnapshot struct {
 }
 
 func (service *Service) GetAuthorizationOverview(ctx context.Context, operatorID uint) (AuthorizationOverview, error) {
-	snapshot, err := service.readAuthorizationOverviewSnapshot(ctx, operatorID)
+	snapshot, err := service.readOverviewSnapshot(ctx, operatorID)
 	if err != nil {
 		return AuthorizationOverview{}, err
 	}
 	risks := buildAuthorizationRisks(snapshot.facts, snapshot.scope)
 	return AuthorizationOverview{
-		Scope:   authorizationOverviewScopeResult(snapshot),
-		Summary: buildAuthorizationSummary(snapshot.facts, snapshot.scope),
+		Scope:   overviewScopeResult(snapshot),
+		Summary: buildOverviewSummary(snapshot.facts, snapshot.scope),
 		Risks: AuthorizationRiskSummary{
 			Items:   cloneAuthorizationRisks(limitAuthorizationRisks(risks, authorizationOverviewRiskLimit)),
 			Total:   int64(len(risks)),
@@ -31,32 +31,32 @@ func (service *Service) GetAuthorizationOverview(ctx context.Context, operatorID
 	}, nil
 }
 
-func authorizationOverviewScopeResult(snapshot authorizationOverviewSnapshot) AuthorizationOverviewScope {
+func overviewScopeResult(snapshot authorizationOverviewSnapshot) AuthorizationOverviewScope {
 	return AuthorizationOverviewScope{DataScope: snapshot.scope.DataScope, OrganizationCount: len(snapshot.facts.Organizations)}
 }
 
 func (service *Service) ListAuthorizationRisks(ctx context.Context, operatorID uint, request AuthorizationRiskListRequest) (AuthorizationRiskPage, error) {
-	if err := validateAuthorizationRiskListRequest(request); err != nil {
+	if err := validateRiskQuery(request); err != nil {
 		return AuthorizationRiskPage{}, err
 	}
-	request = normalizeAuthorizationRiskListRequest(request)
-	snapshot, err := service.readAuthorizationOverviewSnapshot(ctx, operatorID)
+	request = normalizeRiskQuery(request)
+	snapshot, err := service.readOverviewSnapshot(ctx, operatorID)
 	if err != nil {
 		return AuthorizationRiskPage{}, err
 	}
 	risks := filterAuthorizationRisks(buildAuthorizationRisks(snapshot.facts, snapshot.scope), request)
 	start := (request.Page - 1) * request.Size
 	if start >= len(risks) {
-		return AuthorizationRiskPage{Scope: authorizationOverviewScopeResult(snapshot), List: []AuthorizationRisk{}, Total: int64(len(risks)), Page: request.Page, Size: request.Size}, nil
+		return AuthorizationRiskPage{Scope: overviewScopeResult(snapshot), List: []AuthorizationRisk{}, Total: int64(len(risks)), Page: request.Page, Size: request.Size}, nil
 	}
 	end := start + request.Size
 	if end > len(risks) {
 		end = len(risks)
 	}
-	return AuthorizationRiskPage{Scope: authorizationOverviewScopeResult(snapshot), List: cloneAuthorizationRisks(risks[start:end]), Total: int64(len(risks)), Page: request.Page, Size: request.Size}, nil
+	return AuthorizationRiskPage{Scope: overviewScopeResult(snapshot), List: cloneAuthorizationRisks(risks[start:end]), Total: int64(len(risks)), Page: request.Page, Size: request.Size}, nil
 }
 
-func (service *Service) readAuthorizationOverviewSnapshot(ctx context.Context, operatorID uint) (authorizationOverviewSnapshot, error) {
+func (service *Service) readOverviewSnapshot(ctx context.Context, operatorID uint) (authorizationOverviewSnapshot, error) {
 	if service.overviewNavigation == nil || service.overviewOrganizations == nil || service.users == nil {
 		return authorizationOverviewSnapshot{}, NewError(CodeInternalError, nil)
 	}
@@ -82,11 +82,11 @@ func (service *Service) readAuthorizationOverviewSnapshot(ctx context.Context, o
 			User:         userScope,
 			Organization: organizationScope,
 		}
-		facts, err := service.readAuthorizationOverviewFacts(tx, overviewScope)
+		facts, err := service.readOverviewFacts(tx, overviewScope)
 		if err != nil {
 			return err
 		}
-		facts = restrictAuthorizationOverviewFacts(facts.ensureArrays(), overviewScope)
+		facts = restrictOverviewFacts(facts.ensureArrays(), overviewScope)
 		snapshot = authorizationOverviewSnapshot{scope: overviewScope, facts: facts}
 		return nil
 	})
@@ -99,7 +99,7 @@ func (service *Service) readAuthorizationOverviewSnapshot(ctx context.Context, o
 	return authorizationOverviewSnapshot{}, NewError(CodeInternalError, err)
 }
 
-func (service *Service) readAuthorizationOverviewFacts(ctx context.Context, scope AuthorizationOverviewScope) (AuthorizationOverviewFacts, error) {
+func (service *Service) readOverviewFacts(ctx context.Context, scope AuthorizationOverviewScope) (AuthorizationOverviewFacts, error) {
 	userIDs, err := service.overviewVisibleUserIDs(ctx, scope.User)
 	if err != nil {
 		return AuthorizationOverviewFacts{}, err
@@ -186,7 +186,7 @@ func (service *Service) readAuthorizationOverviewFacts(ctx context.Context, scop
 		}
 	}
 
-	organizationFacts, visibleOrganizationIDs, err := service.overviewVisibleOrganizations(ctx, scope.Organization)
+	organizationFacts, visibleOrganizationIDs, err := service.overviewVisibleOrgs(ctx, scope.Organization)
 	if err != nil {
 		return AuthorizationOverviewFacts{}, err
 	}
@@ -232,7 +232,7 @@ func (service *Service) overviewVisibleUserIDs(ctx context.Context, scope domain
 	return uniqueOverviewIDs(ids), nil
 }
 
-func (service *Service) overviewVisibleOrganizations(ctx context.Context, scope domain.OrganizationScope) ([]AuthorizationOverviewOrganizationFact, []uint, error) {
+func (service *Service) overviewVisibleOrgs(ctx context.Context, scope domain.OrganizationScope) ([]AuthorizationOverviewOrganizationFact, []uint, error) {
 	var summaries []OverviewOrganizationSummary
 	var err error
 	if scope.All {
@@ -301,7 +301,7 @@ func dataScopeRank(scope domain.DataScope) int {
 		return 0
 	}
 }
-func restrictAuthorizationOverviewFacts(facts AuthorizationOverviewFacts, scope AuthorizationOverviewScope) AuthorizationOverviewFacts {
+func restrictOverviewFacts(facts AuthorizationOverviewFacts, scope AuthorizationOverviewScope) AuthorizationOverviewFacts {
 	visibleUsers := make(map[uint]struct{}, len(facts.Users))
 	for _, user := range facts.Users {
 		if scope.User.All || containsOverviewID(scope.User.UserIDs, user.User.ID) {
@@ -361,7 +361,7 @@ func restrictAuthorizationOverviewFacts(facts AuthorizationOverviewFacts, scope 
 	return facts
 }
 
-func buildAuthorizationSummary(facts AuthorizationOverviewFacts, scope AuthorizationOverviewScope) AuthorizationOverviewSummary {
+func buildOverviewSummary(facts AuthorizationOverviewFacts, scope AuthorizationOverviewScope) AuthorizationOverviewSummary {
 	facts = facts.ensureArrays()
 	roles := AuthorizationOverviewCount{Total: len(facts.Roles)}
 	for _, role := range facts.Roles {
@@ -457,7 +457,7 @@ func buildAuthorizationRisks(facts AuthorizationOverviewFacts, scope Authorizati
 			Resource: RiskResourceRole, ResourceID: role.ID, ResourceName: role.Name,
 			IssueCount: issueCount, IssueKinds: kinds,
 			PotentiallyAffectedUsers:         len(userIDs),
-			PotentiallyAffectedOrganizations: affectedOrganizationsForRole(role, userIDs, visibleUsers, visibleOrganizations),
+			PotentiallyAffectedOrganizations: affectedOrgsForRole(role, userIDs, visibleUsers, visibleOrganizations),
 			SessionPolicy:                    SessionPolicy{RevalidateOnNextRequest: true},
 		})
 	}
@@ -491,7 +491,7 @@ func buildAuthorizationRisks(facts AuthorizationOverviewFacts, scope Authorizati
 	return risks
 }
 
-func affectedOrganizationsForRole(role AuthorizationOverviewRoleFact, userIDs []uint, users map[uint]AuthorizationOverviewUserFact, visibleOrganizations map[uint]struct{}) int {
+func affectedOrgsForRole(role AuthorizationOverviewRoleFact, userIDs []uint, users map[uint]AuthorizationOverviewUserFact, visibleOrganizations map[uint]struct{}) int {
 	if role.DataScope == string(domain.DataScopeAll) {
 		return len(visibleOrganizations)
 	}

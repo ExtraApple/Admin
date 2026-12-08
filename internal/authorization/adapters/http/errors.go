@@ -30,7 +30,7 @@ func authzInvalidUser() httpresponse.ErrorDefinition {
 	return httpresponse.ErrorDefinition{Owner: "authorization", Code: "AUTHZ_INVALID_USER", Status: http.StatusUnprocessableEntity, Message: "authorization user is invalid"}
 }
 
-func authzPermissionCodeAbsent() httpresponse.ErrorDefinition {
+func errPermCodeAbsent() httpresponse.ErrorDefinition {
 	return httpresponse.ErrorDefinition{Owner: "authorization", Code: "AUTHZ_PERMISSION_CODE_NOT_FOUND", Status: http.StatusUnprocessableEntity, Message: "authorization permission code is missing"}
 }
 

@@ -15,7 +15,7 @@ var ErrNotFound = errors.New("organization not found")
 
 type Repository interface {
 	MemberOrganizationIDs(context.Context, uint) ([]uint, error)
-	CurrentMemberOrganizationIDs(context.Context, uint) ([]uint, error)
+	MemberOrgIDs(context.Context, uint) ([]uint, error)
 	OrganizationParents(context.Context) ([]OrganizationParent, error)
 	LockOrganizationParents(context.Context) ([]OrganizationParent, error)
 	ListUnits(context.Context, int, int, string, *int, OrganizationScope) ([]Unit, int64, error)
@@ -29,8 +29,8 @@ type Repository interface {
 	ChildCount(context.Context, uint) (int64, error)
 	MemberUserIDs(context.Context, uint) ([]uint, error)
 	CurrentMemberUserIDs(context.Context, uint) ([]uint, error)
-	CurrentMemberUserIDsByOrganizations(context.Context, []uint) ([]uint, error)
-	MemberOrganizationMemberships(context.Context, uint) ([]MembershipFact, error)
+	CurrentMembersByOrgs(context.Context, []uint) ([]uint, error)
+	MemberMemberships(context.Context, uint) ([]MembershipFact, error)
 	UserOrganizationFacts(context.Context, []uint) ([]UserOrganizationFact, error)
 	ApplyUserMembershipDelta(context.Context, uint, []uint, []uint) error
 	DeleteMemberships(context.Context, uint) error
@@ -81,7 +81,7 @@ func (repository *gormRepository) MemberOrganizationIDs(ctx context.Context, use
 	return organizationIDs, err
 }
 
-func (repository *gormRepository) CurrentMemberOrganizationIDs(ctx context.Context, userID uint) ([]uint, error) {
+func (repository *gormRepository) MemberOrgIDs(ctx context.Context, userID uint) ([]uint, error) {
 	var ids []uint
 	err := repository.connection(ctx).Model(&Membership{}).
 		Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", userID).
@@ -89,7 +89,7 @@ func (repository *gormRepository) CurrentMemberOrganizationIDs(ctx context.Conte
 	return ids, err
 }
 
-func (repository *gormRepository) MemberOrganizationMemberships(ctx context.Context, userID uint) ([]MembershipFact, error) {
+func (repository *gormRepository) MemberMemberships(ctx context.Context, userID uint) ([]MembershipFact, error) {
 	var records []MembershipFact
 	err := repository.connection(ctx).
 		Model(&Membership{}).
@@ -248,9 +248,9 @@ func (repository *gormRepository) CurrentMemberUserIDs(ctx context.Context, unit
 	return ids, err
 }
 
-// CurrentMemberUserIDsByOrganizations locks only memberships of the supplied
+// CurrentMembersByOrgs locks only memberships of the supplied
 // roots. Avoid DISTINCT so the current read locks the underlying relation rows.
-func (repository *gormRepository) CurrentMemberUserIDsByOrganizations(ctx context.Context, organizationIDs []uint) ([]uint, error) {
+func (repository *gormRepository) CurrentMembersByOrgs(ctx context.Context, organizationIDs []uint) ([]uint, error) {
 	organizationIDs = uniqueIDs(organizationIDs)
 	if len(organizationIDs) == 0 {
 		return []uint{}, nil

@@ -84,7 +84,7 @@ func TestConsumerDLQReplayReopensSameProjectionAndIncrementsCycle(t *testing.T) 
 	if deadLetter.Status != domain.ConsumerDLQStatusReplayed || deadLetter.ReplayCycle != 1 {
 		t.Fatalf("replayed DLQ = %+v", deadLetter)
 	}
-	if err := domain.ReopenConsumerDLQAfterFailure(&deadLetter, "failure-code"); err != nil {
+	if err := domain.ReopenDLQOnFailure(&deadLetter, "failure-code"); err != nil {
 		t.Fatalf("ReopenConsumerDLQAfterFailure() error = %v", err)
 	}
 	if deadLetter.Status != domain.ConsumerDLQStatusPending || deadLetter.ReplayCycle != 2 || deadLetter.LastFailureCode != "failure-code" {

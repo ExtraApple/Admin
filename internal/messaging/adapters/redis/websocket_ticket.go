@@ -39,10 +39,10 @@ func (backend redisWebSocketTicketBackend) Consume(ctx context.Context, key stri
 		return 0, false, fmt.Errorf("Redis client is unavailable")
 	}
 	value, err := backend.client.Eval(ctx, consumeWebSocketTicketLua, []string{key}).Result()
-	return parseConsumedWebSocketTicket(value, err)
+	return parseConsumedTicket(value, err)
 }
 
-func parseConsumedWebSocketTicket(value any, err error) (uint, bool, error) {
+func parseConsumedTicket(value any, err error) (uint, bool, error) {
 	if errors.Is(err, goredis.Nil) || err == nil && value == nil {
 		return 0, false, nil
 	}

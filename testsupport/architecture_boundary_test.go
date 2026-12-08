@@ -1097,3 +1097,225 @@ func architectureProductionGoFiles(t *testing.T, root string) []string {
 	sort.Strings(paths)
 	return paths
 }
+
+const (
+	architectureMaxFunctionNameLength       = 24
+	architectureMaxExemptFunctionNameLength = 28
+)
+
+var architectureLongFunctionNameAllowlist = map[string]string{
+	"internal/messaging/adapters/rabbitmq/recording_failure_router.go:NewRecordingFailureRouter": "matches exported domain type RecordingFailureRouter",
+	"internal/messaging/adapters/redis/refresh_stream.go:NewRefreshStreamPublisher":              "matches exported domain type RefreshStreamPublisher",
+	"internal/messaging/application/websocket_ticket.go:NewWebSocketTicketService":               "matches exported domain type WebSocketTicketService",
+	"internal/platform/httpresponse/response.go:MethodNotAllowedDefinition":                      "matches exported httpresponse.ErrorDefinition convention",
+}
+
+func TestArchitectureProductionFunctionNameLength(t *testing.T) {
+	root := architectureRepositoryRoot(t)
+	paths := architectureProductionGoFiles(t, filepath.Join(root, "internal"))
+	mainFile := filepath.Join(root, "main.go")
+	if _, err := os.Stat(mainFile); err == nil {
+		paths = append(paths, mainFile)
+	}
+	files := make(map[string][]byte, len(paths))
+	for _, path := range paths {
+		relativePath, err := filepath.Rel(root, path)
+		if err != nil {
+			t.Fatalf("resolve relative path for %s: %v", path, err)
+		}
+		source, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", relativePath, err)
+		}
+		files[filepath.ToSlash(relativePath)] = source
+	}
+	violations, err := architectureProductionFunctionNameLengthViolations(files, architectureLongFunctionNameAllowlist)
+	if err != nil {
+		t.Fatalf("scan production function names: %v", err)
+	}
+	for _, violation := range violations {
+		t.Error(violation)
+	}
+}
+
+func TestArchitectureProductionFunctionNameLengthDetection(t *testing.T) {
+	tests := []struct {
+		name          string
+		files         map[string][]byte
+		allowlist     map[string]string
+		wantViolation string
+	}{
+		{
+			name: "names within 24 chars and valid allowlist pass",
+			files: map[string][]byte{
+				"internal/sample/service.go": []byte(`package sample
+type VeryLongEmbeddedInterfaceName interface{}
+type Store interface {
+	VeryLongEmbeddedInterfaceName
+	ExactlyTwentyFourCharFn1()
+}
+type Svc struct{}
+func (Svc) ExactlyTwentyFourCharFn2() {}
+func NewWebSocketTicketService() {}
+`),
+			},
+			allowlist: map[string]string{
+				"internal/sample/service.go:NewWebSocketTicketService": "matches exported domain type WebSocketTicketService",
+			},
+		},
+		{
+			name: "unexempted long top-level function rejected",
+			files: map[string][]byte{
+				"internal/sample/service.go": []byte(`package sample
+func TwentyFiveCharFunctionNam() {}
+`),
+			},
+			wantViolation: "internal/sample/service.go:2 TwentyFiveCharFunctionNam (len=25 > 24)",
+		},
+		{
+			name: "unexempted long receiver method rejected",
+			files: map[string][]byte{
+				"internal/sample/service.go": []byte(`package sample
+type Svc struct{}
+func (Svc) TwentyFiveCharMethodNameX() {}
+`),
+			},
+			wantViolation: "internal/sample/service.go:3 TwentyFiveCharMethodNameX (len=25 > 24)",
+		},
+		{
+			name: "unexempted long interface method rejected",
+			files: map[string][]byte{
+				"internal/sample/contracts.go": []byte(`package sample
+type Store interface {
+	TwentyFiveCharIfaceMethod()
+}
+`),
+			},
+			wantViolation: "internal/sample/contracts.go:3 TwentyFiveCharIfaceMethod (len=25 > 24)",
+		},
+		{
+			name: "exempted entry exceeding 28 chars rejected",
+			files: map[string][]byte{
+				"internal/sample/service.go": []byte(`package sample
+func TwentyNineCharExemptedFuncXYZ() {}
+`),
+			},
+			allowlist: map[string]string{
+				"internal/sample/service.go:TwentyNineCharExemptedFuncXYZ": "too long even for allowlist",
+			},
+			wantViolation: "exceeds exempt limit (len=29 > 28)",
+		},
+		{
+			name: "allowlist entry with empty reason rejected",
+			files: map[string][]byte{
+				"internal/sample/service.go": []byte(`package sample
+func NewWebSocketTicketService() {}
+`),
+			},
+			allowlist: map[string]string{
+				"internal/sample/service.go:NewWebSocketTicketService": "   ",
+			},
+			wantViolation: "allowlist entry requires a non-empty reason",
+		},
+		{
+			name: "stale allowlist entry rejected",
+			files: map[string][]byte{
+				"internal/sample/service.go": []byte(`package sample
+func ShortName() {}
+`),
+			},
+			allowlist: map[string]string{
+				"internal/sample/service.go:RemovedLongFunctionSymbol": "stale",
+			},
+			wantViolation: "stale architectureLongFunctionNameAllowlist entry: internal/sample/service.go:RemovedLongFunctionSymbol",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			violations, err := architectureProductionFunctionNameLengthViolations(tc.files, tc.allowlist)
+			if err != nil {
+				t.Fatalf("parse fixture: %v", err)
+			}
+			if tc.wantViolation == "" {
+				if len(violations) != 0 {
+					t.Fatalf("unexpected violations: %v", violations)
+				}
+				return
+			}
+			for _, violation := range violations {
+				if strings.Contains(violation, tc.wantViolation) {
+					return
+				}
+			}
+			t.Fatalf("violations = %v, want substring %q", violations, tc.wantViolation)
+		})
+	}
+}
+
+func architectureProductionFunctionNameLengthViolations(files map[string][]byte, allowlist map[string]string) ([]string, error) {
+	paths := make([]string, 0, len(files))
+	for relativePath := range files {
+		paths = append(paths, relativePath)
+	}
+	sort.Strings(paths)
+
+	var violations []string
+	seenAllowlist := make(map[string]struct{}, len(allowlist))
+	checkSymbol := func(relativePath string, line int, name string) {
+		if len(name) <= architectureMaxFunctionNameLength {
+			return
+		}
+		key := relativePath + ":" + name
+		reason, allowed := allowlist[key]
+		if !allowed {
+			violations = append(violations, fmt.Sprintf("%s:%d %s (len=%d > %d)", relativePath, line, name, len(name), architectureMaxFunctionNameLength))
+			return
+		}
+		seenAllowlist[key] = struct{}{}
+		if strings.TrimSpace(reason) == "" {
+			violations = append(violations, fmt.Sprintf("%s:%d %s allowlist entry requires a non-empty reason", relativePath, line, name))
+		}
+		if len(name) > architectureMaxExemptFunctionNameLength {
+			violations = append(violations, fmt.Sprintf("%s:%d %s exceeds exempt limit (len=%d > %d)", relativePath, line, name, len(name), architectureMaxExemptFunctionNameLength))
+		}
+	}
+
+	for _, relativePath := range paths {
+		fileSet := token.NewFileSet()
+		parsed, err := parser.ParseFile(fileSet, relativePath, files[relativePath], 0)
+		if err != nil {
+			return nil, fmt.Errorf("parse %s: %w", relativePath, err)
+		}
+		ast.Inspect(parsed, func(node ast.Node) bool {
+			switch typed := node.(type) {
+			case *ast.FuncDecl:
+				if typed.Name != nil {
+					checkSymbol(relativePath, fileSet.Position(typed.Name.Pos()).Line, typed.Name.Name)
+				}
+			case *ast.InterfaceType:
+				if typed.Methods == nil {
+					return true
+				}
+				for _, field := range typed.Methods.List {
+					for _, ident := range field.Names {
+						checkSymbol(relativePath, fileSet.Position(ident.Pos()).Line, ident.Name)
+					}
+				}
+			}
+			return true
+		})
+	}
+
+	allowKeys := make([]string, 0, len(allowlist))
+	for key := range allowlist {
+		allowKeys = append(allowKeys, key)
+	}
+	sort.Strings(allowKeys)
+	for _, key := range allowKeys {
+		if _, ok := seenAllowlist[key]; !ok {
+			violations = append(violations, fmt.Sprintf("stale architectureLongFunctionNameAllowlist entry: %s", key))
+		}
+	}
+	return violations, nil
+}

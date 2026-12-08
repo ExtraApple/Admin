@@ -96,6 +96,6 @@ func (visibility authorizationOrganizationVisibility) CurrentScope(ctx context.C
 	if _, err := visibility.authorization.ProtectedUserIDs(ctx, []uint{operatorID}); err != nil {
 		return organization.OrganizationScope{}, err
 	}
-	scope, err := visibility.authorization.ResolveOrganizationManagementScope(ctx, authdomain.Principal{UserID: operatorID})
+	scope, err := visibility.authorization.ResolveOrgManageScope(ctx, authdomain.Principal{UserID: operatorID})
 	return organization.OrganizationScope{All: scope.All, OrganizationIDs: scope.OrganizationIDs}, err
 }

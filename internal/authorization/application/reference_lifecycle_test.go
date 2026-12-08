@@ -137,7 +137,7 @@ func TestBothRoleScopeEntrypointsReleaseInactiveMemberlessCustomReferences(t *te
 				if err := fixture.service.AssignRoleDataScope(ctx, role.ID, "custom", []uint{unit.ID}); err != nil {
 					t.Fatal(err)
 				}
-				if referenced, err := fixture.service.HasCustomOrganizationReferences(ctx, unit.ID); err != nil || !referenced {
+				if referenced, err := fixture.service.HasCustomOrgRefs(ctx, unit.ID); err != nil || !referenced {
 					t.Fatalf("inactive memberless custom reference = %v, %v", referenced, err)
 				}
 				if ordinaryUpdate {
@@ -151,7 +151,7 @@ func TestBothRoleScopeEntrypointsReleaseInactiveMemberlessCustomReferences(t *te
 				if err != nil || string(actual.DataScope) != scope || len(actual.OrganizationIDs) != 0 {
 					t.Fatalf("scope after exit = %#v, %v", actual, err)
 				}
-				if referenced, err := fixture.service.HasCustomOrganizationReferences(ctx, unit.ID); err != nil || referenced {
+				if referenced, err := fixture.service.HasCustomOrgRefs(ctx, unit.ID); err != nil || referenced {
 					t.Fatalf("released reference = %v, %v", referenced, err)
 				}
 				if err := fixture.service.AssignRoleDataScope(ctx, role.ID, "custom", nil); err == nil {

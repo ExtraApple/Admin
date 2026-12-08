@@ -360,3 +360,32 @@ Messaging 的周期维护轮次编排、后台重试循环、就绪状态机、�
 - **THEN** 适配 SHALL 通过 `organization.ScopeReader` 的无持久化模型值类型方法完成
 - **AND** 适配层 SHALL NOT 引用 `organization.Unit` GORM Model 或直接注入 `organization.Repository`
 
+### Requirement: 后端生产函数与接口命名简洁性及 AST 防回流门禁
+后端生产 Go 代码（`internal/**` 与 `main.go`，排除 `*_test.go`）中的函数、方法及接口方法名称 SHALL 保持简洁、可读并避免包内上下文重复；仓库 SHALL 通过 AST 架构测试对生产函数与接口方法命名长度设置上限，并对极少数确需豁免的合理导出构造器或标准定义采用显式登记制。
+
+#### Scenario: 生产函数与接口方法命名长度上限门禁
+- **WHEN** 架构测试扫描 `internal/**` 与 `main.go` 中的全部生产 Go 文件（排除 `*_test.go`）
+- **THEN** 所有顶层函数声明、类型方法声明及接口方法声明的名称长度 SHALL 不超过 24 个 ASCII 字符
+- **AND** 未在显式豁免表登记的 ≥ 25 字符符号 SHALL 导致架构测试失败，并报告相对文件路径、行号、符号名与实际长度
+
+#### Scenario: 显式豁免表受控且防陈旧与防路由词冲突
+- **WHEN** 某个与领域类型严格配对的导出构造器或标准定义确需超过 24 字符（初始仅限 `NewRefreshStreamPublisher`、`NewWebSocketTicketService`、`NewRecordingFailureRouter`、`MethodNotAllowedDefinition`）
+- **THEN** 该符号 SHALL 显式登记在架构测试豁免表中并附带书面理由，且长度上限 SHALL NOT 超过 28 个字符
+- **AND** 豁免表中若存在已从生产代码删除或改名的陈旧条目，架构测试 SHALL 失败以防止豁免表腐化
+- **AND** 任何新增或重命名后的生产函数与方法 SHALL NOT 触发既有 Gin 路由注册方法名禁令（`GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD`/`OPTIONS`/`Any`/`Match`/`Handle`/`Static`/`StaticFile`/`StaticFS`）
+
+#### Scenario: 消除包内上下文重复与统一项目短词约定
+- **WHEN** 开发者在业务模块内定义生产函数、方法或跨模块 Contract
+- **THEN** 函数或方法名 SHALL 复用包名或接收者提供的上下文，SHALL NOT 重复拼接所属模块或子主题前缀（如 `identity/adapters/http` 错误工厂统一使用 `err*` 而非 `identity*`，`organization` 内不重复 `Organization`，`authorization/application` 总览辅助不重复 `Authorization`）
+- **AND** 跨模块高频概念 SHALL 遵循统一短词约定：`Org`（Organization）、`DLQ`（ConsumerDeadLetter）、`Perm`（Permission）、`Auth`（Authentication）、`Msg`（Message）、`WS`（WebSocket）
+- **AND** 同一包内出现 3 个及以上带长功能前缀的 Functional Option（`With<Feature>*`）时，SHALL 优先合并为单一 `<Feature>Options` 配置结构体（如 `identity/application` 的 `EmailVerifyOptions`）
+
+#### Scenario: 持久化适配器按 Application Contract 对齐以消除方法前缀叠加
+- **WHEN** 模块已在 Application 层分离独立仓储 Contract 且由独立 `Dependencies` 字段注入（如 `files/application` 的 `Repository` 与 `MessageImageRepository`）
+- **THEN** 持久化适配器 SHALL 按 Contract 拆分独立适配器结构体（如 `files/adapters/gorm` 的 `NewRepository` 与 `NewMessageImageStore`），避免单一宽结构体兼任多套仓储职责而为方法叠加冗长前缀
+- **AND** 若多个小接口本就由复合 `application.Repository` 嵌入并供维护任务共用（如 `messaging/application.Repository` 与 `CleanupMaintenanceStore`），适配器 SHALL 保持单一组合结构并通过统一短词收敛方法名，SHALL NOT 仅为缩短命名引入额外桥接包装层
+
+#### Scenario: 内部命名瘦身与适配器重构保持零外部契约漂移
+- **WHEN** 完成后端生产函数重命名、选项结构体化与适配器拆分
+- **THEN** 所有 HTTP/WebSocket 路由（Method、Path、Access Level、Permission Code、审计分类、相对顺序）、HTTP DTO 结构体名称及 OpenAPI Schema 名称 SHALL 保持完全不变
+- **AND** JSON 请求/响应载荷、业务错误码、结构化日志事件名与字段白名单、数据库表与列结构、Redis Key、MinIO Bucket 与 RabbitMQ 队列/路由键名称 SHALL 保持完全不变

@@ -41,7 +41,7 @@ func authnTokenInvalid() httpresponse.ErrorDefinition {
 func identityAccountDisabled() httpresponse.ErrorDefinition {
 	return httpresponse.ErrorDefinition{Owner: "identity", Code: "IDENTITY_ACCOUNT_DISABLED", Status: http.StatusForbidden, Message: "account is disabled"}
 }
-func identityValidationInvalid() httpresponse.ErrorDefinition {
+func errValidationInvalid() httpresponse.ErrorDefinition {
 	return httpresponse.ErrorDefinition{
 		Owner: "identity", Code: "IDENTITY_VALIDATION_INVALID", Status: http.StatusUnprocessableEntity,
 		Message: "request validation failed", DataSchema: reflect.TypeOf(httpresponse.ValidationErrorData{}),
@@ -66,29 +66,29 @@ func identityInternal() httpresponse.ErrorDefinition {
 	return httpresponse.ErrorDefinition{Owner: "identity", Code: "IDENTITY_INTERNAL_ERROR", Status: http.StatusInternalServerError, Message: "identity operation failed"}
 }
 
-func identityEmailVerificationRateLimited() httpresponse.ErrorDefinition {
+func errEmailRateLimited() httpresponse.ErrorDefinition {
 	return httpresponse.ErrorDefinition{Owner: "identity", Code: "IDENTITY_EMAIL_VERIFICATION_RATE_LIMITED", Status: http.StatusTooManyRequests, Message: "email verification requests are temporarily limited", DataSchema: reflect.TypeOf(loginErrorData{})}
 }
 
-func identityEmailVerificationDeliveryFailed() httpresponse.ErrorDefinition {
+func errEmailDeliveryFailed() httpresponse.ErrorDefinition {
 	return httpresponse.ErrorDefinition{Owner: "identity", Code: "IDENTITY_EMAIL_VERIFICATION_DELIVERY_FAILED", Status: http.StatusServiceUnavailable, Message: "email verification delivery is temporarily unavailable"}
 }
 
-func identityEmailVerificationInvalid() httpresponse.ErrorDefinition {
+func errEmailVerifyInvalid() httpresponse.ErrorDefinition {
 	return httpresponse.ErrorDefinition{Owner: "identity", Code: "IDENTITY_EMAIL_VERIFICATION_INVALID", Status: http.StatusUnprocessableEntity, Message: "email verification token is invalid or expired"}
 }
 
-func identityEmailVerificationDisabled() httpresponse.ErrorDefinition {
+func errEmailVerifyDisabled() httpresponse.ErrorDefinition {
 	return httpresponse.ErrorDefinition{Owner: "identity", Code: "IDENTITY_EMAIL_VERIFICATION_DISABLED", Status: http.StatusServiceUnavailable, Message: "email verification delivery is not configured"}
 }
 
-func identityEmailPendingStale() httpresponse.ErrorDefinition {
+func errPendingEmailStale() httpresponse.ErrorDefinition {
 	return httpresponse.ErrorDefinition{Owner: "identity", Code: "IDENTITY_EMAIL_PENDING_STALE", Status: http.StatusConflict, Message: "pending email has changed"}
 }
 
 func identityErrorDefinitions() []httpresponse.ErrorDefinition {
 	return []httpresponse.ErrorDefinition{
-		httpresponse.RequestInvalidDefinition(), authnCaptchaInvalid(), authnCredentialsInvalid(), authnLoginLocked(), authnRefreshInvalid(), authnTokenInvalid(), identityAccountDisabled(), identityValidationInvalid(), identityConflict(), identityPermissionDenied(), identityEmailVerificationRateLimited(), identityEmailVerificationDeliveryFailed(), identityEmailVerificationInvalid(), identityEmailVerificationDisabled(), identityEmailPendingStale(), identityInternal(),
+		httpresponse.RequestInvalidDefinition(), authnCaptchaInvalid(), authnCredentialsInvalid(), authnLoginLocked(), authnRefreshInvalid(), authnTokenInvalid(), identityAccountDisabled(), errValidationInvalid(), identityConflict(), identityPermissionDenied(), errEmailRateLimited(), errEmailDeliveryFailed(), errEmailVerifyInvalid(), errEmailVerifyDisabled(), errPendingEmailStale(), identityInternal(),
 		authnCSRFInvalid(), authnRefreshSuperseded(),
 	}
 }
@@ -127,15 +127,15 @@ func classifyIdentityError(err error) (httpresponse.ErrorDefinition, any) {
 		case application.CodeLoginLocked:
 			return authnLoginLocked(), data
 		case application.CodeEmailVerificationRateLimited:
-			return identityEmailVerificationRateLimited(), data
+			return errEmailRateLimited(), data
 		case application.CodeEmailVerificationDeliveryFailed:
-			return identityEmailVerificationDeliveryFailed(), nil
+			return errEmailDeliveryFailed(), nil
 		case application.CodeEmailVerificationInvalid:
-			return identityEmailVerificationInvalid(), nil
+			return errEmailVerifyInvalid(), nil
 		case application.CodeEmailVerificationDisabled:
-			return identityEmailVerificationDisabled(), nil
+			return errEmailVerifyDisabled(), nil
 		case application.CodeEmailPendingStale:
-			return identityEmailPendingStale(), nil
+			return errPendingEmailStale(), nil
 		case application.CodeRefreshTokenInvalid:
 			return authnRefreshInvalid(), nil
 		case application.CodeRefreshSuperseded:
@@ -145,7 +145,7 @@ func classifyIdentityError(err error) (httpresponse.ErrorDefinition, any) {
 		case application.CodeAccountDisabled:
 			return identityAccountDisabled(), nil
 		case application.CodeValidationInvalid:
-			return identityValidationInvalid(), data
+			return errValidationInvalid(), data
 		case application.CodeConflict:
 			return identityConflict(), nil
 		case application.CodePermissionDenied:
@@ -237,6 +237,6 @@ func avatarEnglishMessage(code string) string {
 	}
 }
 
-func AuthenticationErrorDefinitions() []httpresponse.ErrorDefinition {
+func AuthErrorDefinitions() []httpresponse.ErrorDefinition {
 	return []httpresponse.ErrorDefinition{authnHeaderMissing(), authnHeaderInvalid(), authnTokenInvalid(), identityAccountDisabled()}
 }

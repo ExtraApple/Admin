@@ -17,51 +17,51 @@ const (
 	terminalConsumerRetryAttempt  = 5
 )
 
-type ConsumerFailurePublisher struct {
+type FailurePublisher struct {
 	consumerName string
 	channels     PublisherChannelFactory
 }
 
-func NewConsumerFailurePublisher(consumerName string, channels PublisherChannelFactory) *ConsumerFailurePublisher {
-	return &ConsumerFailurePublisher{consumerName: consumerName, channels: channels}
+func NewFailurePublisher(consumerName string, channels PublisherChannelFactory) *FailurePublisher {
+	return &FailurePublisher{consumerName: consumerName, channels: channels}
 }
 
-func (publisher *ConsumerFailurePublisher) PublishRetry(ctx context.Context, event domain.MessageEvent, attempt int) error {
+func (publisher *FailurePublisher) PublishRetry(ctx context.Context, event domain.MessageEvent, attempt int) error {
 	if attempt < 1 || attempt > terminalConsumerRetryAttempt {
 		return fmt.Errorf("invalid Consumer retry attempt")
 	}
 	return publisher.publish(ctx, RetryExchange, RetryRoutingKey(publisher.consumerName, attempt), event, amqp.Table{RetryAttemptHeader: int32(attempt)})
 }
 
-func (publisher *ConsumerFailurePublisher) PublishDeadLetter(ctx context.Context, event domain.MessageEvent, failureCode string, audienceObservedCount int) error {
+func (publisher *FailurePublisher) PublishDeadLetter(ctx context.Context, event domain.MessageEvent, failureCode string, audienceObservedCount int) error {
 	if failureCode == "" || audienceObservedCount < 0 {
 		return fmt.Errorf("invalid Consumer dead-letter payload")
 	}
 	return publisher.publish(ctx, DeadLetterExchange, "consumer."+publisher.consumerName, event, amqp.Table{RetryAttemptHeader: int32(terminalConsumerRetryAttempt), FailureCodeHeader: failureCode, AudienceObservedCountHeader: int32(audienceObservedCount)})
 }
 
-func (publisher *ConsumerFailurePublisher) PublishInvalidRetry(ctx context.Context, body []byte, fingerprint string, attempt int) error {
+func (publisher *FailurePublisher) PublishInvalidRetry(ctx context.Context, body []byte, fingerprint string, attempt int) error {
 	if !validFingerprint(fingerprint) || attempt < 1 || attempt >= terminalConsumerRetryAttempt {
 		return fmt.Errorf("invalid Consumer invalid-event retry payload")
 	}
 	return publisher.publishRaw(ctx, RetryExchange, RetryRoutingKey(publisher.consumerName, attempt), body, amqp.Table{RetryAttemptHeader: int32(attempt), InvalidEventHeader: true, InvalidEventFingerprintHeader: fingerprint}, "Consumer invalid-event retry")
 }
 
-func (publisher *ConsumerFailurePublisher) PublishInvalidDeadLetter(ctx context.Context, body []byte, fingerprint, failureCode string) error {
+func (publisher *FailurePublisher) PublishInvalidDeadLetter(ctx context.Context, body []byte, fingerprint, failureCode string) error {
 	if !validFingerprint(fingerprint) || failureCode == "" {
 		return fmt.Errorf("invalid Consumer invalid-event dead-letter payload")
 	}
 	return publisher.publishRaw(ctx, DeadLetterExchange, "consumer."+publisher.consumerName, body, amqp.Table{RetryAttemptHeader: int32(terminalConsumerRetryAttempt), FailureCodeHeader: failureCode, AudienceObservedCountHeader: int32(0), InvalidEventHeader: true, InvalidEventFingerprintHeader: fingerprint}, "Consumer invalid-event dead letter")
 }
 
-func (publisher *ConsumerFailurePublisher) publish(ctx context.Context, exchange, routingKey string, event domain.MessageEvent, headers amqp.Table) error {
+func (publisher *FailurePublisher) publish(ctx context.Context, exchange, routingKey string, event domain.MessageEvent, headers amqp.Table) error {
 	if publisher == nil || publisher.consumerName == "" || publisher.channels == nil {
 		return fmt.Errorf("Consumer failure publisher is unavailable")
 	}
 	return publishConfirmedEvent(ctx, publisher.channels, exchange, routingKey, event, headers, "Consumer failure event")
 }
 
-func (publisher *ConsumerFailurePublisher) publishRaw(ctx context.Context, exchange, routingKey string, body []byte, headers amqp.Table, description string) error {
+func (publisher *FailurePublisher) publishRaw(ctx context.Context, exchange, routingKey string, body []byte, headers amqp.Table, description string) error {
 	if publisher == nil || publisher.consumerName == "" || publisher.channels == nil {
 		return fmt.Errorf("Consumer failure publisher is unavailable")
 	}

@@ -43,7 +43,7 @@ type identityComposition struct {
 	context           *identityapplication.ContextService
 	avatars           *identityapplication.AvatarService
 	store             *identityredis.Store
-	emailVerification *identityapplication.EmailVerificationService
+	emailVerification *identityapplication.EmailVerifyService
 	repository        identityapplication.UserRepository
 }
 
@@ -69,7 +69,7 @@ func newIdentityComposition(resources Resources, config platformconfig.Config, a
 		authorizationReader,
 		tokens,
 	)
-	emailVerification := identityapplication.NewEmailVerificationService(core.repository, platformdatabase.NewTransactionRunner(resources.DB), identityapplication.WithEmailVerificationUserRepository(core.repository))
+	emailVerification := identityapplication.NewEmailVerifyService(core.repository, platformdatabase.NewTransactionRunner(resources.DB), identityapplication.EmailVerifyOptions{Users: core.repository})
 	var emailSender identityapplication.VerificationEmailSender
 	if config.SMTP.Enabled {
 		sender, err := identitymail.NewSender(config.SMTP, config.BrowserSession.Origin)
@@ -77,14 +77,14 @@ func newIdentityComposition(resources Resources, config platformconfig.Config, a
 			return identityComposition{}, fmt.Errorf("build identity SMTP sender: %w", err)
 		}
 		emailSender = sender
-		service.ConfigureEmailVerification(emailVerification, sender)
+		service.SetEmailVerifier(emailVerification, sender)
 		emailVerification.ConfigureSender(sender)
 	}
 	access := &identityAccessManager{authorization: authorization, versions: authgorm.NewAccessVersions(resources.DB)}
 	users := identityapplication.NewUserService(core.repository, identitypassword.Bcrypt{}, platformdatabase.NewTransactionRunner(resources.DB), access)
 	adminUsers := identityapplication.NewAdminUserService(core.repository, access, organizations, platformdatabase.NewTransactionRunner(resources.DB))
 	if emailSender != nil {
-		users.ConfigureEmailVerification(emailVerification, emailSender)
+		users.SetEmailVerifier(emailVerification, emailSender)
 	}
 	var avatarCleaner identityapplication.TrustedAvatarCleaner
 	if resources.MinIO != nil {
@@ -96,7 +96,7 @@ func newIdentityComposition(resources Resources, config platformconfig.Config, a
 	return identityComposition{service: service, users: users, adminUsers: adminUsers, context: contextService, avatars: avatars, store: store, emailVerification: emailVerification, repository: core.repository}, nil
 }
 func identityDescriptors(composition identityComposition, config platformconfig.Config) []routecatalog.Descriptor {
-	routes := identityhttp.RoutesWithEmailVerification(composition.service, composition.users, composition.context, composition.avatars, composition.store, config.FileUpload.AvatarMaxSizeMB, identityhttp.BrowserSessionConfig{Origin: config.BrowserSession.Origin, Secure: !config.BrowserSession.AllowLoopbackHTTP || !strings.HasPrefix(config.BrowserSession.Origin, "http://")}, composition.emailVerification)
+	routes := identityhttp.RoutesWithEmailVerify(composition.service, composition.users, composition.context, composition.avatars, composition.store, config.FileUpload.AvatarMaxSizeMB, identityhttp.BrowserSessionConfig{Origin: config.BrowserSession.Origin, Secure: !config.BrowserSession.AllowLoopbackHTTP || !strings.HasPrefix(config.BrowserSession.Origin, "http://")}, composition.emailVerification)
 	return append(routes, identityhttp.AdminUserRoutes(composition.adminUsers)...)
 }
 
@@ -153,7 +153,7 @@ func (adapter *identityAccessManager) UserScope(ctx context.Context, userID uint
 }
 
 func (adapter *identityAccessManager) ManagementUserScope(ctx context.Context, userID uint) (identitydomain.UserScope, error) {
-	scope, err := adapter.authorization.ResolveUserManagementScope(ctx, authdomain.Principal{UserID: userID})
+	scope, err := adapter.authorization.ResolveUserManageScope(ctx, authdomain.Principal{UserID: userID})
 	if err != nil {
 		return identitydomain.UserScope{}, err
 	}
@@ -212,7 +212,7 @@ func (adapter identityLifecycleLogger) WarnAvatarCleanupFailed(userID uint) {
 
 var _ identityapplication.AdminAuthorizationReader = (*identityAccessManager)(nil)
 
-func runIdentityEmailVerificationCleanup(ctx context.Context, service *identityapplication.EmailVerificationService, logger *zap.Logger) {
+func runEmailVerifyCleanup(ctx context.Context, service *identityapplication.EmailVerifyService, logger *zap.Logger) {
 	cleanup := func() {
 		if service == nil {
 			return

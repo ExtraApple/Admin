@@ -9,15 +9,15 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-type ConsumerReplayPublisher struct {
+type ReplayPublisher struct {
 	channels PublisherChannelFactory
 }
 
-func NewConsumerReplayPublisher(channels PublisherChannelFactory) *ConsumerReplayPublisher {
-	return &ConsumerReplayPublisher{channels: channels}
+func NewReplayPublisher(channels PublisherChannelFactory) *ReplayPublisher {
+	return &ReplayPublisher{channels: channels}
 }
 
-func (publisher *ConsumerReplayPublisher) PublishConsumerReplay(ctx context.Context, consumerName string, event domain.MessageEvent) error {
+func (publisher *ReplayPublisher) PublishConsumerReplay(ctx context.Context, consumerName string, event domain.MessageEvent) error {
 	if publisher == nil || publisher.channels == nil || consumerName == "" {
 		return fmt.Errorf("Consumer replay publisher is unavailable")
 	}

@@ -27,7 +27,7 @@ func cleanupTimePointer(value *time.Time) *time.Time {
 	return &normalized
 }
 
-func (r *Repository) FindMessageImageCleanupCandidates(ctx context.Context, now time.Time, cursor application.CleanupCursor, limit int) ([]domain.File, error) {
+func (r *MessageImageStore) FindCleanupCandidates(ctx context.Context, now time.Time, cursor application.CleanupCursor, limit int) ([]domain.File, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, application.ErrStateConflict
 	}
@@ -47,7 +47,7 @@ func (r *Repository) FindMessageImageCleanupCandidates(ctx context.Context, now 
 	return result, nil
 }
 
-func (r *Repository) RegisterMessageImageCleanup(ctx context.Context, fileID uint, now, attemptedAt time.Time) (application.MessageImageCleanupJob, bool, error) {
+func (r *MessageImageStore) RegisterCleanup(ctx context.Context, fileID uint, now, attemptedAt time.Time) (application.MessageImageCleanupJob, bool, error) {
 	now = cleanupTime(now)
 	attemptedAt = cleanupTime(attemptedAt)
 
@@ -98,7 +98,7 @@ func cleanupJobValue(job files.MessageImageCleanupJob) application.MessageImageC
 	return application.MessageImageCleanupJob{ID: job.ID, FileID: job.FileID, Bucket: job.Bucket, ObjectName: job.ObjectName, ObjectKeyHash: job.ObjectKeyHash, Status: job.Status, RetryCount: job.RetryCount, NextRetryAt: cleanupTimePointer(job.NextRetryAt), LastErrorCode: job.LastErrorCode}
 }
 
-func (r *Repository) ReserveMessageImageCleanupRetry(ctx context.Context, job application.MessageImageCleanupJob, now, attemptedAt time.Time) (application.MessageImageCleanupJob, bool, error) {
+func (r *MessageImageStore) ReserveCleanupRetry(ctx context.Context, job application.MessageImageCleanupJob, now, attemptedAt time.Time) (application.MessageImageCleanupJob, bool, error) {
 	now = cleanupTime(now)
 	attemptedAt = cleanupTime(attemptedAt)
 	expectedNextRetryAt := cleanupTimePointer(job.NextRetryAt)
@@ -117,7 +117,7 @@ func (r *Repository) ReserveMessageImageCleanupRetry(ctx context.Context, job ap
 	return job, true, nil
 }
 
-func (r *Repository) FailMessageImageCleanup(ctx context.Context, job application.MessageImageCleanupJob, code string) (bool, error) {
+func (r *MessageImageStore) FailCleanup(ctx context.Context, job application.MessageImageCleanupJob, code string) (bool, error) {
 	if job.ID == 0 || job.NextRetryAt == nil {
 		return false, application.ErrStateConflict
 	}
@@ -134,7 +134,7 @@ func (r *Repository) FailMessageImageCleanup(ctx context.Context, job applicatio
 	return result.RowsAffected != 0, result.Error
 }
 
-func (r *Repository) CompleteMessageImageCleanup(ctx context.Context, expected application.MessageImageCleanupJob) (bool, error) {
+func (r *MessageImageStore) CompleteCleanup(ctx context.Context, expected application.MessageImageCleanupJob) (bool, error) {
 	if expected.ID == 0 || expected.FileID == 0 {
 		return false, application.ErrStateConflict
 	}
@@ -174,7 +174,7 @@ func (r *Repository) CompleteMessageImageCleanup(ctx context.Context, expected a
 	return completed && err == nil, err
 }
 
-func (r *Repository) DeadLetterExhaustedMessageImageCleanup(ctx context.Context, job application.MessageImageCleanupJob, now time.Time) (bool, error) {
+func (r *MessageImageStore) DeadLetterCleanup(ctx context.Context, job application.MessageImageCleanupJob, now time.Time) (bool, error) {
 	now = cleanupTime(now)
 	expectedNextRetryAt := cleanupTimePointer(job.NextRetryAt)
 	if job.ID == 0 || job.RetryCount != 24 || expectedNextRetryAt == nil || expectedNextRetryAt.After(now) {
@@ -186,7 +186,7 @@ func (r *Repository) DeadLetterExhaustedMessageImageCleanup(ctx context.Context,
 	return result.RowsAffected != 0, result.Error
 }
 
-func (r *Repository) MessageImageCleanupUpperID(ctx context.Context, retries bool) (uint, error) {
+func (r *MessageImageStore) CleanupUpperID(ctx context.Context, retries bool) (uint, error) {
 	var upper uint
 	query := r.connection(ctx).Model(&files.File{})
 	if retries {
@@ -196,7 +196,7 @@ func (r *Repository) MessageImageCleanupUpperID(ctx context.Context, retries boo
 	return upper, err
 }
 
-func (r *Repository) FindMessageImageCleanupRetries(ctx context.Context, now time.Time, cursor application.CleanupCursor, limit int) ([]application.MessageImageCleanupJob, error) {
+func (r *MessageImageStore) FindCleanupRetries(ctx context.Context, now time.Time, cursor application.CleanupCursor, limit int) ([]application.MessageImageCleanupJob, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, application.ErrStateConflict
 	}
@@ -213,7 +213,7 @@ func (r *Repository) FindMessageImageCleanupRetries(ctx context.Context, now tim
 	return result, nil
 }
 
-func (r *Repository) MessageImageCleanupLocationConflicts(ctx context.Context, job application.MessageImageCleanupJob, buckets []string) (bool, error) {
+func (r *MessageImageStore) HasCleanupConflict(ctx context.Context, job application.MessageImageCleanupJob, buckets []string) (bool, error) {
 	var other files.File
 	err := r.connection(ctx).Where("id <> ? AND bucket IN ? AND object_name = ?", job.FileID, buckets, job.ObjectName).Take(&other).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

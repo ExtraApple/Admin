@@ -81,7 +81,7 @@ func TestEmailVerificationIssueUsesSingleUseHashed32ByteCredential(t *testing.T)
 	now := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 	repository := &emailCredentialRepositoryFake{}
 	random := bytesReader(make([]byte, 32))
-	service := application.NewEmailVerificationService(repository, emailVerificationTransactionFake{}, application.WithEmailVerificationClock(func() time.Time { return now }), application.WithEmailVerificationRandom(random))
+	service := application.NewEmailVerifyService(repository, emailVerificationTransactionFake{}, application.EmailVerifyOptions{Clock: func() time.Time { return now }, Random: random})
 
 	token, err := service.Issue(context.Background(), 42, "new@example.com")
 	if err != nil {
@@ -102,7 +102,7 @@ func TestEmailVerificationIssueUsesSingleUseHashed32ByteCredential(t *testing.T)
 }
 func TestEmailVerificationIssueUsesAtomicQuotaAndCredentialWrite(t *testing.T) {
 	repository := &emailCredentialRepositoryFake{}
-	service := application.NewEmailVerificationService(repository, emailVerificationTransactionFake{}, application.WithEmailVerificationRandom(bytesReader(make([]byte, 32))))
+	service := application.NewEmailVerifyService(repository, emailVerificationTransactionFake{}, application.EmailVerifyOptions{Random: bytesReader(make([]byte, 32))})
 	if _, err := service.Issue(context.Background(), 42, "new@example.com"); err != nil {
 		t.Fatalf("Issue() error = %v", err)
 	}
@@ -113,7 +113,7 @@ func TestEmailVerificationIssueUsesAtomicQuotaAndCredentialWrite(t *testing.T) {
 
 func TestEmailVerificationIssueSharesThreePerHourQuotaAndDoesNotMutateWhenExhausted(t *testing.T) {
 	repository := &emailCredentialRepositoryFake{issuedCount: 3}
-	service := application.NewEmailVerificationService(repository, emailVerificationTransactionFake{}, application.WithEmailVerificationRandom(errorReader{}))
+	service := application.NewEmailVerifyService(repository, emailVerificationTransactionFake{}, application.EmailVerifyOptions{Random: errorReader{}})
 
 	_, err := service.Issue(context.Background(), 42, "new@example.com")
 	if err == nil {
@@ -134,7 +134,7 @@ func TestEmailVerificationIssueSharesThreePerHourQuotaAndDoesNotMutateWhenExhaus
 func TestEmailVerificationIssueCountsFailedDeliveryCredentialAndReplacesPriorCredential(t *testing.T) {
 	now := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 	repository := &emailCredentialRepositoryFake{issuedCount: 2}
-	service := application.NewEmailVerificationService(repository, emailVerificationTransactionFake{}, application.WithEmailVerificationClock(func() time.Time { return now }), application.WithEmailVerificationRandom(bytesReader(make([]byte, 32))))
+	service := application.NewEmailVerifyService(repository, emailVerificationTransactionFake{}, application.EmailVerifyOptions{Clock: func() time.Time { return now }, Random: bytesReader(make([]byte, 32))})
 
 	if _, err := service.Issue(context.Background(), 7, "a@example.com"); err != nil {
 		t.Fatalf("Issue() error = %v", err)
@@ -163,7 +163,7 @@ func (reader bytesReader) Read(buffer []byte) (int, error) {
 func TestEmailVerificationCleanupKeepsTerminalCredentialsForTwentyFourHours(t *testing.T) {
 	now := time.Date(2026, time.January, 3, 3, 4, 5, 0, time.UTC)
 	repository := &emailCredentialRepositoryFake{}
-	service := application.NewEmailVerificationService(repository, emailVerificationTransactionFake{}, application.WithEmailVerificationClock(func() time.Time { return now }))
+	service := application.NewEmailVerifyService(repository, emailVerificationTransactionFake{}, application.EmailVerifyOptions{Clock: func() time.Time { return now }})
 
 	if err := service.Cleanup(context.Background()); err != nil {
 		t.Fatalf("Cleanup() error = %v", err)
@@ -177,7 +177,7 @@ func TestEmailVerificationCleanupKeepsTerminalCredentialsForTwentyFourHours(t *t
 
 func TestEmailVerificationConfirmPassesHashedTokenToAtomicPromotion(t *testing.T) {
 	repository := &emailCredentialRepositoryFake{}
-	service := application.NewEmailVerificationService(repository, emailVerificationTransactionFake{})
+	service := application.NewEmailVerifyService(repository, emailVerificationTransactionFake{}, application.EmailVerifyOptions{})
 	token := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 
 	if err := service.Confirm(context.Background(), 42, token); err != nil {
@@ -191,7 +191,7 @@ func TestEmailVerificationConfirmPassesHashedTokenToAtomicPromotion(t *testing.T
 func TestEmailVerificationResendUsesPendingEmailAndRejectsAlreadyVerifiedWithoutPending(t *testing.T) {
 	repository := &emailCredentialRepositoryFake{}
 	verifiedUser := userRepositoryFake{user: domain.User{ID: 42, Email: "old@example.com", PendingEmail: "new@example.com", EmailVerifiedAt: timePointer(), Status: 1}}
-	service := application.NewEmailVerificationService(repository, emailVerificationTransactionFake{}, application.WithEmailVerificationUserRepository(verifiedUser), application.WithEmailVerificationRandom(bytesReader(make([]byte, 32))))
+	service := application.NewEmailVerifyService(repository, emailVerificationTransactionFake{}, application.EmailVerifyOptions{Users: verifiedUser, Random: bytesReader(make([]byte, 32))})
 	sender := &verificationEmailSenderFake{}
 	service.ConfigureSender(sender)
 	if err := service.Resend(context.Background(), verifiedUser.user.ID); err != nil {
@@ -202,7 +202,7 @@ func TestEmailVerificationResendUsesPendingEmailAndRejectsAlreadyVerifiedWithout
 	}
 
 	verifiedUser.user.PendingEmail = ""
-	service = application.NewEmailVerificationService(repository, emailVerificationTransactionFake{}, application.WithEmailVerificationUserRepository(verifiedUser))
+	service = application.NewEmailVerifyService(repository, emailVerificationTransactionFake{}, application.EmailVerifyOptions{Users: verifiedUser})
 	service.ConfigureSender(&verificationEmailSenderFake{})
 	if err := service.Resend(context.Background(), verifiedUser.user.ID); err == nil {
 		t.Fatal("verified resend succeeded without pending email")
@@ -219,9 +219,9 @@ var _ io.Reader = bytesReader{}
 
 func TestEmailVerificationCancelUsesExpectedPendingEmail(t *testing.T) {
 	repository := &emailCredentialRepositoryFake{cancelResult: true}
-	service := application.NewEmailVerificationService(repository, emailVerificationTransactionFake{}, application.WithEmailVerificationClock(func() time.Time {
+	service := application.NewEmailVerifyService(repository, emailVerificationTransactionFake{}, application.EmailVerifyOptions{Clock: func() time.Time {
 		return time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
-	}))
+	}})
 	if err := service.Cancel(context.Background(), 42, " new@example.com "); err != nil {
 		t.Fatalf("Cancel() error = %v", err)
 	}
@@ -239,7 +239,7 @@ func TestEmailVerificationCancelUsesExpectedPendingEmail(t *testing.T) {
 
 func TestEmailVerificationEnabledReflectsSenderAndDisabledSend(t *testing.T) {
 	repository := &emailCredentialRepositoryFake{}
-	service := application.NewEmailVerificationService(repository, emailVerificationTransactionFake{})
+	service := application.NewEmailVerifyService(repository, emailVerificationTransactionFake{}, application.EmailVerifyOptions{})
 	if service.Enabled() {
 		t.Fatal("service reported enabled without sender")
 	}

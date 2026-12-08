@@ -88,9 +88,9 @@ func TestMessageImageServiceUploadsBindsAndReadsOnlyBoundImage(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	db.Config.NowFunc = func() time.Time { return now }
-	repository := adapter.NewRepository(db)
+	repository := adapter.NewMessageImageStore(db)
 	storage := &imageTestStorage{objects: map[string][]byte{}}
-	service := application.NewService(application.Dependencies{Repository: repository, MessageImages: repository, Storage: storage, MessageImageValidator: imageTestValidator{}, Transactions: database.NewTransactionRunner(db), Clock: application.ClockFunc(func() time.Time { return now })})
+	service := application.NewService(application.Dependencies{Repository: adapter.NewRepository(db), MessageImages: repository, Storage: storage, MessageImageValidator: imageTestValidator{}, Transactions: database.NewTransactionRunner(db), Clock: application.ClockFunc(func() time.Time { return now })})
 	content := []byte("validated image")
 	image, err := service.UploadMessageImage(context.Background(), application.MessageImageUploadInput{UploaderID: 7, FileName: "notice.png", ContentType: "image/png", Size: int64(len(content)), Reader: bytes.NewReader(content)})
 	if err != nil {
@@ -124,10 +124,10 @@ func TestMessageImageServiceCleansExpiredUnboundImages(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	expired := now.Add(-time.Minute)
-	repository := adapter.NewRepository(db)
+	repository := adapter.NewMessageImageStore(db)
 	name := "message-images/61d62896-ed6f-4676-926c-b7cce1e8bb10.png"
 	storage := &imageTestStorage{objects: map[string][]byte{"files/" + name: []byte("image")}}
-	service := application.NewService(application.Dependencies{Repository: repository, MessageImages: repository, Storage: storage, Transactions: database.NewTransactionRunner(db)})
+	service := application.NewService(application.Dependencies{Repository: adapter.NewRepository(db), MessageImages: repository, Storage: storage, Transactions: database.NewTransactionRunner(db)})
 	file := domain.File{Purpose: "message_image", Bucket: "files", ObjectName: name, BindingExpiresAt: &expired}
 	if err := repository.CreateMessageImage(context.Background(), &file); err != nil {
 		t.Fatal(err)
@@ -150,10 +150,10 @@ func TestMessageImageCleanupRetainsLocationAfterStorageFailure(t *testing.T) {
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	expired := now.Add(-time.Minute)
-	r := adapter.NewRepository(db)
+	r := adapter.NewMessageImageStore(db)
 	name := "message-images/61d62896-ed6f-4676-926c-b7cce1e8bb10.png"
 	storage := &imageTestStorage{objects: map[string][]byte{"files/" + name: []byte("image")}, deleteErr: errors.New("store unavailable")}
-	s := application.NewService(application.Dependencies{Repository: r, MessageImages: r, Storage: storage, Transactions: database.NewTransactionRunner(db), Clock: application.ClockFunc(func() time.Time { return now })})
+	s := application.NewService(application.Dependencies{Repository: adapter.NewRepository(db), MessageImages: r, Storage: storage, Transactions: database.NewTransactionRunner(db), Clock: application.ClockFunc(func() time.Time { return now })})
 	file := domain.File{Purpose: "message_image", Bucket: "files", ObjectName: name, BindingExpiresAt: &expired}
 	if err := r.CreateMessageImage(context.Background(), &file); err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestMessageImageCleanupRetainsLocationAfterStorageFailure(t *testing.T) {
 	if result.Status != "failed" {
 		t.Fatalf("result: %+v", result)
 	}
-	jobs, err := r.FindMessageImageCleanupRetries(context.Background(), now.Add(time.Hour), application.CleanupCursor{UpperID: result.CleanupJobID}, 1)
+	jobs, err := r.FindCleanupRetries(context.Background(), now.Add(time.Hour), application.CleanupCursor{UpperID: result.CleanupJobID}, 1)
 	if err != nil || len(jobs) != 1 || jobs[0].ObjectName != name || jobs[0].RetryCount != 0 {
 		t.Fatalf("lost recovery location: %+v %v", jobs, err)
 	}
@@ -182,13 +182,13 @@ func TestMessageImageCleanupDeletesOnlyTrustedConfiguredLocations(t *testing.T) 
 	if err := db.AutoMigrate(files.Models()...); err != nil {
 		t.Fatal(err)
 	}
-	r := adapter.NewRepository(db)
+	r := adapter.NewMessageImageStore(db)
 	ctx := context.Background()
 	now := time.Now().UTC()
 	expired := now.Add(-time.Minute)
 	name := "message-images/61d62896-ed6f-4676-926c-b7cce1e8bb10.png"
 	storage := &imageTestStorage{objects: map[string][]byte{"old/" + name: []byte("old"), "hot/" + name: []byte("hot"), "cold/" + name: []byte("cold"), "unrelated/" + name: []byte("keep")}}
-	s := application.NewService(application.Dependencies{Repository: r, MessageImages: r, Storage: storage})
+	s := application.NewService(application.Dependencies{Repository: adapter.NewRepository(db), MessageImages: r, Storage: storage})
 	file := domain.File{Purpose: "message_image", Bucket: "old", ObjectName: name, BindingExpiresAt: &expired}
 	if err := r.CreateMessageImage(ctx, &file); err != nil {
 		t.Fatal(err)
@@ -212,13 +212,13 @@ func TestMessageImageCleanupRejectsConflictingFileOwnership(t *testing.T) {
 	if err := db.AutoMigrate(files.Models()...); err != nil {
 		t.Fatal(err)
 	}
-	r := adapter.NewRepository(db)
+	r := adapter.NewMessageImageStore(db)
 	ctx := context.Background()
 	now := time.Now().UTC()
 	expired := now.Add(-time.Minute)
 	name := "message-images/61d62896-ed6f-4676-926c-b7cce1e8bb10.png"
 	storage := &imageTestStorage{objects: map[string][]byte{"files/" + name: []byte("retain")}}
-	s := application.NewService(application.Dependencies{Repository: r, MessageImages: r, Storage: storage})
+	s := application.NewService(application.Dependencies{Repository: adapter.NewRepository(db), MessageImages: r, Storage: storage})
 	file := domain.File{Purpose: "message_image", Bucket: "files", ObjectName: name, BindingExpiresAt: &expired}
 	if err := r.CreateMessageImage(ctx, &file); err != nil {
 		t.Fatal(err)
@@ -243,13 +243,13 @@ func TestMessageImageCleanupDisabledRotationLeavesColdCopy(t *testing.T) {
 	if err := db.AutoMigrate(files.Models()...); err != nil {
 		t.Fatal(err)
 	}
-	r := adapter.NewRepository(db)
+	r := adapter.NewMessageImageStore(db)
 	ctx := context.Background()
 	now := time.Now().UTC()
 	expired := now.Add(-time.Minute)
 	name := "message-images/61d62896-ed6f-4676-926c-b7cce1e8bb10.png"
 	storage := &imageTestStorage{objects: map[string][]byte{"files/" + name: []byte("old"), "cold/" + name: []byte("keep")}}
-	s := application.NewService(application.Dependencies{Repository: r, MessageImages: r, Storage: storage})
+	s := application.NewService(application.Dependencies{Repository: adapter.NewRepository(db), MessageImages: r, Storage: storage})
 	file := domain.File{Purpose: "message_image", Bucket: "files", ObjectName: name, BindingExpiresAt: &expired}
 	if err := r.CreateMessageImage(ctx, &file); err != nil {
 		t.Fatal(err)
@@ -280,13 +280,13 @@ func TestMessageImageCleanupBatchContinuesAfterUnsafeObject(t *testing.T) {
 	if err := db.AutoMigrate(files.Models()...); err != nil {
 		t.Fatal(err)
 	}
-	r := adapter.NewRepository(db)
+	r := adapter.NewMessageImageStore(db)
 	ctx := context.Background()
 	now := time.Now().UTC()
 	expired := now.Add(-time.Minute)
 	valid := "message-images/61d62896-ed6f-4676-926c-b7cce1e8bb10.png"
 	storage := &imageTestStorage{objects: map[string][]byte{"files/unsafe.png": []byte("keep"), "files/" + valid: []byte("delete")}}
-	s := application.NewService(application.Dependencies{Repository: r, MessageImages: r, Storage: storage})
+	s := application.NewService(application.Dependencies{Repository: adapter.NewRepository(db), MessageImages: r, Storage: storage})
 	for _, name := range []string{"unsafe.png", valid} {
 		file := domain.File{Purpose: "message_image", Bucket: "files", ObjectName: name, BindingExpiresAt: &expired}
 		if err := r.CreateMessageImage(ctx, &file); err != nil {
@@ -308,7 +308,7 @@ func TestMessageImageCleanupRegistrationFailureCodes(t *testing.T) {
 	if err := db.AutoMigrate(files.Models()...); err != nil {
 		t.Fatal(err)
 	}
-	r := adapter.NewRepository(db)
+	r := adapter.NewMessageImageStore(db)
 	now := time.Now().UTC()
 	expired := now.Add(-time.Minute)
 	name := "message-images/61d62896-ed6f-4676-926c-b7cce1e8bb10.png"
@@ -342,7 +342,7 @@ func TestMessageImageCleanupSharedBudgetLendsAndAlternates(t *testing.T) {
 	if err := db.AutoMigrate(files.Models()...); err != nil {
 		t.Fatal(err)
 	}
-	r := adapter.NewRepository(db)
+	r := adapter.NewMessageImageStore(db)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	expired := now.Add(-time.Hour)
@@ -362,7 +362,7 @@ func TestMessageImageCleanupSharedBudgetLendsAndAlternates(t *testing.T) {
 		retryIDs = append(retryIDs, retryFile.ID)
 		storage.objects["files/"+newFile.ObjectName] = []byte("image")
 		storage.objects["files/"+retryFile.ObjectName] = []byte("image")
-		if _, created, err := r.RegisterMessageImageCleanup(ctx, retryFile.ID, now, now.Add(-time.Hour)); err != nil || !created {
+		if _, created, err := r.RegisterCleanup(ctx, retryFile.ID, now, now.Add(-time.Hour)); err != nil || !created {
 			t.Fatalf("prepare retry: %v %v", created, err)
 		}
 	}
@@ -443,7 +443,7 @@ func TestMessageImageCleanupCancellationKeepsUnattemptedCursor(t *testing.T) {
 	if err := db.AutoMigrate(files.Models()...); err != nil {
 		t.Fatal(err)
 	}
-	r := adapter.NewRepository(db)
+	r := adapter.NewMessageImageStore(db)
 	now := time.Now().UTC()
 	expired := now.Add(-time.Minute)
 	storage := &imageTestStorage{objects: map[string][]byte{}}
@@ -476,7 +476,7 @@ func TestMessageImageCleanupMissingObjectFinalizesSuccessfully(t *testing.T) {
 	if err := db.AutoMigrate(files.Models()...); err != nil {
 		t.Fatal(err)
 	}
-	r := adapter.NewRepository(db)
+	r := adapter.NewMessageImageStore(db)
 	now := time.Now().UTC()
 	expired := now.Add(-time.Minute)
 	file := domain.File{Purpose: "message_image", Bucket: "files", ObjectName: "message-images/" + uuid.NewString() + ".png", BindingExpiresAt: &expired}
@@ -509,7 +509,7 @@ func TestMessageImageCleanupNeverRetriesNewJobInSameRound(t *testing.T) {
 	if err := db.AutoMigrate(files.Models()...); err != nil {
 		t.Fatal(err)
 	}
-	r := adapter.NewRepository(db)
+	r := adapter.NewMessageImageStore(db)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	expired := now.Add(-time.Minute)
@@ -524,7 +524,7 @@ func TestMessageImageCleanupNeverRetriesNewJobInSameRound(t *testing.T) {
 	if err != nil || result.Processed != 1 || result.Failed != 1 || len(result.Items) != 1 || result.Items[0].RetryAttempt != 0 {
 		t.Fatalf("new job consumed retry budget in same round: %+v %v", result, err)
 	}
-	jobs, err := r.FindMessageImageCleanupRetries(ctx, now, application.CleanupCursor{UpperID: result.Items[0].CleanupJobID}, 1)
+	jobs, err := r.FindCleanupRetries(ctx, now, application.CleanupCursor{UpperID: result.Items[0].CleanupJobID}, 1)
 	if err != nil || len(jobs) != 1 || jobs[0].RetryCount != 0 {
 		t.Fatalf("new job was reserved for retry: %+v %v", jobs, err)
 	}
@@ -538,7 +538,7 @@ func TestServiceListsBoundMessageImageIDsAndHandlesEmptyInput(t *testing.T) {
 	if err := db.AutoMigrate(files.Models()...); err != nil {
 		t.Fatal(err)
 	}
-	r := adapter.NewRepository(db)
+	r := adapter.NewMessageImageStore(db)
 	ctx := context.Background()
 	logicalID := uuid.NewString()
 	first := domain.File{Name: "1.png", Bucket: "files", ObjectName: "message-images/1.png", ContentType: "image/png", Purpose: "message_image", LogicalMessageID: logicalID, ValidationStatus: domain.ValidationStatusValidated}

@@ -40,7 +40,7 @@ func (publisher *publishFake) Publish(_ context.Context, channel, payload string
 func TestRefreshStreamPublisherStoresMinimalEventWithAtomicLuaDedupe(t *testing.T) {
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	executor := &evalFake{result: "1724451723000-0"}
-	publisher := newRefreshStreamPublisher(executor, application.ClockFunc(func() time.Time { return now }))
+	publisher := newStreamPublisher(executor, application.ClockFunc(func() time.Time { return now }))
 	event := application.RefreshEvent{EventID: "event-1", Cursor: "event-1", MessageCopyID: 41, UserID: 2, AggregateVersion: 3}
 	if err := publisher.PublishRefresh(context.Background(), event); err != nil {
 		t.Fatalf("PublishRefresh() = %v", err)
@@ -65,7 +65,7 @@ func TestRefreshStreamPublisherPublishesBatchThroughOneAtomicLuaCall(t *testing.
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	executor := &evalFake{result: []any{"1724451723000-0", "1724451723000-1"}}
 	notifier := &publishFake{}
-	publisher := newRefreshStreamPublisherWithNotifier(executor, notifier, application.ClockFunc(func() time.Time { return now }))
+	publisher := newPublisherWithNotify(executor, notifier, application.ClockFunc(func() time.Time { return now }))
 	events := []application.RefreshEvent{
 		{EventID: "event-1", Cursor: "event-1", MessageCopyID: 41, UserID: 2, AggregateVersion: 3},
 		{EventID: "event-2", Cursor: "event-2", MessageCopyID: 41, UserID: 3, AggregateVersion: 3},
@@ -82,7 +82,7 @@ func TestRefreshStreamPublisherPublishesMinimalOnlineRefreshAfterStreamWrite(t *
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	executor := &evalFake{result: "1724461324000-0"}
 	notifier := &publishFake{}
-	publisher := newRefreshStreamPublisherWithNotifier(executor, notifier, application.ClockFunc(func() time.Time { return now }))
+	publisher := newPublisherWithNotify(executor, notifier, application.ClockFunc(func() time.Time { return now }))
 	event := application.RefreshEvent{EventID: "event-2", Cursor: "1724461323000-0", MessageCopyID: 42, UserID: 7, AggregateVersion: 4}
 	if err := publisher.PublishRefresh(context.Background(), event); err != nil {
 		t.Fatalf("PublishRefresh() = %v", err)

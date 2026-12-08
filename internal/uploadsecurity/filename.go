@@ -71,11 +71,11 @@ func SanitizeDisplayName(raw string, purpose Purpose, canonicalExtension string)
 	return body + extension, nil
 }
 
-// SanitizeManagedFileRename validates a client-supplied display-name body and
+// SanitizeFileRename validates a client-supplied display-name body and
 // appends the already trusted canonical extension. Paths, control/format
 // characters, type-changing extensions, and dangerous double extensions are
 // rejected instead of silently normalized.
-func SanitizeManagedFileRename(rawBody, canonicalExtension string) (string, error) {
+func SanitizeFileRename(rawBody, canonicalExtension string) (string, error) {
 	extension, ok := normalizeExtension(canonicalExtension)
 	if !ok {
 		return "", NewError(CodeFileNameInvalid, nil)

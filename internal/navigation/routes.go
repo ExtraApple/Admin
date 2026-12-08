@@ -263,7 +263,7 @@ func (handler *menuHTTPHandler) createMenu(c *gin.Context) {
 	if !navigationBindJSON(c, &request) {
 		return
 	}
-	if !validNavigationFingerprint(request.ExpectedFingerprint) {
+	if !validFingerprint(request.ExpectedFingerprint) {
 		navigationBadRequest(c, NewError(CodeValidationInvalid, nil))
 		return
 	}
@@ -288,7 +288,7 @@ func (handler *menuHTTPHandler) updateMenu(c *gin.Context) {
 	if !navigationBindJSON(c, &request) {
 		return
 	}
-	if !validNavigationFingerprint(request.ExpectedFingerprint) {
+	if !validFingerprint(request.ExpectedFingerprint) {
 		navigationBadRequest(c, NewError(CodeValidationInvalid, nil))
 		return
 	}
@@ -305,7 +305,7 @@ func (handler *menuHTTPHandler) deleteMenu(c *gin.Context) {
 		return
 	}
 	expectedFingerprint := requestFingerprint(c)
-	if !validNavigationFingerprint(expectedFingerprint) {
+	if !validFingerprint(expectedFingerprint) {
 		navigationBadRequest(c, NewError(CodeValidationInvalid, nil))
 		return
 	}
@@ -324,7 +324,7 @@ func (handler *menuHTTPHandler) syncMenus(c *gin.Context) {
 	if !navigationBindJSON(c, &request) {
 		return
 	}
-	if !validNavigationFingerprint(request.ExpectedFingerprint) {
+	if !validFingerprint(request.ExpectedFingerprint) {
 		navigationBadRequest(c, NewError(CodeValidationInvalid, nil))
 		return
 	}
@@ -356,7 +356,7 @@ func (handler *menuHTTPHandler) assignAPIs(c *gin.Context) {
 	if !navigationBindJSON(c, &request) {
 		return
 	}
-	if !validNavigationFingerprint(request.ExpectedFingerprint) || !validAPIBindingRequest(request) {
+	if !validFingerprint(request.ExpectedFingerprint) || !validAPIBindingRequest(request) {
 		navigationBadRequest(c, NewError(CodeValidationInvalid, nil))
 		return
 	}
@@ -440,7 +440,7 @@ func optionalMenuType(value *int) (int, error) {
 	return *value, nil
 }
 
-func validNavigationFingerprint(value string) bool {
+func validFingerprint(value string) bool {
 	return configimpact.ValidFingerprint(value)
 }
 func validAPIBindingRequest(request assignAPIsRequest) bool {

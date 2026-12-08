@@ -36,7 +36,7 @@ type VerifiedEmail struct {
 // organization membership, descendant scope, and role audience membership.
 type OrganizationAudienceReader interface {
 	Memberships(context.Context, uint) ([]OrganizationMembership, error)
-	DescendantOrganizationIDs(context.Context, []uint) ([]uint, error)
+	DescendantIDs(context.Context, []uint) ([]uint, error)
 	MemberUserIDs(context.Context, uint) ([]uint, error)
 	RoleUserIDs(context.Context, uint) ([]uint, error)
 }
@@ -90,7 +90,7 @@ type OrganizationOption struct {
 // OrganizationCatalogReader is an optional facet used to load managed
 // organization metadata for administrative announcement and category forms.
 type OrganizationCatalogReader interface {
-	ManagedOrganizationSummaries(context.Context, []uint) ([]OrganizationOption, error)
+	ManagedOrgSummaries(context.Context, []uint) ([]OrganizationOption, error)
 }
 
 // RoleOption is the Messaging-owned summary of a selectable audience role.

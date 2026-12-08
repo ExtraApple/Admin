@@ -14,7 +14,7 @@ type deadLetterStoreFake struct {
 	listErr error
 }
 
-func (store *deadLetterStoreFake) RecordConsumerDeadLetter(_ context.Context, input application.ConsumerDeadLetterInput) (application.ConsumerDeadLetter, error) {
+func (store *deadLetterStoreFake) RecordDLQ(_ context.Context, input application.ConsumerDeadLetterInput) (application.ConsumerDeadLetter, error) {
 	for index := range store.items {
 		if store.items[index].ConsumerName == input.ConsumerName && store.items[index].Event.EventID == input.Event.EventID && store.items[index].Fingerprint == input.Fingerprint {
 			store.items[index].LastFailureCode = input.FailureCode
@@ -26,7 +26,7 @@ func (store *deadLetterStoreFake) RecordConsumerDeadLetter(_ context.Context, in
 	store.items = append(store.items, item)
 	return item, nil
 }
-func (store *deadLetterStoreFake) ListConsumerDeadLetters(_ context.Context, query application.ConsumerDeadLetterListQuery) ([]application.ConsumerDeadLetter, int64, error) {
+func (store *deadLetterStoreFake) ListDLQ(_ context.Context, query application.ConsumerDeadLetterListQuery) ([]application.ConsumerDeadLetter, int64, error) {
 	if store.listErr != nil {
 		return nil, 0, store.listErr
 	}
@@ -42,19 +42,19 @@ func (store *deadLetterStoreFake) ListConsumerDeadLetters(_ context.Context, que
 	}
 	return result, int64(len(result)), nil
 }
-func (store *deadLetterStoreFake) ClaimConsumerDeadLetterReplay(context.Context, application.ConsumerDeadLetterReplayClaim) (application.ConsumerDeadLetter, bool, error) {
+func (store *deadLetterStoreFake) ClaimDLQReplay(context.Context, application.ConsumerDeadLetterReplayClaim) (application.ConsumerDeadLetter, bool, error) {
 	panic("unused")
 }
-func (store *deadLetterStoreFake) MarkConsumerDeadLetterReplayed(context.Context, application.ConsumerDeadLetterReplayResult) (bool, error) {
+func (store *deadLetterStoreFake) MarkDLQReplayed(context.Context, application.ConsumerDeadLetterReplayResult) (bool, error) {
 	panic("unused")
 }
-func (store *deadLetterStoreFake) ReturnConsumerDeadLetterPending(context.Context, application.ConsumerDeadLetterReplayResult) (bool, error) {
+func (store *deadLetterStoreFake) RequeueDLQ(context.Context, application.ConsumerDeadLetterReplayResult) (bool, error) {
 	panic("unused")
 }
-func (store *deadLetterStoreFake) DiscardConsumerDeadLetter(context.Context, uint, time.Time) (bool, error) {
+func (store *deadLetterStoreFake) DiscardDLQ(context.Context, uint, time.Time) (bool, error) {
 	panic("unused")
 }
-func (store *deadLetterStoreFake) CleanupFinalConsumerDeadLetters(context.Context, time.Time, int) (int64, error) {
+func (store *deadLetterStoreFake) PurgeFinalDLQ(context.Context, time.Time, int) (int64, error) {
 	panic("unused")
 }
 
@@ -76,7 +76,7 @@ func TestConsumerDeadLetterRecorderPersistsBeforeBestEffortFirstPendingObservati
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	store := &deadLetterStoreFake{}
 	metrics := &dlqMetricsFake{}
-	recorder := application.NewConsumerDeadLetterRecorder(application.ConsumerDeadLetterRecorderConfig{Store: store, Metrics: metrics, Clock: application.ClockFunc(func() time.Time { return now })})
+	recorder := application.NewDLQRecorder(application.DLQRecorderConfig{Store: store, Metrics: metrics, Clock: application.ClockFunc(func() time.Time { return now })})
 	event := domain.MessageEvent{EventID: "event-dlq", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now.Add(-5 * time.Minute), AggregateVersion: 1}
 	if _, err := recorder.Record(context.Background(), application.ConsumerDeadLetterInput{ConsumerName: "websocket", Event: event, OriginalQueue: "admin.messaging.websocket.dlq", RetryAttempt: 5, FailureCode: "MSG_PROCESS_FAILED", Now: now, AudienceObservedCount: 12}); err != nil {
 		t.Fatalf("Record() = %v", err)
@@ -104,7 +104,7 @@ func TestConsumerDeadLetterRecorderPersistsWhenObservationFails(t *testing.T) {
 		{name: "metrics panics", store: &deadLetterStoreFake{}, metrics: panickingDLQMetrics{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			recorder := application.NewConsumerDeadLetterRecorder(application.ConsumerDeadLetterRecorderConfig{Store: test.store, Metrics: test.metrics, Clock: application.ClockFunc(func() time.Time { return now })})
+			recorder := application.NewDLQRecorder(application.DLQRecorderConfig{Store: test.store, Metrics: test.metrics, Clock: application.ClockFunc(func() time.Time { return now })})
 			if _, err := recorder.Record(context.Background(), application.ConsumerDeadLetterInput{ConsumerName: "websocket", Event: event, OriginalQueue: "admin.messaging.websocket", RetryAttempt: 5, FailureCode: "consumer_processing_failed", Now: now}); err != nil {
 				t.Fatalf("Record() = %v", err)
 			}
@@ -118,7 +118,7 @@ func TestConsumerDeadLetterRecorderPersistsWhenObservationFails(t *testing.T) {
 func TestConsumerDeadLetterRecorderAcceptsInvalidEventAsNonReplayableSafeProjection(t *testing.T) {
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	store := &deadLetterStoreFake{}
-	recorder := application.NewConsumerDeadLetterRecorder(application.ConsumerDeadLetterRecorderConfig{Store: store, Clock: application.ClockFunc(func() time.Time { return now })})
+	recorder := application.NewDLQRecorder(application.DLQRecorderConfig{Store: store, Clock: application.ClockFunc(func() time.Time { return now })})
 	fingerprint := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	item, err := recorder.Record(context.Background(), application.ConsumerDeadLetterInput{ConsumerName: "websocket", OriginalQueue: "admin.messaging.websocket", RetryAttempt: 5, FailureCode: "message_event_invalid", Invalid: true, Fingerprint: fingerprint, Now: now})
 	if err != nil || !item.Invalid || item.Fingerprint != fingerprint || item.Replayable {

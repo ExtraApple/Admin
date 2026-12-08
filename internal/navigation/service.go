@@ -673,7 +673,7 @@ func (service *Service) applyAPIBinding(ctx context.Context, menu Menu, apiIDs [
 	if err := service.apis.SetPermissionCode(ctx, apiIDs, permissionCode); err != nil {
 		return false, NewError(CodeInternalError, err)
 	}
-	if err := service.repository.UpdateMenusPermissionCode(ctx, []uint{menu.ID}, permissionCode); err != nil {
+	if err := service.repository.UpdateMenusPermCode(ctx, []uint{menu.ID}, permissionCode); err != nil {
 		return false, NewError(CodeInternalError, err)
 	}
 	if err := service.cleanupPermission(ctx, menu.PermissionCode, permissionCode); err != nil {
@@ -687,7 +687,7 @@ func (service *Service) RetryCacheInvalidation(ctx context.Context, userIDs []ui
 	}
 	if err := service.cache.Invalidate(ctx, uniqueUintIDs(userIDs)); err != nil {
 		if service.metrics != nil {
-			service.metrics.RecordCacheInvalidationFailure()
+			service.metrics.RecordInvalidateFail()
 		}
 		return err
 	}
@@ -700,12 +700,12 @@ func (service *Service) postCommitInvalidate(ctx context.Context, userIDs []uint
 	})
 }
 func (service *Service) ChangeAPIPermissionCode(ctx context.Context, apiID uint, requestedCode string, update func(context.Context) error) error {
-	return service.ChangeAPIPermissionCodeWithGuard(ctx, apiID, requestedCode, nil, update)
+	return service.ChangeAPICodeGuarded(ctx, apiID, requestedCode, nil, update)
 }
 
-func (service *Service) ChangeAPIPermissionCodeWithGuard(ctx context.Context, apiID uint, requestedCode string, guard func(context.Context) error, update func(context.Context) error) error {
+func (service *Service) ChangeAPICodeGuarded(ctx context.Context, apiID uint, requestedCode string, guard func(context.Context) error, update func(context.Context) error) error {
 	return service.transactions.Run(ctx, func(transactionContext context.Context) error {
-		api, menuIDs, linkedAPIIDs, err := service.lockAPICoordinatorTargets(transactionContext, apiID, &requestedCode)
+		api, menuIDs, linkedAPIIDs, err := service.lockAPITargets(transactionContext, apiID, &requestedCode)
 		if err != nil {
 			return err
 		}
@@ -734,14 +734,14 @@ func (service *Service) ChangeAPIPermissionCodeWithGuard(ctx context.Context, ap
 			return err
 		}
 		if len(menuIDs) > 0 {
-			if err := service.repository.UpdateMenusPermissionCode(transactionContext, menuIDs, permissionCode); err != nil {
+			if err := service.repository.UpdateMenusPermCode(transactionContext, menuIDs, permissionCode); err != nil {
 				return err
 			}
 			if err := service.apis.SetPermissionCode(transactionContext, linkedAPIIDs, permissionCode); err != nil {
 				return err
 			}
 		}
-		if prepared := apiPermissionSyncFromContext(transactionContext); prepared != nil {
+		if prepared := apiSyncFromContext(transactionContext); prepared != nil {
 			prepared.recordPropagation(apiID, linkedAPIIDs, permissionCode)
 		}
 		afterRoles, err := service.affectedRoleIDs(transactionContext, menuIDs, []string{permissionCode})
@@ -753,7 +753,7 @@ func (service *Service) ChangeAPIPermissionCodeWithGuard(ctx context.Context, ap
 			return err
 		}
 		userIDs = uniqueUintIDs(userIDs)
-		if prepared := apiPermissionSyncFromContext(transactionContext); prepared != nil {
+		if prepared := apiSyncFromContext(transactionContext); prepared != nil {
 			if err := prepared.requireUsers(userIDs); err != nil {
 				return err
 			}
@@ -767,7 +767,7 @@ func (service *Service) ChangeAPIPermissionCodeWithGuard(ctx context.Context, ap
 func (service *Service) DeleteAPI(ctx context.Context, apiID uint, deleteAPI func(context.Context) error) error {
 	var affectedUserIDs []uint
 	err := service.transactions.Run(ctx, func(transactionContext context.Context) error {
-		api, menuIDs, _, err := service.lockAPICoordinatorTargets(transactionContext, apiID, nil)
+		api, menuIDs, _, err := service.lockAPITargets(transactionContext, apiID, nil)
 		if err != nil {
 			return err
 		}
@@ -801,10 +801,10 @@ func (service *Service) ValidateMenuButtonParent(ctx context.Context, parentID u
 	return service.validateMenuParent(ctx, 0, parentID, 3)
 }
 func (service *Service) GenerateMenuButton(ctx context.Context, apiID, parentID uint, name string, sort int) (MenuDetail, error) {
-	return service.GenerateMenuButtonWithGuard(ctx, apiID, parentID, name, sort, nil)
+	return service.CreateButtonGuarded(ctx, apiID, parentID, name, sort, nil)
 }
 
-func (service *Service) GenerateMenuButtonWithGuard(ctx context.Context, apiID, parentID uint, name string, sort int, guard func(context.Context) error) (MenuDetail, error) {
+func (service *Service) CreateButtonGuarded(ctx context.Context, apiID, parentID uint, name string, sort int, guard func(context.Context) error) (MenuDetail, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return MenuDetail{}, NewError(CodeValidationInvalid, nil)
@@ -873,9 +873,9 @@ func (service *Service) GenerateMenuButtonWithGuard(ctx context.Context, apiID, 
 // Discover only the existing direct coordination graph, then acquire each
 // family's targets once in ID order. An RR snapshot is suitable for discovery,
 // never for proving the graph remained unchanged after a lock wait.
-func (service *Service) lockAPICoordinatorTargets(ctx context.Context, apiID uint, requestedCode *string) (APIRecord, []uint, []uint, error) {
-	if prepared := apiPermissionSyncFromContext(ctx); prepared != nil {
-		return service.lockPreparedAPICoordinatorTargets(ctx, prepared, apiID, requestedCode)
+func (service *Service) lockAPITargets(ctx context.Context, apiID uint, requestedCode *string) (APIRecord, []uint, []uint, error) {
+	if prepared := apiSyncFromContext(ctx); prepared != nil {
+		return service.lockPreparedAPITargets(ctx, prepared, apiID, requestedCode)
 	}
 	discovered, err := service.apis.ListByIDs(ctx, []uint{apiID})
 	if err != nil {
@@ -940,7 +940,7 @@ func (service *Service) lockAPICoordinatorTargets(ctx context.Context, apiID uin
 // Cleanup inspections share the same ordered acquisition as mutation targets,
 // but never expand propagation or affected-user cohorts.
 func (service *Service) lockReferenceTargets(ctx context.Context, menuIDs, apiIDs []uint, oldCode, newCode string) ([]Menu, []APIRecord, error) {
-	if apiPermissionSyncFromContext(ctx) != nil {
+	if apiSyncFromContext(ctx) != nil {
 		return nil, nil, NewError(CodeConflict, nil)
 	}
 	oldCode, newCode = strings.TrimSpace(oldCode), strings.TrimSpace(newCode)
@@ -1233,7 +1233,7 @@ func (service *Service) mergePermissionRoles(ctx context.Context, oldCode, newCo
 	if oldCode == "" || oldCode == newCode {
 		return nil
 	}
-	if prepared := apiPermissionSyncFromContext(ctx); prepared != nil {
+	if prepared := apiSyncFromContext(ctx); prepared != nil {
 		if err := prepared.requireCodes(oldCode, newCode); err != nil {
 			return err
 		}
@@ -1254,7 +1254,7 @@ func (service *Service) cleanupPermission(ctx context.Context, oldCode, newCode 
 	if oldCode == "" || oldCode == strings.TrimSpace(newCode) {
 		return nil
 	}
-	if prepared := apiPermissionSyncFromContext(ctx); prepared != nil {
+	if prepared := apiSyncFromContext(ctx); prepared != nil {
 		if err := prepared.requireCodes(oldCode, newCode); err != nil {
 			return err
 		}
@@ -1271,7 +1271,7 @@ func (service *Service) cleanupPermission(ctx context.Context, oldCode, newCode 
 	if err != nil || apiCount > 0 {
 		return err
 	}
-	hasRoles, err := service.authorization.PermissionHasRoleReferences(ctx, permission.ID)
+	hasRoles, err := service.authorization.PermissionUsedByRoles(ctx, permission.ID)
 	if err != nil || hasRoles {
 		return err
 	}
@@ -1337,7 +1337,7 @@ func inferAPIGroup(apis []APIRecord) string {
 func (service *Service) EnsureAPIPermission(ctx context.Context, api APIRecord) (bool, error) {
 	var created bool
 	err := service.transactions.Run(ctx, func(transactionContext context.Context) error {
-		prepared := apiPermissionSyncFromContext(transactionContext)
+		prepared := apiSyncFromContext(transactionContext)
 		if prepared != nil {
 			if _, exists := prepared.apis[api.ID]; !exists {
 				return NewError(CodeConflict, nil)

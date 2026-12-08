@@ -16,7 +16,7 @@ type organizationComposition struct {
 	memberships *organization.UserMembershipService
 }
 
-func newOrganizationComposition(resources Resources, visibility organization.VisibilityProvider, users organization.UserDirectory, authorization *authapplication.Service, managedUsers identityapplication.UserManagementReader) organizationComposition {
+func newOrgComposition(resources Resources, visibility organization.VisibilityProvider, users organization.UserDirectory, authorization *authapplication.Service, managedUsers identityapplication.UserManagementReader) organizationComposition {
 	repository := organization.NewGORMRepository(resources.DB)
 	hierarchy := organization.NewHierarchy(repository)
 	versions := authgorm.NewAccessVersions(resources.DB)
@@ -32,8 +32,8 @@ type organizationHierarchyDependencies struct {
 	authorization *authapplication.Service
 }
 
-func (reader organizationHierarchyDependencies) HierarchyDependentUserIDs(ctx context.Context, roots []uint) ([]uint, error) {
-	userIDs, err := reader.authorization.HierarchyDependentUserIDs(ctx, roots)
+func (reader organizationHierarchyDependencies) DependentUserIDs(ctx context.Context, roots []uint) ([]uint, error) {
+	userIDs, err := reader.authorization.DependentUserIDs(ctx, roots)
 	if code, ok := authapplication.CodeOf(err); ok && code == authapplication.CodeConflict {
 		return nil, organization.NewError(organization.CodeConflict, err)
 	}
@@ -57,7 +57,7 @@ func (policy organizationUserPolicy) ManagedUsers(ctx context.Context, operatorI
 	if err != nil {
 		return nil, err
 	}
-	scope, err := policy.authorization.ResolveUserManagementScope(ctx, authdomain.Principal{UserID: operatorID})
+	scope, err := policy.authorization.ResolveUserManageScope(ctx, authdomain.Principal{UserID: operatorID})
 	if err != nil {
 		return nil, err
 	}

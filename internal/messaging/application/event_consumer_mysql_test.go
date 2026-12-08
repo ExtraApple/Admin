@@ -25,12 +25,12 @@ type failingSnapshotStore struct {
 	calls int
 }
 
-func (store *failingSnapshotStore) PersistAudienceDeliveryBatch(ctx context.Context, batch application.AudienceDeliveryBatch) (bool, error) {
+func (store *failingSnapshotStore) SaveDeliveryBatch(ctx context.Context, batch application.AudienceDeliveryBatch) (bool, error) {
 	store.calls++
 	if store.calls == 2 {
 		return false, errors.New("injected snapshot batch failure")
 	}
-	return store.Repository.PersistAudienceDeliveryBatch(ctx, batch)
+	return store.Repository.SaveDeliveryBatch(ctx, batch)
 }
 
 func TestMySQLEventConsumerRollsBackEverySnapshotBatchBeforeRefresh(t *testing.T) {

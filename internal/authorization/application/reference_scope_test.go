@@ -37,7 +37,7 @@ func TestCustomOrganizationReferenceGuardCountsOnlyExistingOrdinaryCustomRoles(t
 					t.Fatal(err)
 				}
 			}
-			if actual, err := fixture.service.HasCustomOrganizationReferences(ctx, 99); err != nil || actual != test.want {
+			if actual, err := fixture.service.HasCustomOrgRefs(ctx, 99); err != nil || actual != test.want {
 				t.Fatalf("custom reference = %v, %v; want %v", actual, err, test.want)
 			}
 		})
@@ -79,7 +79,7 @@ func TestBothScopeExitEntrypointsRollbackReferencesAndVersionOnFailure(t *testin
 			if err != nil || actual.DataScope != domain.DataScopeCustom || len(actual.OrganizationIDs) != 1 || actual.OrganizationIDs[0] != unit.ID {
 				t.Fatalf("scope exit partially committed = %#v, %v", actual, err)
 			}
-			if referenced, err := fixture.service.HasCustomOrganizationReferences(ctx, unit.ID); err != nil || !referenced {
+			if referenced, err := fixture.service.HasCustomOrgRefs(ctx, unit.ID); err != nil || !referenced {
 				t.Fatalf("rollback released reference = %v, %v", referenced, err)
 			}
 			if version, err := fixture.versions.Current(ctx, 20); err != nil || version != 2 {

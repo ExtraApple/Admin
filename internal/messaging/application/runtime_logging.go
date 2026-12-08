@@ -24,9 +24,9 @@ type discardRuntimeLogger struct{}
 func (discardRuntimeLogger) Info(string, ...RuntimeLogField) {}
 func (discardRuntimeLogger) Warn(string, ...RuntimeLogField) {}
 
-// NewAllowlistedRuntimeLogger enforces the controlled Messaging runtime-log
+// NewAllowlistLogger enforces the controlled Messaging runtime-log
 // field allowlist before delegating to a provider-specific sink.
-func NewAllowlistedRuntimeLogger(sink RuntimeLogger) RuntimeLogger {
+func NewAllowlistLogger(sink RuntimeLogger) RuntimeLogger {
 	if sink == nil {
 		return discardRuntimeLogger{}
 	}
@@ -38,14 +38,14 @@ type allowlistedRuntimeLogger struct {
 }
 
 func (logger allowlistedRuntimeLogger) Info(message string, fields ...RuntimeLogField) {
-	logger.sink.Info(message, filterAllowedRuntimeLogFields(fields)...)
+	logger.sink.Info(message, filterLogFields(fields)...)
 }
 
 func (logger allowlistedRuntimeLogger) Warn(message string, fields ...RuntimeLogField) {
-	logger.sink.Warn(message, filterAllowedRuntimeLogFields(fields)...)
+	logger.sink.Warn(message, filterLogFields(fields)...)
 }
 
-func filterAllowedRuntimeLogFields(fields []RuntimeLogField) []RuntimeLogField {
+func filterLogFields(fields []RuntimeLogField) []RuntimeLogField {
 	filtered := make([]RuntimeLogField, 0, len(fields))
 	for _, field := range fields {
 		if RuntimeLogKeyAllowed(field.Key) {

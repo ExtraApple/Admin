@@ -86,7 +86,7 @@ func New(ctx context.Context, conf platformconfig.Config, resources Resources, o
 	authorizationApplication := newAuthorizationService(resources, identityCore.directory, identityCore.repository)
 	routeSource := &catalogRouteSource{}
 	modules := newNavigationComposition(resources, authorizationApplication, routeSource, identityCore.directory)
-	organizationModule := newOrganizationComposition(resources, authorizationOrganizationVisibility{authorization: authorizationApplication}, identityCore.directory, authorizationApplication, identityCore.repository)
+	organizationModule := newOrgComposition(resources, authorizationOrganizationVisibility{authorization: authorizationApplication}, identityCore.directory, authorizationApplication, identityCore.repository)
 	organizationRoutes := organizationModule.routes
 	identityModule, err := newIdentityComposition(resources, conf, authorizationApplication, identityNavigation{navigation: modules.Navigation}, identityCore, identityOrganizationReader{memberships: organizationModule.memberships})
 	if err != nil {
@@ -122,7 +122,7 @@ func New(ctx context.Context, conf platformconfig.Config, resources Resources, o
 	descriptors = append(descriptors, filesModule.routes...)
 	descriptors = append(descriptors, auditRoutes...)
 	descriptors = append(descriptors, readyRoute)
-	catalog, err := routecatalog.New(addMiddlewareErrorDefinitions(descriptors))
+	catalog, err := routecatalog.New(addMiddlewareErrors(descriptors))
 	if err != nil {
 		return nil, fmt.Errorf("build Route Catalog: %w", err)
 	}
@@ -176,7 +176,7 @@ func New(ctx context.Context, conf platformconfig.Config, resources Resources, o
 		closers = append(closers, messagingModule.gateway.Close)
 	}
 	identityJobs := []BackgroundJob{{Name: "identity-email-verification-cleanup", Run: func(ctx context.Context) {
-		runIdentityEmailVerificationCleanup(ctx, identityModule.emailVerification, resources.Logger)
+		runEmailVerifyCleanup(ctx, identityModule.emailVerification, resources.Logger)
 	}}}
 	application := &Application{
 		resources: resources, catalog: catalog, engine: engine,
@@ -194,9 +194,9 @@ func dictionaryDescriptors(resources Resources) []routecatalog.Descriptor {
 	return dictionary.Routes(service)
 }
 
-func addMiddlewareErrorDefinitions(descriptors []routecatalog.Descriptor) []routecatalog.Descriptor {
-	authentication := identityhttp.AuthenticationErrorDefinitions()
-	permissions := apihttp.PermissionErrorDefinitions()
+func addMiddlewareErrors(descriptors []routecatalog.Descriptor) []routecatalog.Descriptor {
+	authentication := identityhttp.AuthErrorDefinitions()
+	permissions := apihttp.PermErrorDefinitions()
 	result := make([]routecatalog.Descriptor, len(descriptors))
 	copy(result, descriptors)
 	for index := range result {

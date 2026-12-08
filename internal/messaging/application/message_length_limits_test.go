@@ -36,7 +36,7 @@ func (lengthLimitOrganizationFake) Memberships(context.Context, uint) ([]applica
 	return []application.OrganizationMembership{{OrganizationID: lengthLimitOrganizationID, JoinedAt: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)}}, nil
 }
 
-func (lengthLimitOrganizationFake) DescendantOrganizationIDs(context.Context, []uint) ([]uint, error) {
+func (lengthLimitOrganizationFake) DescendantIDs(context.Context, []uint) ([]uint, error) {
 	return []uint{lengthLimitOrganizationID}, nil
 }
 

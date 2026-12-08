@@ -16,13 +16,13 @@ import (
 // Authorization capability; membership policy cases isolate member invariants.
 type noCustomOrganizationReferences struct{}
 
-func (noCustomOrganizationReferences) LockOrganizationReferences(context.Context, uint, uint, []uint) (bool, error) {
+func (noCustomOrganizationReferences) LockOrgRefs(context.Context, uint, uint, []uint) (bool, error) {
 	return false, nil
 }
 
 type noHierarchyDependencies struct{}
 
-func (noHierarchyDependencies) HierarchyDependentUserIDs(context.Context, []uint) ([]uint, error) {
+func (noHierarchyDependencies) DependentUserIDs(context.Context, []uint) ([]uint, error) {
 	return []uint{}, nil
 }
 
@@ -39,7 +39,7 @@ func TestApplyMembershipDeltaPreservesExistingJoinedAtAndCreatesNewMembershipTim
 	if err := repository.ApplyMembershipDelta(context.Background(), 10, []uint{8}, nil); err != nil {
 		t.Fatalf("ApplyMembershipDelta() = %v", err)
 	}
-	memberships, err := repository.MemberOrganizationMemberships(context.Background(), 7)
+	memberships, err := repository.MemberMemberships(context.Background(), 7)
 	if err != nil || len(memberships) != 1 || memberships[0].OrganizationID != 10 || !memberships[0].JoinedAt.Equal(joinedAt) {
 		t.Fatalf("MemberOrganizationMemberships() = %#v, %v", memberships, err)
 	}
@@ -82,7 +82,7 @@ func TestOrganizationSetUsersRetainsProtectedAndSelfRowsWhileMaintainingOrdinary
 		t.Fatalf("members = %v, %v", ids, err)
 	}
 	for _, id := range []uint{7, 20} {
-		rows, err := fixture.repository.MemberOrganizationMemberships(ctx, id)
+		rows, err := fixture.repository.MemberMemberships(ctx, id)
 		if err != nil || len(rows) != 1 || !rows[0].JoinedAt.Equal(joined) {
 			t.Fatalf("retained user %d = %#v, %v", id, rows, err)
 		}
@@ -150,7 +150,7 @@ func TestOrganizationMemberRejectionsLeaveStoredMembersUnitsAndVersionsUnchanged
 			if _, err := fixture.repository.FindUnitByID(ctx, fixture.leaf.ID); err != nil {
 				t.Fatalf("unit changed: %v", err)
 			}
-			rows, err := fixture.repository.MemberOrganizationMemberships(ctx, test.old)
+			rows, err := fixture.repository.MemberMemberships(ctx, test.old)
 			if err != nil || len(rows) != 1 || rows[0].OrganizationID != fixture.leaf.ID || !rows[0].JoinedAt.Equal(joined) {
 				t.Fatalf("memberships changed = %#v, %v", rows, err)
 			}
@@ -192,7 +192,7 @@ func TestOrganizationSetUsersRollsBackReplacementWhenInvalidationFails(t *testin
 	if err != nil || !reflect.DeepEqual(ids, []uint{30}) {
 		t.Fatalf("members changed = %v, %v", ids, err)
 	}
-	rows, err := fixture.repository.MemberOrganizationMemberships(ctx, 30)
+	rows, err := fixture.repository.MemberMemberships(ctx, 30)
 	if err != nil || len(rows) != 1 || !rows[0].JoinedAt.Equal(joined) {
 		t.Fatalf("joined_at changed = %#v, %v", rows, err)
 	}
@@ -236,11 +236,11 @@ func TestOrganizationSetUsersInvalidatesOnlyChangedMembersAndPreservesEquality(t
 	if err != nil || !reflect.DeepEqual(ids, []uint{40, 50}) {
 		t.Fatalf("members = %v, %v", ids, err)
 	}
-	retained, err := fixture.repository.MemberOrganizationMemberships(ctx, 40)
+	retained, err := fixture.repository.MemberMemberships(ctx, 40)
 	if err != nil || len(retained) != 1 || !retained[0].JoinedAt.Equal(joined) {
 		t.Fatalf("retained membership = %#v, %v", retained, err)
 	}
-	added, err := fixture.repository.MemberOrganizationMemberships(ctx, 50)
+	added, err := fixture.repository.MemberMemberships(ctx, 50)
 	if err != nil || len(added) != 1 || !added[0].JoinedAt.After(joined) {
 		t.Fatalf("added membership = %#v, %v", added, err)
 	}
@@ -262,12 +262,12 @@ func TestOrganizationSetUsersInvalidatesOnlyChangedMembersAndPreservesEquality(t
 		}
 	}
 	for id, expected := range map[uint][]organization.MembershipFact{40: retained, 50: added} {
-		current, err := fixture.repository.MemberOrganizationMemberships(ctx, id)
+		current, err := fixture.repository.MemberMemberships(ctx, id)
 		if err != nil || !reflect.DeepEqual(current, expected) {
 			t.Fatalf("equal replacement memberships for %d = %#v, %v", id, current, err)
 		}
 	}
-	observers, err := fixture.repository.MemberOrganizationMemberships(ctx, 60)
+	observers, err := fixture.repository.MemberMemberships(ctx, 60)
 	if err != nil || len(observers) != 1 || observers[0].OrganizationID != fixture.child.ID || !observers[0].JoinedAt.Equal(joined) {
 		t.Fatalf("observer membership = %#v, %v", observers, err)
 	}

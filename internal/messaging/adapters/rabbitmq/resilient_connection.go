@@ -11,7 +11,7 @@ import (
 
 type ConnectionOpener func(context.Context) (*amqp.Connection, error)
 
-type ResilientChannelFactory struct {
+type ChannelFactory struct {
 	open     ConnectionOpener
 	topology Topology
 
@@ -19,11 +19,11 @@ type ResilientChannelFactory struct {
 	connection *amqp.Connection
 }
 
-func NewResilientChannelFactory(open ConnectionOpener, topology Topology) *ResilientChannelFactory {
-	return &ResilientChannelFactory{open: open, topology: topology}
+func NewChannelFactory(open ConnectionOpener, topology Topology) *ChannelFactory {
+	return &ChannelFactory{open: open, topology: topology}
 }
 
-func (factory *ResilientChannelFactory) OpenPublisherChannel(ctx context.Context) (PublisherChannel, error) {
+func (factory *ChannelFactory) OpenPublisherChannel(ctx context.Context) (PublisherChannel, error) {
 	connection, err := factory.connectionFor(ctx)
 	if err != nil {
 		return nil, err
@@ -35,7 +35,7 @@ func (factory *ResilientChannelFactory) OpenPublisherChannel(ctx context.Context
 	return amqpPublisherChannel{channel: channel}, nil
 }
 
-func (factory *ResilientChannelFactory) OpenConsumerChannel(ctx context.Context) (ConsumerChannel, error) {
+func (factory *ChannelFactory) OpenConsumerChannel(ctx context.Context) (ConsumerChannel, error) {
 	connection, err := factory.connectionFor(ctx)
 	if err != nil {
 		return nil, err
@@ -47,7 +47,7 @@ func (factory *ResilientChannelFactory) OpenConsumerChannel(ctx context.Context)
 	return amqpConsumerChannel{channel: channel}, nil
 }
 
-func (factory *ResilientChannelFactory) Close() error {
+func (factory *ChannelFactory) Close() error {
 	if factory == nil {
 		return nil
 	}
@@ -61,7 +61,7 @@ func (factory *ResilientChannelFactory) Close() error {
 	return connection.Close()
 }
 
-func (factory *ResilientChannelFactory) connectionFor(ctx context.Context) (*amqp.Connection, error) {
+func (factory *ChannelFactory) connectionFor(ctx context.Context) (*amqp.Connection, error) {
 	if factory == nil || factory.open == nil {
 		return nil, errors.New("RabbitMQ connection opener is unavailable")
 	}
@@ -102,5 +102,5 @@ func channelClose(channel *amqp.Channel) error {
 	return channel.Close()
 }
 
-var _ PublisherChannelFactory = (*ResilientChannelFactory)(nil)
-var _ ConsumerChannelFactory = (*ResilientChannelFactory)(nil)
+var _ PublisherChannelFactory = (*ChannelFactory)(nil)
+var _ ConsumerChannelFactory = (*ChannelFactory)(nil)

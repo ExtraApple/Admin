@@ -14,7 +14,7 @@ func TestConsumerFailurePublisherConfirmsMinimalRetryAndDeadLetterEvents(t *test
 	event := domain.MessageEvent{EventID: "event-1", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now, AggregateVersion: 2}
 
 	retryChannel := &publisherChannelFake{}
-	retryPublisher := messagingrabbitmq.NewConsumerFailurePublisher("websocket", publisherChannelFactoryFake{channel: retryChannel})
+	retryPublisher := messagingrabbitmq.NewFailurePublisher("websocket", publisherChannelFactoryFake{channel: retryChannel})
 	if err := retryPublisher.PublishRetry(context.Background(), event, 1); err != nil {
 		t.Fatalf("PublishRetry() = %v", err)
 	}
@@ -23,7 +23,7 @@ func TestConsumerFailurePublisherConfirmsMinimalRetryAndDeadLetterEvents(t *test
 	}
 
 	dlqChannel := &publisherChannelFake{}
-	dlqPublisher := messagingrabbitmq.NewConsumerFailurePublisher("websocket", publisherChannelFactoryFake{channel: dlqChannel})
+	dlqPublisher := messagingrabbitmq.NewFailurePublisher("websocket", publisherChannelFactoryFake{channel: dlqChannel})
 	if err := dlqPublisher.PublishDeadLetter(context.Background(), event, "audience_capacity_exceeded", 100001); err != nil {
 		t.Fatalf("PublishDeadLetter() = %v", err)
 	}
@@ -36,7 +36,7 @@ func TestConsumerFailurePublisherPreservesInvalidBodyOnlyThroughRetriesAndTermin
 	body := []byte(`{"event_id":"bad","secret":"do-not-persist"}`)
 	fingerprint := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	retryChannel := &publisherChannelFake{}
-	publisher := messagingrabbitmq.NewConsumerFailurePublisher("websocket", publisherChannelFactoryFake{channel: retryChannel})
+	publisher := messagingrabbitmq.NewFailurePublisher("websocket", publisherChannelFactoryFake{channel: retryChannel})
 	if err := publisher.PublishInvalidRetry(context.Background(), body, fingerprint, 1); err != nil {
 		t.Fatalf("PublishInvalidRetry() = %v", err)
 	}
@@ -44,7 +44,7 @@ func TestConsumerFailurePublisherPreservesInvalidBodyOnlyThroughRetriesAndTermin
 		t.Fatalf("invalid retry publish = %#v", retryChannel)
 	}
 	deadChannel := &publisherChannelFake{}
-	deadPublisher := messagingrabbitmq.NewConsumerFailurePublisher("websocket", publisherChannelFactoryFake{channel: deadChannel})
+	deadPublisher := messagingrabbitmq.NewFailurePublisher("websocket", publisherChannelFactoryFake{channel: deadChannel})
 	if err := deadPublisher.PublishInvalidDeadLetter(context.Background(), body, fingerprint, "message_event_invalid"); err != nil {
 		t.Fatalf("PublishInvalidDeadLetter() = %v", err)
 	}
@@ -56,7 +56,7 @@ func TestConsumerFailurePublisherPreservesInvalidBodyOnlyThroughRetriesAndTermin
 func TestConsumerFailurePublisherAllowsEmptyInvalidBody(t *testing.T) {
 	fingerprint := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 	channel := &publisherChannelFake{}
-	publisher := messagingrabbitmq.NewConsumerFailurePublisher("websocket", publisherChannelFactoryFake{channel: channel})
+	publisher := messagingrabbitmq.NewFailurePublisher("websocket", publisherChannelFactoryFake{channel: channel})
 	if err := publisher.PublishInvalidDeadLetter(context.Background(), nil, fingerprint, "message_event_invalid"); err != nil {
 		t.Fatalf("PublishInvalidDeadLetter() = %v", err)
 	}

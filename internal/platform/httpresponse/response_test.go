@@ -156,7 +156,7 @@ func TestSharedAPIResponseContractFixture(t *testing.T) {
 			}
 		}
 	}
-	for _, definition := range apimetahttp.PermissionErrorDefinitions() {
+	for _, definition := range apimetahttp.PermErrorDefinitions() {
 		definitions[definition.Code] = definition
 	}
 	for _, test := range fixture.Cases {

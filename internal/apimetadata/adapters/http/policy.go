@@ -31,7 +31,7 @@ func PermissionMiddleware(policies PolicyReader) gin.HandlerFunc {
 			}
 			c.Abort()
 			if errors.Is(err, application.ErrNotFound) {
-				httpresponse.WriteError(c, apiMetaPermissionNotConfigured(), err, nil)
+				httpresponse.WriteError(c, errPermNotConfigured(), err, nil)
 			} else {
 				httpresponse.WriteError(c, apiMetaInternal(), err, nil)
 			}

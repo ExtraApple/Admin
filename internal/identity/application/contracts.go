@@ -77,9 +77,9 @@ type UserManagementRepository interface {
 	EmailExists(context.Context, string, uint) (bool, error)
 	Update(context.Context, uint, UserChanges) error
 	UpdatePassword(context.Context, uint, string) error
-	InvalidateEmailCredentials(context.Context, uint, time.Time) error
+	RevokeEmailTokens(context.Context, uint, time.Time) error
 	Delete(context.Context, uint) error
-	FindByIDForUpdateUnscoped(context.Context, uint) (domain.User, error)
+	LockByIDUnscoped(context.Context, uint) (domain.User, error)
 	Restore(context.Context, uint) error
 	Anonymize(context.Context, uint, AnonymizeUserMutation) error
 }

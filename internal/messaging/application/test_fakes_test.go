@@ -39,7 +39,7 @@ func (*testMessageStoreFake) DeleteDraftMessage(context.Context, uint, uint64) (
 	panic("unused")
 }
 
-func (*testMessageStoreFake) ListAudienceRulesByMessageIDs(context.Context, []uint) (map[uint][]domain.AudienceRule, error) {
+func (*testMessageStoreFake) AudienceRulesByMsgIDs(context.Context, []uint) (map[uint][]domain.AudienceRule, error) {
 	panic("unused")
 }
 
@@ -84,7 +84,7 @@ func (organization testOrganizationFake) Memberships(_ context.Context, userID u
 	return organization.memberships[userID], nil
 }
 
-func (testOrganizationFake) DescendantOrganizationIDs(context.Context, []uint) ([]uint, error) {
+func (testOrganizationFake) DescendantIDs(context.Context, []uint) ([]uint, error) {
 	panic("unused")
 }
 

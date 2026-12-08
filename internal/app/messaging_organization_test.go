@@ -20,7 +20,7 @@ func (probe *messagingScopeReaderProbe) AllOrganizationIDs(context.Context) ([]u
 	return append([]uint(nil), probe.all...), nil
 }
 
-func (probe *messagingScopeReaderProbe) DescendantOrganizationIDs(context.Context, []uint) ([]uint, error) {
+func (probe *messagingScopeReaderProbe) DescendantIDs(context.Context, []uint) ([]uint, error) {
 	return append([]uint(nil), probe.descendants...), nil
 }
 
@@ -33,7 +33,7 @@ func TestMessagingOrganizationReaderForwardsOrganizationScopeFacets(t *testing.T
 		t.Fatalf("AllOrganizationIDs() = %#v, %v, calls=%d", all, err, probe.allCallCount)
 	}
 
-	descendants, err := reader.DescendantOrganizationIDs(context.Background(), []uint{10})
+	descendants, err := reader.DescendantIDs(context.Background(), []uint{10})
 	if err != nil || !reflect.DeepEqual(descendants, []uint{10, 11}) {
 		t.Fatalf("DescendantOrganizationIDs() = %#v, %v", descendants, err)
 	}

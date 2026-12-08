@@ -164,7 +164,7 @@ type OverviewOrganizationReader interface {
 	UserOrganizationFacts(context.Context, []uint) ([]OverviewUserOrganizationFact, error)
 }
 
-func validateAuthorizationRiskListRequest(request AuthorizationRiskListRequest) error {
+func validateRiskQuery(request AuthorizationRiskListRequest) error {
 	if request.Page < 1 || request.Size < 1 || request.Size > 100 {
 		return NewError(CodeValidationInvalid, nil)
 	}
@@ -181,7 +181,7 @@ func validateAuthorizationRiskListRequest(request AuthorizationRiskListRequest) 
 	return nil
 }
 
-func normalizeAuthorizationRiskListRequest(request AuthorizationRiskListRequest) AuthorizationRiskListRequest {
+func normalizeRiskQuery(request AuthorizationRiskListRequest) AuthorizationRiskListRequest {
 	request.Keyword = strings.TrimSpace(request.Keyword)
 	return request
 }

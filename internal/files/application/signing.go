@@ -25,7 +25,7 @@ func NewHMACSigner(key []byte) (*HMACSigner, error) {
 	}
 	return &HMACSigner{key: append([]byte(nil), key...)}, nil
 }
-func NewHMACSignerFromJWTSecret(secret string) (*HMACSigner, error) {
+func NewJWTHMACSigner(secret string) (*HMACSigner, error) {
 	if secret == "" {
 		return nil, errors.New("JWT secret is empty")
 	}

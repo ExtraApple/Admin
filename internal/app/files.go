@@ -24,7 +24,7 @@ type filesComposition struct {
 }
 
 func newFilesComposition(resources Resources, config platformconfig.Config) (filesComposition, error) {
-	signer, err := filesapplication.NewHMACSignerFromJWTSecret(config.Jwt.Secret)
+	signer, err := filesapplication.NewJWTHMACSigner(config.Jwt.Secret)
 	if err != nil {
 		return filesComposition{}, err
 	}
@@ -33,7 +33,7 @@ func newFilesComposition(resources Resources, config platformconfig.Config) (fil
 	filesRepository := filesgorm.NewRepository(resources.DB)
 	service := filesapplication.NewService(filesapplication.Dependencies{
 		Repository:               filesRepository,
-		MessageImages:            filesRepository,
+		MessageImages:            filesgorm.NewMessageImageStore(resources.DB),
 		Storage:                  storage,
 		Validator:                uploadsecurity.NewManagedFileValidator(),
 		MessageImageValidator:    uploadsecurity.NewMessageImageValidator(),

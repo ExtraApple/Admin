@@ -100,7 +100,7 @@ func TestRepositoryConfirmsPendingEmailAndConsumesCredentialOnce(t *testing.T) {
 	if err := db.Create(&credential).Error; err != nil {
 		t.Fatalf("create credential: %v", err)
 	}
-	service := identityapplication.NewEmailVerificationService(repository, nil, identityapplication.WithEmailVerificationClock(func() time.Time { return verifiedAt }))
+	service := identityapplication.NewEmailVerifyService(repository, nil, identityapplication.EmailVerifyOptions{Clock: func() time.Time { return verifiedAt }})
 	token := base64.RawURLEncoding.EncodeToString(rawToken)
 	if err := service.Confirm(context.Background(), user.ID, token); err != nil {
 		t.Fatalf("Confirm() error = %v", err)
@@ -138,7 +138,7 @@ func TestRepositoryConfirmsOccupiedPendingEmailAsConflictAndConsumesToken(t *tes
 	if err := db.Create(&credential).Error; err != nil {
 		t.Fatalf("create credential: %v", err)
 	}
-	service := identityapplication.NewEmailVerificationService(repository, nil, identityapplication.WithEmailVerificationClock(func() time.Time { return verifiedAt }))
+	service := identityapplication.NewEmailVerifyService(repository, nil, identityapplication.EmailVerifyOptions{Clock: func() time.Time { return verifiedAt }})
 	tokenBytes := make([]byte, 32)
 	for index := range tokenBytes {
 		tokenBytes[index] = 0x42
@@ -175,14 +175,14 @@ func TestRepositoryConfirmsCredentialOnlyOnceUnderConcurrentConfirmation(t *test
 	if err := db.Create(&identitymodule.EmailVerificationCredential{UserID: user.ID, Email: "new@example.com", TokenHash: hex.EncodeToString(digest[:]), ExpiresAt: verifiedAt.Add(15 * time.Minute)}).Error; err != nil {
 		t.Fatalf("create credential: %v", err)
 	}
-	services := []*identityapplication.EmailVerificationService{
-		identityapplication.NewEmailVerificationService(repository, nil, identityapplication.WithEmailVerificationClock(func() time.Time { return verifiedAt })),
-		identityapplication.NewEmailVerificationService(repository, nil, identityapplication.WithEmailVerificationClock(func() time.Time { return verifiedAt })),
+	services := []*identityapplication.EmailVerifyService{
+		identityapplication.NewEmailVerifyService(repository, nil, identityapplication.EmailVerifyOptions{Clock: func() time.Time { return verifiedAt }}),
+		identityapplication.NewEmailVerifyService(repository, nil, identityapplication.EmailVerifyOptions{Clock: func() time.Time { return verifiedAt }}),
 	}
 	token := base64.RawURLEncoding.EncodeToString(rawToken)
 	results := make(chan error, 2)
 	for _, service := range services {
-		go func(service *identityapplication.EmailVerificationService) {
+		go func(service *identityapplication.EmailVerifyService) {
 			results <- service.Confirm(context.Background(), user.ID, token)
 		}(service)
 	}
@@ -217,7 +217,7 @@ func TestRepositoryReplacesAndInvalidatesOldEmailCredential(t *testing.T) {
 	if err := db.Create(&identitymodule.EmailVerificationCredential{UserID: user.ID, Email: user.Email, TokenHash: hex.EncodeToString(oldDigest[:]), ExpiresAt: time.Now().UTC().Add(time.Hour)}).Error; err != nil {
 		t.Fatalf("create old credential: %v", err)
 	}
-	service := identityapplication.NewEmailVerificationService(repository, nil, identityapplication.WithEmailVerificationRandom(bytes.NewReader(bytes.Repeat([]byte{0x22}, 32))))
+	service := identityapplication.NewEmailVerifyService(repository, nil, identityapplication.EmailVerifyOptions{Random: bytes.NewReader(bytes.Repeat([]byte{0x22}, 32))})
 	if _, err := service.Issue(context.Background(), user.ID, "new@example.com"); err != nil {
 		t.Fatalf("Issue() error = %v", err)
 	}
@@ -388,7 +388,7 @@ func TestRepositoryEmailConflictChecksIncludeSoftDeletedEmails(t *testing.T) {
 	if err := db.Create(&credential).Error; err != nil {
 		t.Fatal(err)
 	}
-	service := identityapplication.NewEmailVerificationService(repository, nil, identityapplication.WithEmailVerificationClock(func() time.Time { return now }))
+	service := identityapplication.NewEmailVerifyService(repository, nil, identityapplication.EmailVerifyOptions{Clock: func() time.Time { return now }})
 	err := service.Confirm(ctx, self.ID, base64.RawURLEncoding.EncodeToString(rawToken))
 	if code, ok := identityapplication.CodeOf(err); !ok || code != identityapplication.CodeConflict {
 		t.Fatalf("Confirm(soft-deleted email) err = %v (code %q), want %q", err, code, identityapplication.CodeConflict)

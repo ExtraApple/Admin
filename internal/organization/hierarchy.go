@@ -11,7 +11,7 @@ type Hierarchy struct {
 
 type HierarchyReader interface {
 	MemberOrganizationIDs(context.Context, uint) ([]uint, error)
-	DescendantOrganizationIDs(context.Context, []uint) ([]uint, error)
+	DescendantIDs(context.Context, []uint) ([]uint, error)
 	AncestorOrganizationIDs(context.Context, []uint) ([]uint, error)
 }
 
@@ -23,7 +23,7 @@ func (hierarchy *Hierarchy) MemberOrganizationIDs(ctx context.Context, userID ui
 	return hierarchy.repository.MemberOrganizationIDs(ctx, userID)
 }
 
-func (hierarchy *Hierarchy) DescendantOrganizationIDs(ctx context.Context, rootIDs []uint) ([]uint, error) {
+func (hierarchy *Hierarchy) DescendantIDs(ctx context.Context, rootIDs []uint) ([]uint, error) {
 	roots := uniqueIDs(rootIDs)
 	if len(roots) == 0 {
 		return []uint{}, nil

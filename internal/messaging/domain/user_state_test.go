@@ -25,10 +25,10 @@ func TestAnnouncementBeforeAudienceEntryIsInitiallyRead(t *testing.T) {
 	publishedAt := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 	enteredBeforePublish := publishedAt.Add(-time.Hour)
 	enteredAfterPublish := publishedAt.Add(time.Hour)
-	if domain.ShouldInitializeMessageUnread(publishedAt, enteredAfterPublish) {
+	if domain.NeedsInitialUnread(publishedAt, enteredAfterPublish) {
 		t.Fatal("announcement published before audience entry must be initially read")
 	}
-	if !domain.ShouldInitializeMessageUnread(publishedAt, enteredBeforePublish) {
+	if !domain.NeedsInitialUnread(publishedAt, enteredBeforePublish) {
 		t.Fatal("announcement published after audience entry must be initially unread")
 	}
 }

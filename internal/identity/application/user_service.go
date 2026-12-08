@@ -56,7 +56,7 @@ func NewUserService(users UserManagementRepository, passwords PasswordHasher, tr
 	return &UserService{users: users, passwords: passwords, transactions: transactions, access: access}
 }
 
-func (service *UserService) ConfigureEmailVerification(issuer EmailVerificationIssuer, sender VerificationEmailSender) {
+func (service *UserService) SetEmailVerifier(issuer EmailVerificationIssuer, sender VerificationEmailSender) {
 	service.emailVerificationIssuer = issuer
 	service.verificationEmailSender = sender
 }
@@ -161,7 +161,7 @@ func (service *UserService) UpdateSelf(ctx context.Context, userID uint, request
 		if code, ok := CodeOf(err); ok && code != CodeInternalError {
 			return domain.User{}, err
 		}
-		return domain.User{}, service.classifyEmailUpdateFailure(ctx, userID, request.Email, err)
+		return domain.User{}, service.classifyEmailError(ctx, userID, request.Email, err)
 	}
 	if emailChanged {
 		if err := service.verificationEmailSender.SendVerification(ctx, request.Email, verificationToken); err != nil {
@@ -172,7 +172,7 @@ func (service *UserService) UpdateSelf(ctx context.Context, userID uint, request
 	return service.Get(ctx, userID)
 }
 
-func (service *UserService) classifyEmailUpdateFailure(ctx context.Context, userID uint, email string, cause error) *Error {
+func (service *UserService) classifyEmailError(ctx context.Context, userID uint, email string, cause error) *Error {
 	if exists, err := service.users.EmailExists(ctx, email, userID); err == nil && exists {
 		return NewError(CodeConflict, nil)
 	}
@@ -286,7 +286,7 @@ func (service *UserService) CreateByAdmin(ctx context.Context, operatorID uint, 
 		if _, ok := CodeOf(err); ok {
 			return AdminUser{}, err
 		}
-		return AdminUser{}, service.classifyCreateConflictFailure(ctx, request.Username, request.Email, err)
+		return AdminUser{}, service.classifyCreateConflict(ctx, request.Username, request.Email, err)
 	}
 	return AdminUser{
 		ID:                        created.ID,
@@ -302,7 +302,7 @@ func (service *UserService) CreateByAdmin(ctx context.Context, operatorID uint, 
 	}, nil
 }
 
-func (service *UserService) classifyCreateConflictFailure(ctx context.Context, username, email string, cause error) *Error {
+func (service *UserService) classifyCreateConflict(ctx context.Context, username, email string, cause error) *Error {
 	if exists, err := service.users.ExistsIdentityConflict(ctx, username, email); err == nil && exists {
 		return NewError(CodeConflict, nil)
 	}
@@ -352,7 +352,7 @@ func (service *UserService) Delete(ctx context.Context, operatorID, targetID uin
 				return err
 			}
 		}
-		if err := service.users.InvalidateEmailCredentials(tx, targetID, time.Now().UTC()); err != nil {
+		if err := service.users.RevokeEmailTokens(tx, targetID, time.Now().UTC()); err != nil {
 			return err
 		}
 		if err := service.users.Delete(tx, targetID); err != nil {
@@ -383,7 +383,7 @@ func (service *UserService) Restore(ctx context.Context, operatorID, targetID ui
 		if err != nil {
 			return NewError(CodeInternalError, err)
 		}
-		user, err := service.users.FindByIDForUpdateUnscoped(tx, targetID)
+		user, err := service.users.LockByIDUnscoped(tx, targetID)
 		if err != nil {
 			if errors.Is(err, ErrUserNotFound) {
 				return ErrUserNotFound
@@ -468,7 +468,7 @@ func (service *UserService) Anonymize(ctx context.Context, operatorID, targetID 
 		if err != nil {
 			return NewError(CodeInternalError, err)
 		}
-		user, err := service.users.FindByIDForUpdateUnscoped(tx, targetID)
+		user, err := service.users.LockByIDUnscoped(tx, targetID)
 		if err != nil {
 			if errors.Is(err, ErrUserNotFound) {
 				return ErrUserNotFound
@@ -500,7 +500,7 @@ func (service *UserService) Anonymize(ctx context.Context, operatorID, targetID 
 			return err
 		}
 		now := time.Now().UTC()
-		if err := service.users.InvalidateEmailCredentials(tx, targetID, now); err != nil {
+		if err := service.users.RevokeEmailTokens(tx, targetID, now); err != nil {
 			return err
 		}
 		suffix := fmt.Sprintf("%d_%d", targetID, now.UnixNano())

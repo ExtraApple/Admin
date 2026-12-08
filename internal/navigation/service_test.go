@@ -846,7 +846,7 @@ func (fake *cacheInvalidatorFake) Invalidate(_ context.Context, _ []uint) error 
 
 type cacheMetricsFake struct{ failures int }
 
-func (fake *cacheMetricsFake) RecordCacheInvalidationFailure() { fake.failures++ }
+func (fake *cacheMetricsFake) RecordInvalidateFail() { fake.failures++ }
 
 type navigationAuthorizationFake struct {
 	allUsers        []uint
@@ -929,7 +929,7 @@ func (fake *navigationAuthorizationFake) MergePermissionRoles(_ context.Context,
 	delete(fake.permissionRoles, fromPermissionID)
 	return nil
 }
-func (fake *navigationAuthorizationFake) PermissionHasRoleReferences(_ context.Context, permissionID uint) (bool, error) {
+func (fake *navigationAuthorizationFake) PermissionUsedByRoles(_ context.Context, permissionID uint) (bool, error) {
 	return len(fake.permissionRoles[permissionID]) > 0, nil
 }
 func (fake *navigationAuthorizationFake) DeletePermission(_ context.Context, permissionID uint) error {

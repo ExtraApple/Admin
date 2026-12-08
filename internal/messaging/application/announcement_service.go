@@ -61,7 +61,7 @@ func (service *Service) CreateAnnouncement(ctx context.Context, request CreateAn
 	if err := service.requirePermission(ctx, request.ActorID, PermissionAnnouncementManage); err != nil {
 		return nil, err
 	}
-	audiencesByOrganization, err := service.resolveAnnouncementAudiences(ctx, request.ActorID, request.Targets, request.AllUsers)
+	audiencesByOrganization, err := service.resolveAudiences(ctx, request.ActorID, request.Targets, request.AllUsers)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ func (service *Service) CreateAnnouncement(ctx context.Context, request CreateAn
 	logicalID := uuid.NewString()
 	copies := make([]domain.Message, 0, len(audiencesByOrganization))
 	err = service.transactions.Run(ctx, func(tx context.Context) error {
-		for _, organizationID := range sortedAudienceOrganizationIDs(audiencesByOrganization) {
+		for _, organizationID := range sortedAudienceOrgIDs(audiencesByOrganization) {
 			category, err := service.categories.FindCategoryByCode(tx, organizationID, request.CategoryCode)
 			if err != nil {
 				if errors.Is(err, ErrNotFound) {
@@ -172,14 +172,14 @@ type AnnouncementMaintenanceResult struct {
 }
 
 func (service *Service) PublishDueAnnouncements(ctx context.Context, now time.Time, limit int, scan *AnnouncementScan) (AnnouncementMaintenanceResult, error) {
-	return service.transitionDueAnnouncements(ctx, now, limit, scan, false)
+	return service.advanceDueAnnouncements(ctx, now, limit, scan, false)
 }
 
 func (service *Service) ExpireDueAnnouncements(ctx context.Context, now time.Time, limit int, scan *AnnouncementScan) (AnnouncementMaintenanceResult, error) {
-	return service.transitionDueAnnouncements(ctx, now, limit, scan, true)
+	return service.advanceDueAnnouncements(ctx, now, limit, scan, true)
 }
 
-func (service *Service) transitionDueAnnouncements(ctx context.Context, now time.Time, limit int, scan *AnnouncementScan, expiring bool) (AnnouncementMaintenanceResult, error) {
+func (service *Service) advanceDueAnnouncements(ctx context.Context, now time.Time, limit int, scan *AnnouncementScan, expiring bool) (AnnouncementMaintenanceResult, error) {
 	result := AnnouncementMaintenanceResult{}
 	if service == nil || service.messages == nil || service.transactions == nil {
 		return result, ErrMessagingDependency
@@ -195,7 +195,7 @@ func (service *Service) transitionDueAnnouncements(ctx context.Context, now time
 		return result, err
 	}
 	if scan.UpperID == 0 {
-		upper, err := store.AnnouncementCleanupUpperID(ctx)
+		upper, err := store.CleanupUpperID(ctx)
 		if err != nil {
 			return result, err
 		}
@@ -307,7 +307,7 @@ func (service *Service) EditAnnouncement(ctx context.Context, request EditAnnoun
 	if message.Kind != domain.MessageKindAnnouncement {
 		return domain.Message{}, ErrNotFound
 	}
-	if err := service.requireManagedOrganization(ctx, request.ActorID, message.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, request.ActorID, message.OrganizationID); err != nil {
 		return domain.Message{}, err
 	}
 	now := service.clock.Now().UTC()
@@ -324,7 +324,7 @@ func (service *Service) EditAnnouncement(ctx context.Context, request EditAnnoun
 	if err != nil {
 		return domain.Message{}, err
 	}
-	replacementAudiences, err := service.resolveSingleCopyAnnouncementAudiences(ctx, request.ActorID, message.OrganizationID, request.Targets, request.AllUsers)
+	replacementAudiences, err := service.resolveSingleAudiences(ctx, request.ActorID, message.OrganizationID, request.Targets, request.AllUsers)
 	if err != nil {
 		return domain.Message{}, err
 	}
@@ -396,7 +396,7 @@ func (service *Service) EditAnnouncement(ctx context.Context, request EditAnnoun
 	return changed, nil
 }
 
-func (service *Service) resolveSingleCopyAnnouncementAudiences(ctx context.Context, actorID, organizationID uint, targets []DynamicAudienceTarget, allUsers bool) ([]domain.AudienceRule, error) {
+func (service *Service) resolveSingleAudiences(ctx context.Context, actorID, organizationID uint, targets []DynamicAudienceTarget, allUsers bool) ([]domain.AudienceRule, error) {
 	if allUsers {
 		scope, err := service.authorization.OrganizationScope(ctx, actorID)
 		if err != nil {
@@ -407,7 +407,7 @@ func (service *Service) resolveSingleCopyAnnouncementAudiences(ctx context.Conte
 		}
 		return []domain.AudienceRule{{OrganizationID: organizationID, Type: domain.AudienceTypeAll}}, nil
 	}
-	audiencesByOrganization, err := service.resolveAnnouncementAudiences(ctx, actorID, targets, false)
+	audiencesByOrganization, err := service.resolveAudiences(ctx, actorID, targets, false)
 	if err != nil {
 		return nil, err
 	}
@@ -418,7 +418,7 @@ func (service *Service) resolveSingleCopyAnnouncementAudiences(ctx context.Conte
 	return replacementAudiences, nil
 }
 
-func (service *Service) resolveAnnouncementAudiences(ctx context.Context, actorID uint, targets []DynamicAudienceTarget, allUsers bool) (map[uint][]domain.AudienceRule, error) {
+func (service *Service) resolveAudiences(ctx context.Context, actorID uint, targets []DynamicAudienceTarget, allUsers bool) (map[uint][]domain.AudienceRule, error) {
 	scope, err := service.authorization.OrganizationScope(ctx, actorID)
 	if err != nil {
 		return nil, err
@@ -492,7 +492,7 @@ type audienceRuleKey struct {
 	roleID uint
 }
 
-func sortedAudienceOrganizationIDs(audiences map[uint][]domain.AudienceRule) []uint {
+func sortedAudienceOrgIDs(audiences map[uint][]domain.AudienceRule) []uint {
 	organizationIDs := make([]uint, 0, len(audiences))
 	for organizationID := range audiences {
 		organizationIDs = append(organizationIDs, organizationID)

@@ -259,7 +259,7 @@ func (service *Service) buildDeleteImpactPlan(ctx context.Context, menuID uint) 
 		return configimpact.Plan{}, err
 	}
 	facts := menuImpactFacts{
-		Menus: []menuImpactMenuFact{menuImpactMenuFactFromMenu(current)}, APIIDs: uniqueUintIDs(apiIDs),
+		Menus: []menuImpactMenuFact{menuFactFromMenu(current)}, APIIDs: uniqueUintIDs(apiIDs),
 		APIs: apiFacts, RoleIDs: uniqueUintIDs(roleIDs), UserIDs: uniqueUintIDs(userIDs),
 	}
 	summary := configimpact.Summary{
@@ -330,7 +330,7 @@ func (service *Service) buildBindImpactPlan(ctx context.Context, menuID uint, re
 	}
 	changed := !sameUintIDs(uniqueUintIDs(currentIDs), requestedIDs) || codeChanged || len(existingCodes) == 0
 	facts := menuImpactFacts{
-		Menus: []menuImpactMenuFact{menuImpactMenuFactFromMenu(menu)}, APIIDs: uniqueUintIDs(currentIDs),
+		Menus: []menuImpactMenuFact{menuFactFromMenu(menu)}, APIIDs: uniqueUintIDs(currentIDs),
 		APIs: apiFacts, RoleIDs: uniqueUintIDs(roleIDs), UserIDs: uniqueUintIDs(userIDs),
 	}
 	summary := configimpact.Summary{
@@ -365,7 +365,7 @@ func (service *Service) buildClearImpactPlan(ctx context.Context, menuID uint) (
 	}
 	changed := len(apiIDs) > 0
 	facts := menuImpactFacts{
-		Menus: []menuImpactMenuFact{menuImpactMenuFactFromMenu(menu)}, APIIDs: uniqueUintIDs(apiIDs),
+		Menus: []menuImpactMenuFact{menuFactFromMenu(menu)}, APIIDs: uniqueUintIDs(apiIDs),
 		APIs: apiFacts, RoleIDs: uniqueUintIDs(roleIDs), UserIDs: uniqueUintIDs(userIDs),
 	}
 	summary := configimpact.Summary{
@@ -490,7 +490,7 @@ func menuImpactTargetFromMenu(menu Menu) menuImpactTarget {
 	return target
 }
 
-func menuImpactMenuFactFromMenu(menu Menu) menuImpactMenuFact {
+func menuFactFromMenu(menu Menu) menuImpactMenuFact {
 	fact := menuImpactMenuFact{ID: menu.ID, ParentID: menu.ParentID, Name: menu.Name, Component: menu.Component, Icon: menu.Icon, PermissionCode: menu.PermissionCode, Sort: menu.Sort, Type: menu.Type, Status: menu.Status}
 	if menu.Path != nil {
 		fact.Path = strings.TrimSpace(*menu.Path)
@@ -502,13 +502,13 @@ func nonEmptyMenuFacts(menu Menu) []menuImpactMenuFact {
 	if menu.ID == 0 {
 		return []menuImpactMenuFact{}
 	}
-	return []menuImpactMenuFact{menuImpactMenuFactFromMenu(menu)}
+	return []menuImpactMenuFact{menuFactFromMenu(menu)}
 }
 
 func menuImpactMenuFacts(menus []Menu) []menuImpactMenuFact {
 	facts := make([]menuImpactMenuFact, 0, len(menus))
 	for _, menu := range menus {
-		facts = append(facts, menuImpactMenuFactFromMenu(menu))
+		facts = append(facts, menuFactFromMenu(menu))
 	}
 	sort.Slice(facts, func(i, j int) bool { return facts[i].ID < facts[j].ID })
 	return facts

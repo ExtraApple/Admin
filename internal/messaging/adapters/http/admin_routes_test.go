@@ -58,7 +58,7 @@ func (store *adminMessageStoreFake) DeleteDraftMessage(_ context.Context, id uin
 	store.message = domain.Message{}
 	return true, nil
 }
-func (store *adminMessageStoreFake) ListAudienceRulesByMessageIDs(_ context.Context, messageIDs []uint) (map[uint][]domain.AudienceRule, error) {
+func (store *adminMessageStoreFake) AudienceRulesByMsgIDs(_ context.Context, messageIDs []uint) (map[uint][]domain.AudienceRule, error) {
 	result := make(map[uint][]domain.AudienceRule, len(messageIDs))
 	for _, id := range messageIDs {
 		result[id] = []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}}
@@ -120,7 +120,7 @@ type adminOrganizationFake struct{}
 func (adminOrganizationFake) Memberships(context.Context, uint) ([]application.OrganizationMembership, error) {
 	return []application.OrganizationMembership{{OrganizationID: 10}}, nil
 }
-func (adminOrganizationFake) DescendantOrganizationIDs(context.Context, []uint) ([]uint, error) {
+func (adminOrganizationFake) DescendantIDs(context.Context, []uint) ([]uint, error) {
 	return []uint{10}, nil
 }
 func (adminOrganizationFake) MemberUserIDs(context.Context, uint) ([]uint, error) {
@@ -162,29 +162,29 @@ type adminDeadLetterStoreFake struct {
 	invalidClaim bool
 }
 
-func (*adminDeadLetterStoreFake) RecordConsumerDeadLetter(context.Context, application.ConsumerDeadLetterInput) (application.ConsumerDeadLetter, error) {
+func (*adminDeadLetterStoreFake) RecordDLQ(context.Context, application.ConsumerDeadLetterInput) (application.ConsumerDeadLetter, error) {
 	return application.ConsumerDeadLetter{}, nil
 }
-func (*adminDeadLetterStoreFake) ListConsumerDeadLetters(context.Context, application.ConsumerDeadLetterListQuery) ([]application.ConsumerDeadLetter, int64, error) {
+func (*adminDeadLetterStoreFake) ListDLQ(context.Context, application.ConsumerDeadLetterListQuery) ([]application.ConsumerDeadLetter, int64, error) {
 	return []application.ConsumerDeadLetter{{ID: 8, ConsumerName: "websocket", Event: domain.MessageEvent{EventID: "event-8"}, Status: domain.ConsumerDLQStatusPending}}, 1, nil
 }
-func (store *adminDeadLetterStoreFake) ClaimConsumerDeadLetterReplay(context.Context, application.ConsumerDeadLetterReplayClaim) (application.ConsumerDeadLetter, bool, error) {
+func (store *adminDeadLetterStoreFake) ClaimDLQReplay(context.Context, application.ConsumerDeadLetterReplayClaim) (application.ConsumerDeadLetter, bool, error) {
 	if store.invalidClaim {
 		return application.ConsumerDeadLetter{ID: 8, ConsumerName: "websocket", Event: domain.MessageEvent{EventID: "invalid:fingerprint"}, Status: domain.ConsumerDLQStatusReplaying, ReplayLeaseFence: 1, Invalid: true, Fingerprint: "fingerprint", Replayable: false}, true, nil
 	}
 	return application.ConsumerDeadLetter{ID: 8, ConsumerName: "websocket", Event: domain.MessageEvent{EventID: "event-8"}, Status: domain.ConsumerDLQStatusPending, ReplayLeaseFence: 1}, true, nil
 }
-func (*adminDeadLetterStoreFake) MarkConsumerDeadLetterReplayed(context.Context, application.ConsumerDeadLetterReplayResult) (bool, error) {
+func (*adminDeadLetterStoreFake) MarkDLQReplayed(context.Context, application.ConsumerDeadLetterReplayResult) (bool, error) {
 	return true, nil
 }
-func (*adminDeadLetterStoreFake) ReturnConsumerDeadLetterPending(context.Context, application.ConsumerDeadLetterReplayResult) (bool, error) {
+func (*adminDeadLetterStoreFake) RequeueDLQ(context.Context, application.ConsumerDeadLetterReplayResult) (bool, error) {
 	return true, nil
 }
-func (store *adminDeadLetterStoreFake) DiscardConsumerDeadLetter(_ context.Context, id uint, _ time.Time) (bool, error) {
+func (store *adminDeadLetterStoreFake) DiscardDLQ(_ context.Context, id uint, _ time.Time) (bool, error) {
 	store.discardID = id
 	return true, nil
 }
-func (*adminDeadLetterStoreFake) CleanupFinalConsumerDeadLetters(context.Context, time.Time, int) (int64, error) {
+func (*adminDeadLetterStoreFake) PurgeFinalDLQ(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }
 
@@ -198,7 +198,7 @@ func newAdminService(messageStore *adminMessageStoreFake, categoryStore *adminCa
 	authorization := &adminAuthorizationFake{scope: application.MessageOrganizationScope{All: true}}
 	return application.NewService(application.Dependencies{
 		Messages: messageStore, Categories: categoryStore, Outboxes: outboxStore, ConsumerDeadLetters: deadLetterStore,
-		ConsumerDeadLetterReplay: application.NewConsumerDeadLetterReplayService(application.ConsumerDeadLetterReplayConfig{Store: deadLetterStore, Publisher: adminReplayPublisherFake{}, WorkerID: "admin-worker"}),
+		ConsumerDeadLetterReplay: application.NewDLQReplayService(application.DLQReplayConfig{Store: deadLetterStore, Publisher: adminReplayPublisherFake{}, WorkerID: "admin-worker"}),
 		Authorization:            authorization, Organizations: adminOrganizationFake{}, Transactions: adminDirectTransactionRunner{}, Clock: application.ClockFunc(time.Now),
 	})
 }

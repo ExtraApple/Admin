@@ -33,7 +33,7 @@ func (store readinessOutboxFake) ListOutboxes(context.Context, messagingapplicat
 
 func TestMessagingReadinessExposesOnlySafeBrokerAndOutboxState(t *testing.T) {
 	readiness := messagingapplication.NewReadinessService(true, readinessBrokerFake{healthy: false, error: "rabbitmq_unavailable"}, readinessOutboxFake{pending: 3})
-	response := readyResponseFromSnapshot(readiness.Snapshot(context.Background()))
+	response := readyFromSnapshot(readiness.Snapshot(context.Background()))
 	if response.Status != "degraded" || response.Components.RabbitMQ.Status != "degraded" || response.Components.RabbitMQ.OutboxPending != 3 || response.Components.RabbitMQ.LastErrorCode != "rabbitmq_unavailable" {
 		t.Fatalf("response = %#v", response)
 	}
@@ -50,7 +50,7 @@ func TestMessagingReadinessExposesOnlySafeBrokerAndOutboxState(t *testing.T) {
 
 func TestMessagingRuntimeLoggerAllowListsControlledFields(t *testing.T) {
 	core, logs := observer.New(zapcore.DebugLevel)
-	runtime := newMessagingRuntimeLogger(zap.New(core))
+	runtime := newMessagingLogger(zap.New(core))
 	runtime.Warn("messaging_test", messagingapplication.RuntimeLogField{Key: "oldest_pending_age", Value: 2 * time.Minute}, messagingapplication.RuntimeLogField{Key: "raw_error", Value: "database password=secret"})
 	entries := logs.All()
 	if len(entries) != 1 {
@@ -67,7 +67,7 @@ func TestMessagingRuntimeLoggerAllowListsControlledFields(t *testing.T) {
 
 func TestMessagingCleanupRuntimeLoggerEmitsSafeSummary(t *testing.T) {
 	core, logs := observer.New(zapcore.DebugLevel)
-	runtime := newMessagingRuntimeLogger(zap.New(core))
+	runtime := newMessagingLogger(zap.New(core))
 	runtime.Info("messaging_cleanup_task_finished",
 		messagingapplication.RuntimeLogField{Key: "run_id", Value: "run-1"},
 		messagingapplication.RuntimeLogField{Key: "worker_id", Value: "messaging-1"},
@@ -87,7 +87,7 @@ func TestMessagingCleanupRuntimeLoggerEmitsSafeSummary(t *testing.T) {
 
 func TestMessagingReadinessTreatsDisabledBrokerAsReadyWithoutOutboxErrorLeak(t *testing.T) {
 	readiness := messagingapplication.NewReadinessService(false, nil, readinessOutboxFake{err: errors.New("database connection details")})
-	response := readyResponseFromSnapshot(readiness.Snapshot(context.Background()))
+	response := readyFromSnapshot(readiness.Snapshot(context.Background()))
 	if response.Status != "ready" || response.Components.RabbitMQ.Status != "disabled" || response.Components.RabbitMQ.OutboxPending != 0 || response.Components.RabbitMQ.LastErrorCode != "" {
 		t.Fatalf("response = %#v", response)
 	}

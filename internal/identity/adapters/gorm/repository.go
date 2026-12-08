@@ -72,7 +72,7 @@ func (repository *Repository) FindByIDForUpdate(ctx context.Context, userID uint
 	return toDomain(user), nil
 }
 
-func (repository *Repository) FindByIDForUpdateUnscoped(ctx context.Context, userID uint) (domain.User, error) {
+func (repository *Repository) LockByIDUnscoped(ctx context.Context, userID uint) (domain.User, error) {
 	var user UserModel
 	if err := repository.connection(ctx).Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, userID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -290,7 +290,7 @@ func (repository *Repository) UpdatePassword(ctx context.Context, userID uint, p
 	return repository.connection(ctx).Model(&UserModel{}).Where("id = ?", userID).Update("password", password).Error
 }
 
-func (repository *Repository) InvalidateEmailCredentials(ctx context.Context, userID uint, at time.Time) error {
+func (repository *Repository) RevokeEmailTokens(ctx context.Context, userID uint, at time.Time) error {
 	return repository.connection(ctx).Model(&identity.EmailVerificationCredential{}).
 		Where("user_id = ? AND used_at IS NULL", userID).
 		Update("used_at", at).Error

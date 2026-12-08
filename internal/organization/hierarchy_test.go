@@ -11,7 +11,7 @@ import (
 
 type hierarchyReader interface {
 	MemberOrganizationIDs(context.Context, uint) ([]uint, error)
-	DescendantOrganizationIDs(context.Context, []uint) ([]uint, error)
+	DescendantIDs(context.Context, []uint) ([]uint, error)
 }
 
 func TestHierarchyReturnsMemberAndDescendantOrganizationIDs(t *testing.T) {
@@ -49,7 +49,7 @@ func TestHierarchyReturnsMemberAndDescendantOrganizationIDs(t *testing.T) {
 		t.Fatalf("member Organization IDs = %v, want %v", memberIDs, []uint{root.ID, other.ID})
 	}
 
-	descendantIDs, err := hierarchy.DescendantOrganizationIDs(context.Background(), []uint{root.ID, 0, root.ID})
+	descendantIDs, err := hierarchy.DescendantIDs(context.Background(), []uint{root.ID, 0, root.ID})
 	if err != nil {
 		t.Fatalf("read descendant Organization IDs: %v", err)
 	}

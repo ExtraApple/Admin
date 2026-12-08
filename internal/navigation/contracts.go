@@ -24,7 +24,7 @@ type Authorization interface {
 	LockPermission(context.Context, string) (PermissionRef, bool, error)
 	EnsurePermission(context.Context, PermissionSeed) (PermissionRef, bool, error)
 	MergePermissionRoles(context.Context, uint, uint) error
-	PermissionHasRoleReferences(context.Context, uint) (bool, error)
+	PermissionUsedByRoles(context.Context, uint) (bool, error)
 	DeletePermission(context.Context, uint) error
 	LockAccessVersions(context.Context, []uint) error
 	IncrementAccessVersions(context.Context, []uint) error
@@ -44,7 +44,7 @@ type CacheInvalidator interface {
 }
 
 type Metrics interface {
-	RecordCacheInvalidationFailure()
+	RecordInvalidateFail()
 }
 
 type ServiceOption func(*Service)

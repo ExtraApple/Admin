@@ -33,7 +33,7 @@ func authRoute(method, path, name, permission string, handler gin.HandlerFunc, r
 				http.StatusBadRequest:          routecatalog.ErrorResponse("bad request", httpresponse.RequestInvalidDefinition()),
 				http.StatusNotFound:            routecatalog.ErrorResponse("authorization resource was not found", authzNotFound()),
 				http.StatusConflict:            routecatalog.ErrorResponse("authorization resource conflicts", authzConflict()),
-				http.StatusUnprocessableEntity: routecatalog.ErrorResponse("authorization validation failed", authzValidation(), authzInvalidUser(), authzPermissionCodeAbsent()),
+				http.StatusUnprocessableEntity: routecatalog.ErrorResponse("authorization validation failed", authzValidation(), authzInvalidUser(), errPermCodeAbsent()),
 				http.StatusInternalServerError: routecatalog.ErrorResponse("authorization operation failed", authzInternal()),
 			},
 		},
@@ -73,7 +73,7 @@ func badRequest(c *gin.Context, err error) {
 		case application.CodeInvalidUser:
 			definition = authzInvalidUser()
 		case application.CodePermissionCodeAbsent:
-			definition = authzPermissionCodeAbsent()
+			definition = errPermCodeAbsent()
 		case application.CodeValidationInvalid:
 			definition = authzValidation()
 		case application.CodeInternalError:

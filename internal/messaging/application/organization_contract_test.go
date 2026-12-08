@@ -15,7 +15,7 @@ func (organizationAudienceReaderFake) Memberships(context.Context, uint) ([]appl
 	return []application.OrganizationMembership{{OrganizationID: 10, JoinedAt: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)}, {OrganizationID: 20, JoinedAt: time.Date(2026, 8, 2, 0, 0, 0, 0, time.UTC)}}, nil
 }
 
-func (organizationAudienceReaderFake) DescendantOrganizationIDs(context.Context, []uint) ([]uint, error) {
+func (organizationAudienceReaderFake) DescendantIDs(context.Context, []uint) ([]uint, error) {
 	return []uint{10, 11}, nil
 }
 
@@ -36,7 +36,7 @@ func TestOrganizationAudienceContractCarriesMembershipJoinedAt(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(memberships, wantMemberships) {
 		t.Fatalf("Memberships() = %#v, %v", memberships, err)
 	}
-	descendants, err := reader.DescendantOrganizationIDs(context.Background(), []uint{10})
+	descendants, err := reader.DescendantIDs(context.Background(), []uint{10})
 	if err != nil || !reflect.DeepEqual(descendants, []uint{10, 11}) {
 		t.Fatalf("DescendantOrganizationIDs() = %v, %v", descendants, err)
 	}

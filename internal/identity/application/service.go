@@ -116,7 +116,7 @@ func NewService(
 	return &Service{users: users, captcha: captcha, passwords: passwords, attempts: attempts, sessions: sessions, authorization: authorization, tokens: tokens}
 }
 
-func (service *Service) ConfigureEmailVerification(issuer EmailVerificationIssuer, sender VerificationEmailSender) {
+func (service *Service) SetEmailVerifier(issuer EmailVerificationIssuer, sender VerificationEmailSender) {
 	service.emailVerificationIssuer = issuer
 	service.verificationEmailSender = sender
 }
@@ -141,7 +141,7 @@ func (service *Service) Register(ctx context.Context, request RegisterRequest) (
 	}
 	user := domain.User{Username: request.Username, Password: hashed, Email: request.Email, Nickname: request.Nickname, Role: "user", Status: 1}
 	if err := service.users.Create(ctx, &user); err != nil {
-		return domain.User{}, service.classifyRegisterCreateFailure(ctx, request.Username, request.Email, err)
+		return domain.User{}, service.classifyRegisterError(ctx, request.Username, request.Email, err)
 	}
 	if service.emailVerificationIssuer != nil && service.verificationEmailSender != nil {
 		token, err := service.emailVerificationIssuer.Issue(ctx, user.ID, user.Email)
@@ -156,7 +156,7 @@ func (service *Service) Register(ctx context.Context, request RegisterRequest) (
 	return user, nil
 }
 
-func (service *Service) classifyRegisterCreateFailure(ctx context.Context, username, email string, cause error) *Error {
+func (service *Service) classifyRegisterError(ctx context.Context, username, email string, cause error) *Error {
 	if exists, err := service.users.ExistsIdentityConflict(ctx, username, email); err == nil && exists {
 		return NewError(CodeConflict, nil)
 	}

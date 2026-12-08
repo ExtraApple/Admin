@@ -105,7 +105,7 @@ func TestHierarchyDependenciesPreserveIndividualRoleFactsAndPersistOnlyDependent
 	service := hierarchyDependencyService(fixture, fixture.repository, organizationScopeReaderForTest(fixture))
 	err := fixture.transactions.Run(ctx, func(tx context.Context) error {
 		return organizationScopeReaderForTest(fixture).WithLockedHierarchy(tx, func(tx context.Context) error {
-			ids, err := service.HierarchyDependentUserIDs(tx, []uint{newRoot.ID, oldRoot.ID, 0, oldRoot.ID})
+			ids, err := service.DependentUserIDs(tx, []uint{newRoot.ID, oldRoot.ID, 0, oldRoot.ID})
 			if err != nil {
 				return err
 			}
@@ -192,7 +192,7 @@ func TestHierarchyDependenciesUseWinningMetadataAndIgnoreDeletedRoleReferences(t
 			service := hierarchyDependencyService(fixture, repository, organizationScopeReaderForTest(fixture))
 			err := fixture.transactions.Run(ctx, func(tx context.Context) error {
 				return organizationScopeReaderForTest(fixture).WithLockedHierarchy(tx, func(tx context.Context) error {
-					ids, err := service.HierarchyDependentUserIDs(tx, []uint{root.ID})
+					ids, err := service.DependentUserIDs(tx, []uint{root.ID})
 					if err != nil {
 						return err
 					}
@@ -240,7 +240,7 @@ type failingHierarchyMembers struct {
 	failure error
 }
 
-func (reader failingHierarchyMembers) CurrentMemberUserIDsByOrganizations(context.Context, []uint) ([]uint, error) {
+func (reader failingHierarchyMembers) CurrentMembersByOrgs(context.Context, []uint) ([]uint, error) {
 	return nil, reader.failure
 }
 
@@ -251,11 +251,11 @@ type failingHierarchyFacts struct {
 	locked  bool
 }
 
-func (repository *failingHierarchyFacts) CurrentUserRoleReferences(ctx context.Context, ids []uint) ([]application.UserRoleReference, error) {
+func (repository *failingHierarchyFacts) UserRoleRefs(ctx context.Context, ids []uint) ([]application.UserRoleReference, error) {
 	if repository.stage == "references" || repository.stage == "recheck" && repository.locked {
 		return nil, repository.failure
 	}
-	return repository.Repository.CurrentUserRoleReferences(ctx, ids)
+	return repository.Repository.UserRoleRefs(ctx, ids)
 }
 
 func (repository *failingHierarchyFacts) LockRoles(ctx context.Context, ids []uint) ([]domain.Role, error) {
@@ -301,7 +301,7 @@ func TestHierarchyDependencyFactFailuresRollBackCallerRelationsAndVersions(t *te
 					return err
 				}
 				return organizations.WithLockedHierarchy(tx, func(tx context.Context) error {
-					_, err := service.HierarchyDependentUserIDs(tx, []uint{root.ID})
+					_, err := service.DependentUserIDs(tx, []uint{root.ID})
 					return err
 				})
 			})
@@ -361,7 +361,7 @@ func TestHierarchyDependencyReferenceRecheckRejectsNewLowerRoleAndRollsBack(t *t
 	service := hierarchyDependencyService(fixture, repository, organizationScopeReaderForTest(fixture))
 	err := fixture.transactions.Run(ctx, func(tx context.Context) error {
 		return organizationScopeReaderForTest(fixture).WithLockedHierarchy(tx, func(tx context.Context) error {
-			_, err := service.HierarchyDependentUserIDs(tx, []uint{root.ID})
+			_, err := service.DependentUserIDs(tx, []uint{root.ID})
 			return err
 		})
 	})
@@ -385,7 +385,7 @@ func TestHierarchyDependencyEmptyRootSetDoesNotInvalidateVersions(t *testing.T) 
 	reader := failingHierarchyMembers{OrganizationScopeReader: organizationScopeReaderForTest(fixture), failure: errors.New("no changed root may query membership")}
 	service := hierarchyDependencyService(fixture, fixture.repository, reader)
 	for _, roots := range [][]uint{nil, {}, {0, 0}} {
-		ids, err := service.HierarchyDependentUserIDs(ctx, roots)
+		ids, err := service.DependentUserIDs(ctx, roots)
 		if err != nil || !reflect.DeepEqual(ids, []uint{}) {
 			t.Fatalf("empty roots %v dependencies = %v, %v", roots, ids, err)
 		}

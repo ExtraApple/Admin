@@ -85,14 +85,14 @@ type RefreshStreamPublisher struct {
 }
 
 func NewRefreshStreamPublisher(client *goredis.Client) *RefreshStreamPublisher {
-	return newRefreshStreamPublisherWithNotifier(redisScriptEvaluator{client: client}, redisRefreshNotifier{client: client}, application.ClockFunc(time.Now))
+	return newPublisherWithNotify(redisScriptEvaluator{client: client}, redisRefreshNotifier{client: client}, application.ClockFunc(time.Now))
 }
 
-func newRefreshStreamPublisher(evaluator scriptEvaluator, clock application.Clock) *RefreshStreamPublisher {
-	return newRefreshStreamPublisherWithNotifier(evaluator, nil, clock)
+func newStreamPublisher(evaluator scriptEvaluator, clock application.Clock) *RefreshStreamPublisher {
+	return newPublisherWithNotify(evaluator, nil, clock)
 }
 
-func newRefreshStreamPublisherWithNotifier(evaluator scriptEvaluator, notifier refreshNotifier, clock application.Clock) *RefreshStreamPublisher {
+func newPublisherWithNotify(evaluator scriptEvaluator, notifier refreshNotifier, clock application.Clock) *RefreshStreamPublisher {
 	if clock == nil {
 		clock = application.ClockFunc(time.Now)
 	}
@@ -120,7 +120,7 @@ func (publisher *RefreshStreamPublisher) PublishRefreshBatch(ctx context.Context
 	if err != nil {
 		return err
 	}
-	entryIDs, err := refreshStreamBatchEntryIDs(result, len(events))
+	entryIDs, err := batchEntryIDs(result, len(events))
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func (publisher *RefreshStreamPublisher) PublishRefreshBatch(ctx context.Context
 	return nil
 }
 
-func refreshStreamBatchEntryIDs(result any, count int) ([]string, error) {
+func batchEntryIDs(result any, count int) ([]string, error) {
 	values, ok := result.([]any)
 	if !ok || len(values) != count {
 		return nil, fmt.Errorf("invalid Redis refresh batch result")

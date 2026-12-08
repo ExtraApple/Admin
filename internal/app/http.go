@@ -57,14 +57,14 @@ func RegisterHTTP(engine *gin.Engine, catalog *routecatalog.Catalog, middleware 
 		engine.Handle(descriptor.Method, descriptor.Path, handlers...)
 	}
 	engine.NoRoute(writeHTTPNotFound)
-	engine.NoMethod(writeHTTPMethodNotAllowed)
+	engine.NoMethod(writeMethodNotAllowed)
 }
 
 func writeHTTPNotFound(c *gin.Context) {
 	httpresponse.WriteError(c, httpresponse.NotFoundDefinition(), nil, nil)
 }
 
-func writeHTTPMethodNotAllowed(c *gin.Context) {
+func writeMethodNotAllowed(c *gin.Context) {
 	httpresponse.WriteError(c, httpresponse.MethodNotAllowedDefinition(), nil, nil)
 }
 

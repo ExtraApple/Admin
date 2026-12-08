@@ -53,7 +53,7 @@ func (adapter authorizationOverviewOrganizationAdapter) AllOrganizations(ctx con
 	if err != nil {
 		return nil, err
 	}
-	return overviewOrganizationSummaries(summaries), nil
+	return overviewOrgSummaries(summaries), nil
 }
 
 func (adapter authorizationOverviewOrganizationAdapter) OrganizationsByIDs(ctx context.Context, ids []uint) ([]authapplication.OverviewOrganizationSummary, error) {
@@ -61,7 +61,7 @@ func (adapter authorizationOverviewOrganizationAdapter) OrganizationsByIDs(ctx c
 	if err != nil {
 		return nil, err
 	}
-	return overviewOrganizationSummaries(summaries), nil
+	return overviewOrgSummaries(summaries), nil
 }
 
 func (adapter authorizationOverviewOrganizationAdapter) UserOrganizationFacts(ctx context.Context, userIDs []uint) ([]authapplication.OverviewUserOrganizationFact, error) {
@@ -79,7 +79,7 @@ func (adapter authorizationOverviewOrganizationAdapter) UserOrganizationFacts(ct
 	return result, nil
 }
 
-func overviewOrganizationSummaries(summaries []organization.OrganizationSummary) []authapplication.OverviewOrganizationSummary {
+func overviewOrgSummaries(summaries []organization.OrganizationSummary) []authapplication.OverviewOrganizationSummary {
 	result := make([]authapplication.OverviewOrganizationSummary, len(summaries))
 	for index, summary := range summaries {
 		result[index] = authapplication.OverviewOrganizationSummary{

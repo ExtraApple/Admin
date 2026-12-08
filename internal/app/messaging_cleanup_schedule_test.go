@@ -61,7 +61,7 @@ func scheduleRound(ctx context.Context, db *gorm.DB, logger messagingapplication
 	runner := messagingapplication.NewCleanupRunner(messagingapplication.CleanupRunnerConfig{
 		Store:            messaginggorm.NewRepository(db),
 		Service:          scheduleService(db),
-		ImageCleanup:     newMessagingImageCleanupTask(nil, filesapplication.RotationConfig{}),
+		ImageCleanup:     newImageCleanupTask(nil, filesapplication.RotationConfig{}),
 		Logger:           logger,
 		WorkerID:         "scheduler-regression",
 		BatchSize:        batch,
@@ -184,8 +184,8 @@ func TestMessagingCleanupAnnouncementBatchAdvancesPastFailuresAndFixedUpper(t *t
 	runner := messagingapplication.NewCleanupRunner(messagingapplication.CleanupRunnerConfig{
 		Store:            repository,
 		Service:          service,
-		ImageCleanup:     newMessagingImageCleanupTask(nil, filesapplication.RotationConfig{}),
-		Logger:           newMessagingRuntimeLogger(zap.New(core)),
+		ImageCleanup:     newImageCleanupTask(nil, filesapplication.RotationConfig{}),
+		Logger:           newMessagingLogger(zap.New(core)),
 		WorkerID:         "scheduler-regression",
 		BatchSize:        1,
 		BrokerConfigured: true,
@@ -317,8 +317,8 @@ func TestMessagingCleanupStartsOnceAndRetriesImageInNextControlledRound(t *testi
 	retryRunner := messagingapplication.NewCleanupRunner(messagingapplication.CleanupRunnerConfig{
 		Store:        messaginggorm.NewRepository(db),
 		Service:      scheduleService(db),
-		ImageCleanup: newMessagingImageCleanupTask(files.service, filesapplication.RotationConfig{}),
-		Logger:       newMessagingRuntimeLogger(resources.Logger),
+		ImageCleanup: newImageCleanupTask(files.service, filesapplication.RotationConfig{}),
+		Logger:       newMessagingLogger(resources.Logger),
 		WorkerID:     "scheduler-regression",
 		BatchSize:    1,
 	})

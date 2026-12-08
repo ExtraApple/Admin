@@ -102,7 +102,7 @@ func (repository *Repository) LockRoles(ctx context.Context, roleIDs []uint) ([]
 	return roles, nil
 }
 
-func (repository *Repository) CurrentUserRoleReferences(ctx context.Context, userIDs []uint) ([]application.UserRoleReference, error) {
+func (repository *Repository) UserRoleRefs(ctx context.Context, userIDs []uint) ([]application.UserRoleReference, error) {
 	ids := uniqueIDs(userIDs)
 	if len(ids) == 0 {
 		return []application.UserRoleReference{}, nil
@@ -115,7 +115,7 @@ func (repository *Repository) CurrentUserRoleReferences(ctx context.Context, use
 	return references, err
 }
 
-func (repository *Repository) OrganizationReferenceRoleIDs(ctx context.Context, organizationID uint) ([]uint, error) {
+func (repository *Repository) OrgRefRoleIDs(ctx context.Context, organizationID uint) ([]uint, error) {
 	var roleIDs []uint
 	err := repository.connection(ctx).Model(&RoleDataScope{}).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -339,7 +339,7 @@ func (repository *Repository) CustomOrganizationIDs(ctx context.Context, roleID 
 	return repository.customOrganizationIDs(ctx, roleID, false)
 }
 
-func (repository *Repository) CurrentCustomOrganizationIDs(ctx context.Context, roleID uint) ([]uint, error) {
+func (repository *Repository) CustomOrgIDs(ctx context.Context, roleID uint) ([]uint, error) {
 	return repository.customOrganizationIDs(ctx, roleID, true)
 }
 
@@ -467,13 +467,13 @@ func (repository *Repository) MergePermissionRoles(ctx context.Context, fromPerm
 	return db.Where("permission_id = ?", fromPermissionID).Delete(&RolePermission{}).Error
 }
 
-func (repository *Repository) PermissionHasRoleReferences(ctx context.Context, permissionID uint) (bool, error) {
+func (repository *Repository) PermissionUsedByRoles(ctx context.Context, permissionID uint) (bool, error) {
 	var references []RolePermission
 	err := repository.connection(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("permission_id = ?", permissionID).Order("role_id asc").Find(&references).Error
 	return len(references) > 0, err
 }
 
-func (repository *Repository) DeletePermissionForNavigation(ctx context.Context, permissionID uint) error {
+func (repository *Repository) DeleteNavPermission(ctx context.Context, permissionID uint) error {
 	db := repository.connection(ctx)
 	if _, err := repository.LockPermission(ctx, permissionID); err != nil {
 		return err
@@ -638,7 +638,7 @@ func (repository *Repository) FindPermissionGroup(ctx context.Context, groupID u
 	return domain.PermissionGroup{ID: record.ID, Name: record.Name, Sort: record.Sort}, nil
 }
 
-func (repository *Repository) PermissionGroupNameExists(ctx context.Context, name string, exceptID uint) (bool, error) {
+func (repository *Repository) GroupNameExists(ctx context.Context, name string, exceptID uint) (bool, error) {
 	query := repository.connection(ctx).Model(&PermissionGroup{}).Where("name = ?", name)
 	if exceptID != 0 {
 		query = query.Where("id != ?", exceptID)

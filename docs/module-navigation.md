@@ -42,6 +42,12 @@
 
 Route Descriptor 是业务 HTTP 入口的唯一声明。新增或修改接口时，同时更新 Handler、访问等级、默认权限码、审计分类和完整 OpenAPI operation；App 从 Route Catalog Snapshot 统一执行 Gin 注册、启动 Seed、API/权限同步和文档生成。
 
+## 后端 Go 命名约定
+
+1. **长度上限与 AST 门禁**：`internal/**` 与 `main.go` 生产代码中的函数、类型方法及接口方法名称不得超过 24 字符，由 `TestArchitectureProductionFunctionNameLength` 强制校验；极少数与领域类型严格配对的导出构造器或错误定义可登记于显式豁免表（附理由、上限 28 字符，陈旧条目自动拦截）。
+2. **避免上下文重复与统一短词**：函数/方法复用包名与接收者上下文，不重复拼接模块前缀；高频跨模块概念统一使用 `Org`、`DLQ`、`Perm`、`Auth`、`Msg`、`WS`；同包内 3 个及以上长前缀 Functional Option 优先收敛为 `<Feature>Options` 结构体。
+3. **持久化适配器按 Contract 对齐**：若 Application 已拆分独立仓储 Contract 与 `Dependencies` 字段（如 `files/adapters/gorm` 区分 `NewRepository` 与 `NewMessageImageStore`），适配器按 Contract 分离，避免单宽结构体叠加冗长方法前缀。
+
 ## 验证入口
 
 ```powershell
@@ -50,7 +56,7 @@ go test ./internal/routecatalog ./internal/app -count=1
 go test ./... -count=1
 ```
 
-第一条包含全部 18 个架构边界测试，其中 `TestArchitectureDeclaredDependenciesAreWired`
-校验每个 `Dependencies` 结构体的 `required` 字段是否已被组合根显式装配，`TestArchitectureAppDoesNotDirectlyQueryOrWriteBusinessTables` 校验 `internal/app/` 全部生产文件不直接读写业务表。
+第一条包含全部 20 个架构边界测试，其中 `TestArchitectureDeclaredDependenciesAreWired`
+校验每个 `Dependencies` 结构体的 `required` 字段是否已被组合根显式装配，`TestArchitectureAppDoesNotDirectlyQueryOrWriteBusinessTables` 校验 `internal/app/` 全部生产文件不直接读写业务表，`TestArchitectureProductionFunctionNameLength` 校验生产函数与接口方法命名长度上限及豁免表有效性。
 
 真实 MySQL、Redis 和 MinIO 门禁位于 `testsupport/testutil/run-*-gate.ps1`；这些门禁验证 SQLite 无法覆盖的锁、并发、DDL、缓存和对象存储语义。

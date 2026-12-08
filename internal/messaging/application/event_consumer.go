@@ -117,8 +117,8 @@ func (consumer *EventConsumer) logFailure(event domain.MessageEvent, stage, fail
 	consumer.logger.Warn("messaging_consumer_failed", append(base, fields...)...)
 }
 
-func (consumer *EventConsumer) discardIncompleteAudienceSnapshot(ctx context.Context, lease EventConsumptionLease, event domain.MessageEvent, cause error) error {
-	discarded, err := consumer.store.DiscardAudienceDeliverySnapshot(ctx, lease)
+func (consumer *EventConsumer) discardPartialSnapshot(ctx context.Context, lease EventConsumptionLease, event domain.MessageEvent, cause error) error {
+	discarded, err := consumer.store.DiscardAudienceSnapshot(ctx, lease)
 	if err != nil {
 		consumer.logFailure(event, "snapshot_discard", "consumer_snapshot_discard_failed", 0)
 		return err
@@ -163,14 +163,14 @@ func (consumer *EventConsumer) Process(ctx context.Context, event domain.Message
 	lease := EventConsumptionLease{ConsumerName: consumer.consumerName, EventID: event.EventID, WorkerID: consumer.workerID, SnapshotFence: claim.SnapshotFence, Now: now, Lease: consumer.lease}
 	var userIDs []uint
 	if claim.SnapshotComplete {
-		userIDs, err = consumer.store.ListAudienceDeliveryUserIDs(ctx, consumer.consumerName, event.EventID)
+		userIDs, err = consumer.store.DeliveryUserIDs(ctx, consumer.consumerName, event.EventID)
 		if err != nil {
 			consumer.logFailure(event, "snapshot_read", "consumer_snapshot_read_failed", 0)
 			return EventConsumerResult{}, err
 		}
 	} else {
 		lease.Now = consumer.clock.Now().UTC()
-		if reset, resetErr := consumer.store.ResetIncompleteAudienceSnapshot(ctx, lease); resetErr != nil {
+		if reset, resetErr := consumer.store.ResetAudienceSnapshot(ctx, lease); resetErr != nil {
 			consumer.logFailure(event, "snapshot_reset", eventConsumerFailureCode(resetErr), 0)
 			return EventConsumerResult{}, resetErr
 		} else if !reset {
@@ -200,14 +200,14 @@ func (consumer *EventConsumer) Process(ctx context.Context, event domain.Message
 				}
 				batch := append([]uint(nil), userIDs[start:end]...)
 				lease.Now = consumer.clock.Now().UTC()
-				if renewed, renewErr := consumer.store.RenewEventConsumptionLease(ctx, lease); renewErr != nil {
+				if renewed, renewErr := consumer.store.RenewConsumeLease(ctx, lease); renewErr != nil {
 					consumer.logFailure(event, "snapshot_renew", "consumer_snapshot_fence_lost", 0)
 					return renewErr
 				} else if !renewed {
 					consumer.logFailure(event, "snapshot_renew", "consumer_snapshot_fence_lost", 0)
 					return ErrLeaseNotHeld
 				}
-				if ok, persistErr := consumer.store.PersistAudienceDeliveryBatch(snapshotCtx, AudienceDeliveryBatch{EventConsumptionLease: lease, MessageCopyID: event.MessageCopyID, UserIDs: batch, ExpiresAt: lease.Now.Add(ConsumerSnapshotRetention)}); persistErr != nil {
+				if ok, persistErr := consumer.store.SaveDeliveryBatch(snapshotCtx, AudienceDeliveryBatch{EventConsumptionLease: lease, MessageCopyID: event.MessageCopyID, UserIDs: batch, ExpiresAt: lease.Now.Add(ConsumerSnapshotRetention)}); persistErr != nil {
 					consumer.logFailure(event, "snapshot_persist", "consumer_snapshot_persist_failed", 0)
 					return persistErr
 				} else if !ok {
@@ -216,7 +216,7 @@ func (consumer *EventConsumer) Process(ctx context.Context, event domain.Message
 				}
 			}
 			lease.Now = consumer.clock.Now().UTC()
-			if completed, completeErr := consumer.store.MarkAudienceSnapshotComplete(snapshotCtx, lease); completeErr != nil {
+			if completed, completeErr := consumer.store.CompleteAudienceSnapshot(snapshotCtx, lease); completeErr != nil {
 				consumer.logFailure(event, "snapshot_complete", "consumer_snapshot_complete_failed", 0)
 				return completeErr
 			} else if !completed {
@@ -237,12 +237,12 @@ func (consumer *EventConsumer) Process(ctx context.Context, event domain.Message
 			return EventConsumerResult{AudienceObservedCount: len(userIDs)}, domain.ErrAudienceCapacityExceeded
 		}
 		if snapshotErr != nil {
-			return EventConsumerResult{}, consumer.discardIncompleteAudienceSnapshot(ctx, lease, event, snapshotErr)
+			return EventConsumerResult{}, consumer.discardPartialSnapshot(ctx, lease, event, snapshotErr)
 		}
 	}
 	observed := len(userIDs)
 	lease.Now = consumer.clock.Now().UTC()
-	if renewed, renewErr := consumer.store.RenewEventConsumptionLease(ctx, lease); renewErr != nil {
+	if renewed, renewErr := consumer.store.RenewConsumeLease(ctx, lease); renewErr != nil {
 		consumer.logFailure(event, "refresh_renew", "consumer_snapshot_fence_lost", 0)
 		return EventConsumerResult{}, renewErr
 	} else if !renewed {

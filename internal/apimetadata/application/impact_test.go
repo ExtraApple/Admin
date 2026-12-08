@@ -85,10 +85,10 @@ func (*previewCoordinatorFake) ValidateMenuButtonParent(context.Context, uint) e
 
 var _ application.PermissionCoordinator = (*previewCoordinatorFake)(nil)
 
-func (*previewCoordinatorFake) GenerateMenuButtonWithGuard(context.Context, uint, uint, string, int, func(context.Context) error) (application.Button, error) {
+func (*previewCoordinatorFake) CreateButtonGuarded(context.Context, uint, uint, string, int, func(context.Context) error) (application.Button, error) {
 	return application.Button{}, nil
 }
-func (*previewCoordinatorFake) ChangeAPIPermissionCodeWithGuard(context.Context, uint, string, func(context.Context) error, func(context.Context) error) error {
+func (*previewCoordinatorFake) ChangeAPICodeGuarded(context.Context, uint, string, func(context.Context) error, func(context.Context) error) error {
 	return nil
 }
 func TestServiceRejectsStaleAPIFingerprintBeforeUpdate(t *testing.T) {

@@ -146,10 +146,10 @@ func TestRepositoryFencesAudienceBatchesAndSupersedesOlderConsumerEvent(t *testi
 	for index := range users {
 		users[index] = uint(index + 1)
 	}
-	if ok, err := repository.PersistAudienceDeliveryBatch(ctx, application.AudienceDeliveryBatch{EventConsumptionLease: application.EventConsumptionLease{ConsumerName: "websocket", EventID: newer.EventID, WorkerID: "worker-a", SnapshotFence: claim.SnapshotFence, Now: now}, MessageCopyID: newer.MessageCopyID, UserIDs: users, ExpiresAt: now.Add(24 * time.Hour)}); ok || !errors.Is(err, application.ErrAudienceBatchTooLarge) {
+	if ok, err := repository.SaveDeliveryBatch(ctx, application.AudienceDeliveryBatch{EventConsumptionLease: application.EventConsumptionLease{ConsumerName: "websocket", EventID: newer.EventID, WorkerID: "worker-a", SnapshotFence: claim.SnapshotFence, Now: now}, MessageCopyID: newer.MessageCopyID, UserIDs: users, ExpiresAt: now.Add(24 * time.Hour)}); ok || !errors.Is(err, application.ErrAudienceBatchTooLarge) {
 		t.Fatalf("oversized PersistAudienceDeliveryBatch() = %t, %v", ok, err)
 	}
-	if ok, err := repository.PersistAudienceDeliveryBatch(ctx, application.AudienceDeliveryBatch{EventConsumptionLease: application.EventConsumptionLease{ConsumerName: "websocket", EventID: newer.EventID, WorkerID: "worker-a", SnapshotFence: claim.SnapshotFence, Now: now}, MessageCopyID: newer.MessageCopyID, UserIDs: []uint{7, 8}, ExpiresAt: now.Add(24 * time.Hour)}); err != nil || !ok {
+	if ok, err := repository.SaveDeliveryBatch(ctx, application.AudienceDeliveryBatch{EventConsumptionLease: application.EventConsumptionLease{ConsumerName: "websocket", EventID: newer.EventID, WorkerID: "worker-a", SnapshotFence: claim.SnapshotFence, Now: now}, MessageCopyID: newer.MessageCopyID, UserIDs: []uint{7, 8}, ExpiresAt: now.Add(24 * time.Hour)}); err != nil || !ok {
 		t.Fatalf("PersistAudienceDeliveryBatch() = %t, %v", ok, err)
 	}
 	finalized, err := repository.FinalizeEventConsumption(ctx, application.EventConsumptionCompletion{EventConsumptionLease: application.EventConsumptionLease{ConsumerName: "websocket", EventID: newer.EventID, WorkerID: "worker-a", SnapshotFence: claim.SnapshotFence, Now: now}, MessageCopyID: newer.MessageCopyID, AggregateVersion: newer.AggregateVersion})
@@ -172,20 +172,20 @@ func TestRepositoryReopensReplayedConsumerDeadLetter(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	input := application.ConsumerDeadLetterInput{ConsumerName: "websocket", Event: *event("event-dlq", 42, 10, 1, now), OriginalQueue: "admin.messaging.websocket.dlq", RetryAttempt: 5, FailureCode: "MSG_RETRY_EXHAUSTED", Now: now}
-	deadLetter, err := repository.RecordConsumerDeadLetter(ctx, input)
+	deadLetter, err := repository.RecordDLQ(ctx, input)
 	if err != nil || deadLetter.Status != domain.ConsumerDLQStatusPending {
 		t.Fatalf("RecordConsumerDeadLetter() = %#v, %v", deadLetter, err)
 	}
-	deadLetter, acquired, err := repository.ClaimConsumerDeadLetterReplay(ctx, application.ConsumerDeadLetterReplayClaim{ID: deadLetter.ID, WorkerID: "worker-a", Now: now, Lease: time.Minute})
+	deadLetter, acquired, err := repository.ClaimDLQReplay(ctx, application.ConsumerDeadLetterReplayClaim{ID: deadLetter.ID, WorkerID: "worker-a", Now: now, Lease: time.Minute})
 	if err != nil || !acquired || deadLetter.Status != domain.ConsumerDLQStatusReplaying {
 		t.Fatalf("ClaimConsumerDeadLetterReplay() = %#v, %t, %v", deadLetter, acquired, err)
 	}
-	if ok, err := repository.MarkConsumerDeadLetterReplayed(ctx, application.ConsumerDeadLetterReplayResult{ID: deadLetter.ID, WorkerID: "worker-a", Fence: deadLetter.ReplayLeaseFence, Now: now.Add(time.Second)}); err != nil || !ok {
+	if ok, err := repository.MarkDLQReplayed(ctx, application.ConsumerDeadLetterReplayResult{ID: deadLetter.ID, WorkerID: "worker-a", Fence: deadLetter.ReplayLeaseFence, Now: now.Add(time.Second)}); err != nil || !ok {
 		t.Fatalf("MarkConsumerDeadLetterReplayed() = %t, %v", ok, err)
 	}
 	input.Now = now.Add(2 * time.Second)
 	input.FailureCode = "MSG_RETRY_EXHAUSTED_AGAIN"
-	deadLetter, err = repository.RecordConsumerDeadLetter(ctx, input)
+	deadLetter, err = repository.RecordDLQ(ctx, input)
 	if err != nil || deadLetter.Status != domain.ConsumerDLQStatusPending || deadLetter.ReplayCycle < 2 || deadLetter.LastFailureCode != input.FailureCode || deadLetter.Event.OccurredAt != input.Event.OccurredAt {
 		t.Fatalf("reopened dead letter = %#v, %v", deadLetter, err)
 	}
@@ -228,14 +228,14 @@ func TestRepositoryFiltersPaginatesAndFencesConsumerLease(t *testing.T) {
 	if err != nil || !acquired {
 		t.Fatalf("claim consumption = %#v, %t, %v", claim, acquired, err)
 	}
-	if renewed, err := repository.RenewEventConsumptionLease(ctx, application.EventConsumptionLease{ConsumerName: "websocket", EventID: event.EventID, WorkerID: "worker-a", SnapshotFence: claim.SnapshotFence, Now: now.Add(time.Second), Lease: time.Minute}); err != nil || !renewed {
+	if renewed, err := repository.RenewConsumeLease(ctx, application.EventConsumptionLease{ConsumerName: "websocket", EventID: event.EventID, WorkerID: "worker-a", SnapshotFence: claim.SnapshotFence, Now: now.Add(time.Second), Lease: time.Minute}); err != nil || !renewed {
 		t.Fatalf("RenewEventConsumptionLease() = %t, %v", renewed, err)
 	}
 	claim, acquired, err = repository.ClaimEventConsumption(ctx, application.EventConsumptionClaim{ConsumerName: "websocket", Event: event, WorkerID: "worker-a", Now: now.Add(2 * time.Second), Lease: time.Minute})
 	if err != nil || !acquired || claim.SnapshotFence != 2 {
 		t.Fatalf("reclaim consumption = %#v, %t, %v", claim, acquired, err)
 	}
-	if ok, err := repository.PersistAudienceDeliveryBatch(ctx, application.AudienceDeliveryBatch{EventConsumptionLease: application.EventConsumptionLease{ConsumerName: "websocket", EventID: event.EventID, WorkerID: "worker-a", SnapshotFence: 1, Now: now.Add(2 * time.Second)}, MessageCopyID: event.MessageCopyID, UserIDs: []uint{7}, ExpiresAt: now.Add(time.Hour)}); err != nil || ok {
+	if ok, err := repository.SaveDeliveryBatch(ctx, application.AudienceDeliveryBatch{EventConsumptionLease: application.EventConsumptionLease{ConsumerName: "websocket", EventID: event.EventID, WorkerID: "worker-a", SnapshotFence: 1, Now: now.Add(2 * time.Second)}, MessageCopyID: event.MessageCopyID, UserIDs: []uint{7}, ExpiresAt: now.Add(time.Hour)}); err != nil || ok {
 		t.Fatalf("stale fenced batch = %t, %v", ok, err)
 	}
 }
@@ -249,27 +249,27 @@ func TestRepositoryRetainsLinkedAudienceSnapshotUntilDeadLetterFinalization(t *t
 	if err != nil || !acquired {
 		t.Fatalf("claim snapshot = %#v, %t, %v", claim, acquired, err)
 	}
-	if ok, err := repository.PersistAudienceDeliveryBatch(ctx, application.AudienceDeliveryBatch{EventConsumptionLease: application.EventConsumptionLease{ConsumerName: "websocket", EventID: event.EventID, WorkerID: "worker-a", SnapshotFence: claim.SnapshotFence, Now: now}, MessageCopyID: event.MessageCopyID, UserIDs: []uint{7}, ExpiresAt: now.Add(24 * time.Hour)}); err != nil || !ok {
+	if ok, err := repository.SaveDeliveryBatch(ctx, application.AudienceDeliveryBatch{EventConsumptionLease: application.EventConsumptionLease{ConsumerName: "websocket", EventID: event.EventID, WorkerID: "worker-a", SnapshotFence: claim.SnapshotFence, Now: now}, MessageCopyID: event.MessageCopyID, UserIDs: []uint{7}, ExpiresAt: now.Add(24 * time.Hour)}); err != nil || !ok {
 		t.Fatalf("persist snapshot = %t, %v", ok, err)
 	}
-	deadLetter, err := repository.RecordConsumerDeadLetter(ctx, application.ConsumerDeadLetterInput{ConsumerName: "websocket", Event: event, OriginalQueue: "websocket.dlq", RetryAttempt: 5, FailureCode: "MSG_RETRY_EXHAUSTED", Now: now})
+	deadLetter, err := repository.RecordDLQ(ctx, application.ConsumerDeadLetterInput{ConsumerName: "websocket", Event: event, OriginalQueue: "websocket.dlq", RetryAttempt: 5, FailureCode: "MSG_RETRY_EXHAUSTED", Now: now})
 	if err != nil {
 		t.Fatalf("record dead letter: %v", err)
 	}
-	if removed, err := repository.CleanupAudienceDeliveries(ctx, now.Add(48*time.Hour), 10); err != nil || removed != 0 {
+	if removed, err := repository.PurgeDeliveries(ctx, now.Add(48*time.Hour), 10); err != nil || removed != 0 {
 		t.Fatalf("early snapshot cleanup = %d, %v", removed, err)
 	}
-	deadLetter, acquired, err = repository.ClaimConsumerDeadLetterReplay(ctx, application.ConsumerDeadLetterReplayClaim{ID: deadLetter.ID, WorkerID: "worker-a", Now: now.Add(time.Minute), Lease: time.Minute})
+	deadLetter, acquired, err = repository.ClaimDLQReplay(ctx, application.ConsumerDeadLetterReplayClaim{ID: deadLetter.ID, WorkerID: "worker-a", Now: now.Add(time.Minute), Lease: time.Minute})
 	if err != nil || !acquired {
 		t.Fatalf("claim dead letter replay = %#v, %t, %v", deadLetter, acquired, err)
 	}
-	if ok, err := repository.MarkConsumerDeadLetterReplayed(ctx, application.ConsumerDeadLetterReplayResult{ID: deadLetter.ID, WorkerID: "worker-a", Fence: deadLetter.ReplayLeaseFence, Now: now.Add(time.Minute + time.Second)}); err != nil || !ok {
+	if ok, err := repository.MarkDLQReplayed(ctx, application.ConsumerDeadLetterReplayResult{ID: deadLetter.ID, WorkerID: "worker-a", Fence: deadLetter.ReplayLeaseFence, Now: now.Add(time.Minute + time.Second)}); err != nil || !ok {
 		t.Fatalf("mark replayed = %t, %v", ok, err)
 	}
-	if removed, err := repository.CleanupAudienceDeliveries(ctx, now.Add(30*24*time.Hour+3*time.Minute), 10); err != nil || removed != 1 {
+	if removed, err := repository.PurgeDeliveries(ctx, now.Add(30*24*time.Hour+3*time.Minute), 10); err != nil || removed != 1 {
 		t.Fatalf("final snapshot cleanup = %d, %v", removed, err)
 	}
-	if removed, err := repository.CleanupFinalConsumerDeadLetters(ctx, now.Add(30*24*time.Hour+3*time.Minute), 10); err != nil || removed != 1 {
+	if removed, err := repository.PurgeFinalDLQ(ctx, now.Add(30*24*time.Hour+3*time.Minute), 10); err != nil || removed != 1 {
 		t.Fatalf("final dead letter cleanup = %d, %v", removed, err)
 	}
 }
@@ -279,15 +279,15 @@ func TestRepositoryStoresInvalidConsumerDeadLetterWithoutPayloadAndRejectsReplay
 	ctx := context.Background()
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	fingerprint := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	deadLetter, err := repository.RecordConsumerDeadLetter(ctx, application.ConsumerDeadLetterInput{ConsumerName: "websocket", OriginalQueue: "admin.messaging.websocket", RetryAttempt: 5, FailureCode: "message_event_invalid", Invalid: true, Fingerprint: fingerprint, Now: now})
+	deadLetter, err := repository.RecordDLQ(ctx, application.ConsumerDeadLetterInput{ConsumerName: "websocket", OriginalQueue: "admin.messaging.websocket", RetryAttempt: 5, FailureCode: "message_event_invalid", Invalid: true, Fingerprint: fingerprint, Now: now})
 	if err != nil || !deadLetter.Invalid || deadLetter.Fingerprint != fingerprint || deadLetter.Replayable {
 		t.Fatalf("invalid dead letter = %#v, err=%v", deadLetter, err)
 	}
-	items, total, err := repository.ListConsumerDeadLetters(ctx, application.ConsumerDeadLetterListQuery{ConsumerName: "websocket"})
+	items, total, err := repository.ListDLQ(ctx, application.ConsumerDeadLetterListQuery{ConsumerName: "websocket"})
 	if err != nil || total != 1 || len(items) != 1 || items[0].Fingerprint != fingerprint || items[0].Event.EventID == "" {
 		t.Fatalf("listed invalid dead letters = %#v total=%d err=%v", items, total, err)
 	}
-	if _, acquired, err := repository.ClaimConsumerDeadLetterReplay(ctx, application.ConsumerDeadLetterReplayClaim{ID: deadLetter.ID, WorkerID: "worker-a", Now: now, Lease: time.Minute}); err == nil || acquired {
+	if _, acquired, err := repository.ClaimDLQReplay(ctx, application.ConsumerDeadLetterReplayClaim{ID: deadLetter.ID, WorkerID: "worker-a", Now: now, Lease: time.Minute}); err == nil || acquired {
 		t.Fatalf("invalid dead-letter replay claim = acquired:%t err:%v, want rejection", acquired, err)
 	}
 }
@@ -302,20 +302,20 @@ func TestRepositoryReusesOnlyMarkedCompleteAudienceSnapshots(t *testing.T) {
 		t.Fatalf("claim snapshot = %#v, %t, %v", claim, acquired, err)
 	}
 	lease := application.EventConsumptionLease{ConsumerName: "websocket", EventID: messageEvent.EventID, WorkerID: "worker-a", SnapshotFence: claim.SnapshotFence, Now: now, Lease: time.Minute}
-	if reset, err := repository.ResetIncompleteAudienceSnapshot(ctx, lease); err != nil || !reset {
+	if reset, err := repository.ResetAudienceSnapshot(ctx, lease); err != nil || !reset {
 		t.Fatalf("ResetIncompleteAudienceSnapshot() = %t, %v", reset, err)
 	}
-	if ok, err := repository.PersistAudienceDeliveryBatch(ctx, application.AudienceDeliveryBatch{EventConsumptionLease: lease, MessageCopyID: messageEvent.MessageCopyID, UserIDs: []uint{7, 8}, ExpiresAt: now.Add(24 * time.Hour)}); err != nil || !ok {
+	if ok, err := repository.SaveDeliveryBatch(ctx, application.AudienceDeliveryBatch{EventConsumptionLease: lease, MessageCopyID: messageEvent.MessageCopyID, UserIDs: []uint{7, 8}, ExpiresAt: now.Add(24 * time.Hour)}); err != nil || !ok {
 		t.Fatalf("persist snapshot = %t, %v", ok, err)
 	}
-	if complete, err := repository.MarkAudienceSnapshotComplete(ctx, lease); err != nil || !complete {
+	if complete, err := repository.CompleteAudienceSnapshot(ctx, lease); err != nil || !complete {
 		t.Fatalf("MarkAudienceSnapshotComplete() = %t, %v", complete, err)
 	}
 	claim, acquired, err = repository.ClaimEventConsumption(ctx, application.EventConsumptionClaim{ConsumerName: "websocket", Event: messageEvent, WorkerID: "worker-a", Now: now.Add(time.Second), Lease: time.Minute})
 	if err != nil || !acquired || !claim.SnapshotComplete {
 		t.Fatalf("reclaim complete snapshot = %#v, %t, %v", claim, acquired, err)
 	}
-	userIDs, err := repository.ListAudienceDeliveryUserIDs(ctx, "websocket", messageEvent.EventID)
+	userIDs, err := repository.DeliveryUserIDs(ctx, "websocket", messageEvent.EventID)
 	if err != nil || len(userIDs) != 2 || userIDs[0] != 7 || userIDs[1] != 8 {
 		t.Fatalf("complete snapshot users = %#v, %v", userIDs, err)
 	}
@@ -326,16 +326,16 @@ func TestRepositoryReusesOnlyMarkedCompleteAudienceSnapshots(t *testing.T) {
 		t.Fatalf("claim incomplete snapshot = %#v, %t, %v", claim, acquired, err)
 	}
 	lease = application.EventConsumptionLease{ConsumerName: "websocket", EventID: incomplete.EventID, WorkerID: "worker-a", SnapshotFence: claim.SnapshotFence, Now: now, Lease: time.Second}
-	if reset, err := repository.ResetIncompleteAudienceSnapshot(ctx, lease); err != nil || !reset {
+	if reset, err := repository.ResetAudienceSnapshot(ctx, lease); err != nil || !reset {
 		t.Fatalf("initial incomplete reset = %t, %v", reset, err)
 	}
-	if ok, err := repository.PersistAudienceDeliveryBatch(ctx, application.AudienceDeliveryBatch{EventConsumptionLease: lease, MessageCopyID: incomplete.MessageCopyID, UserIDs: []uint{9}, ExpiresAt: now.Add(24 * time.Hour)}); err != nil || !ok {
+	if ok, err := repository.SaveDeliveryBatch(ctx, application.AudienceDeliveryBatch{EventConsumptionLease: lease, MessageCopyID: incomplete.MessageCopyID, UserIDs: []uint{9}, ExpiresAt: now.Add(24 * time.Hour)}); err != nil || !ok {
 		t.Fatalf("persist partial snapshot = %t, %v", ok, err)
 	}
-	if discarded, err := repository.DiscardAudienceDeliverySnapshot(ctx, lease); err != nil || !discarded {
+	if discarded, err := repository.DiscardAudienceSnapshot(ctx, lease); err != nil || !discarded {
 		t.Fatalf("DiscardAudienceDeliverySnapshot() = %t, %v", discarded, err)
 	}
-	userIDs, err = repository.ListAudienceDeliveryUserIDs(ctx, "websocket", incomplete.EventID)
+	userIDs, err = repository.DeliveryUserIDs(ctx, "websocket", incomplete.EventID)
 	if err != nil || len(userIDs) != 0 {
 		t.Fatalf("discarded incomplete snapshot users = %#v, %v", userIDs, err)
 	}
@@ -344,10 +344,10 @@ func TestRepositoryReusesOnlyMarkedCompleteAudienceSnapshots(t *testing.T) {
 		t.Fatalf("reclaim incomplete snapshot = %#v, %t, %v", claim, acquired, err)
 	}
 	lease = application.EventConsumptionLease{ConsumerName: "websocket", EventID: incomplete.EventID, WorkerID: "worker-b", SnapshotFence: claim.SnapshotFence, Now: now.Add(2 * time.Second), Lease: time.Minute}
-	if reset, err := repository.ResetIncompleteAudienceSnapshot(ctx, lease); err != nil || !reset {
+	if reset, err := repository.ResetAudienceSnapshot(ctx, lease); err != nil || !reset {
 		t.Fatalf("retry incomplete reset = %t, %v", reset, err)
 	}
-	userIDs, err = repository.ListAudienceDeliveryUserIDs(ctx, "websocket", incomplete.EventID)
+	userIDs, err = repository.DeliveryUserIDs(ctx, "websocket", incomplete.EventID)
 	if err != nil || len(userIDs) != 0 {
 		t.Fatalf("incomplete snapshot users = %#v, %v", userIDs, err)
 	}
@@ -413,7 +413,7 @@ func TestRepositorySupportsLogicalIDFilterBatchAudiencesAndIsolatedDraftDeletion
 	if err != nil || total != 2 || len(batchItems) != 2 {
 		t.Fatalf("ListMessages(batch-1) = %d/%d err=%v", len(batchItems), total, err)
 	}
-	audiences, err := repository.ListAudienceRulesByMessageIDs(ctx, []uint{draftA.ID, draftB.ID, other.ID})
+	audiences, err := repository.AudienceRulesByMsgIDs(ctx, []uint{draftA.ID, draftB.ID, other.ID})
 	if err != nil || len(audiences[draftA.ID]) != 1 || audiences[draftA.ID][0].RoleID != 3 || len(audiences[draftB.ID]) != 1 || audiences[other.ID][0].Type != domain.AudienceTypeAll {
 		t.Fatalf("ListAudienceRulesByMessageIDs() = %#v, %v", audiences, err)
 	}

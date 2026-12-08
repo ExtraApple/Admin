@@ -6,14 +6,14 @@ import "context"
 // caller-owned authorization contract. It does not expose GORM or model types.
 type ScopeReader interface {
 	MemberOrganizationIDs(context.Context, uint) ([]uint, error)
-	CurrentMemberOrganizationIDs(context.Context, uint) ([]uint, error)
+	MemberOrgIDs(context.Context, uint) ([]uint, error)
 	Memberships(context.Context, uint) ([]MembershipFact, error)
-	DescendantOrganizationIDs(context.Context, []uint) ([]uint, error)
+	DescendantIDs(context.Context, []uint) ([]uint, error)
 	ExistingOrganizationIDs(context.Context, []uint) ([]uint, error)
 	AllOrganizationIDs(context.Context) ([]uint, error)
 	MemberUserIDs(context.Context, uint) ([]uint, error)
 	CurrentMemberUserIDs(context.Context, uint) ([]uint, error)
-	CurrentMemberUserIDsByOrganizations(context.Context, []uint) ([]uint, error)
+	CurrentMembersByOrgs(context.Context, []uint) ([]uint, error)
 	WithLockedHierarchy(context.Context, func(context.Context) error) error
 	OrganizationNames(context.Context, []uint) (map[uint]string, error)
 	OrganizationSummaries(context.Context, []uint) ([]OrganizationSummary, error)
@@ -45,16 +45,16 @@ func (reader *scopeReader) MemberOrganizationIDs(ctx context.Context, userID uin
 	return reader.hierarchy.MemberOrganizationIDs(ctx, userID)
 }
 
-func (reader *scopeReader) CurrentMemberOrganizationIDs(ctx context.Context, userID uint) ([]uint, error) {
-	return reader.repository.CurrentMemberOrganizationIDs(ctx, userID)
+func (reader *scopeReader) MemberOrgIDs(ctx context.Context, userID uint) ([]uint, error) {
+	return reader.repository.MemberOrgIDs(ctx, userID)
 }
 
 func (reader *scopeReader) Memberships(ctx context.Context, userID uint) ([]MembershipFact, error) {
-	return reader.repository.MemberOrganizationMemberships(ctx, userID)
+	return reader.repository.MemberMemberships(ctx, userID)
 }
 
-func (reader *scopeReader) DescendantOrganizationIDs(ctx context.Context, ids []uint) ([]uint, error) {
-	return reader.hierarchy.DescendantOrganizationIDs(ctx, ids)
+func (reader *scopeReader) DescendantIDs(ctx context.Context, ids []uint) ([]uint, error) {
+	return reader.hierarchy.DescendantIDs(ctx, ids)
 }
 
 // WithLockedHierarchy joins the caller's transaction and reuses its locked
@@ -115,8 +115,8 @@ func (reader *scopeReader) CurrentMemberUserIDs(ctx context.Context, organizatio
 	return reader.repository.CurrentMemberUserIDs(ctx, organizationID)
 }
 
-func (reader *scopeReader) CurrentMemberUserIDsByOrganizations(ctx context.Context, organizationIDs []uint) ([]uint, error) {
-	return reader.repository.CurrentMemberUserIDsByOrganizations(ctx, organizationIDs)
+func (reader *scopeReader) CurrentMembersByOrgs(ctx context.Context, organizationIDs []uint) ([]uint, error) {
+	return reader.repository.CurrentMembersByOrgs(ctx, organizationIDs)
 }
 
 func (reader *scopeReader) OrganizationNames(ctx context.Context, ids []uint) (map[uint]string, error) {
@@ -144,7 +144,7 @@ func (reader *scopeReader) OrganizationSummaries(ctx context.Context, ids []uint
 	if err != nil {
 		return nil, err
 	}
-	return organizationSummariesFromUnits(units), nil
+	return summariesFromUnits(units), nil
 }
 
 func (reader *scopeReader) AllOrganizationSummaries(ctx context.Context) ([]OrganizationSummary, error) {
@@ -152,14 +152,14 @@ func (reader *scopeReader) AllOrganizationSummaries(ctx context.Context) ([]Orga
 	if err != nil {
 		return nil, err
 	}
-	return organizationSummariesFromUnits(units), nil
+	return summariesFromUnits(units), nil
 }
 
 func (reader *scopeReader) UserOrganizationFacts(ctx context.Context, userIDs []uint) ([]UserOrganizationFact, error) {
 	return reader.repository.UserOrganizationFacts(ctx, userIDs)
 }
 
-func organizationSummariesFromUnits(units []Unit) []OrganizationSummary {
+func summariesFromUnits(units []Unit) []OrganizationSummary {
 	summaries := make([]OrganizationSummary, len(units))
 	for index, unit := range units {
 		summaries[index] = OrganizationSummary{

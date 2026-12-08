@@ -93,7 +93,7 @@ func (service *Service) ListAnnouncements(ctx context.Context, request ManagedMe
 	if err != nil {
 		return nil, 0, err
 	}
-	enriched, err := service.EnrichManagedAnnouncements(ctx, messages)
+	enriched, err := service.EnrichAnnouncements(ctx, messages)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -117,10 +117,10 @@ func (service *Service) GetAnnouncement(ctx context.Context, actorID, messageID 
 	if message.Kind != domain.MessageKindAnnouncement {
 		return ManagedAnnouncement{}, ErrNotFound
 	}
-	if err := service.requireManagedOrganization(ctx, actorID, message.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, actorID, message.OrganizationID); err != nil {
 		return ManagedAnnouncement{}, err
 	}
-	enriched, err := service.EnrichManagedAnnouncements(ctx, []domain.Message{message})
+	enriched, err := service.EnrichAnnouncements(ctx, []domain.Message{message})
 	if err != nil {
 		return ManagedAnnouncement{}, err
 	}
@@ -147,7 +147,7 @@ func (service *Service) PublishAnnouncement(ctx context.Context, request Publish
 	if message.Kind != domain.MessageKindAnnouncement {
 		return domain.Message{}, ErrNotFound
 	}
-	if err := service.requireManagedOrganization(ctx, request.ActorID, message.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, request.ActorID, message.OrganizationID); err != nil {
 		return domain.Message{}, err
 	}
 	now := service.clock.Now().UTC()
@@ -229,7 +229,7 @@ func (service *Service) UnscheduleAnnouncement(ctx context.Context, actorID, mes
 	if message.Kind != domain.MessageKindAnnouncement {
 		return domain.Message{}, ErrNotFound
 	}
-	if err := service.requireManagedOrganization(ctx, actorID, message.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, actorID, message.OrganizationID); err != nil {
 		return domain.Message{}, err
 	}
 	if message.Status != domain.MessageStatusScheduled || !domain.CanTransitionMessage(message.Kind, message.Status, domain.MessageStatusDraft) {
@@ -268,7 +268,7 @@ func (service *Service) DeleteDraftAnnouncement(ctx context.Context, actorID, me
 	if message.Kind != domain.MessageKindAnnouncement {
 		return ErrNotFound
 	}
-	if err := service.requireManagedOrganization(ctx, actorID, message.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, actorID, message.OrganizationID); err != nil {
 		return err
 	}
 	if message.Status != domain.MessageStatusDraft {
@@ -284,7 +284,7 @@ func (service *Service) DeleteDraftAnnouncement(ctx context.Context, actorID, me
 	return nil
 }
 
-func (service *Service) OpenAdminAnnouncementImage(ctx context.Context, request AdminAnnouncementImageReadRequest) (MessageImageContent, error) {
+func (service *Service) OpenAnnouncementImage(ctx context.Context, request AdminAnnouncementImageReadRequest) (MessageImageContent, error) {
 	if service == nil || service.messages == nil || service.files == nil || service.authorization == nil || service.organizations == nil {
 		return MessageImageContent{}, ErrMessagingDependency
 	}
@@ -301,7 +301,7 @@ func (service *Service) OpenAdminAnnouncementImage(ctx context.Context, request 
 	if message.Kind != domain.MessageKindAnnouncement {
 		return MessageImageContent{}, ErrNotFound
 	}
-	if err := service.requireManagedOrganization(ctx, request.ActorID, message.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, request.ActorID, message.OrganizationID); err != nil {
 		return MessageImageContent{}, err
 	}
 	return service.files.OpenMessageImage(ctx, VisibleMessageImage{ID: request.ImageID, MessageLogicalID: message.LogicalID})
@@ -318,7 +318,7 @@ func (service *Service) GetAnnouncementOptions(ctx context.Context, actorID uint
 	if err != nil {
 		return AnnouncementOptions{}, err
 	}
-	organizations, err := service.managedOrganizationOptions(ctx, organizationIDs)
+	organizations, err := service.managedOrgOptions(ctx, organizationIDs)
 	if err != nil {
 		return AnnouncementOptions{}, err
 	}
@@ -363,7 +363,7 @@ func (service *Service) GetCategoryOptions(ctx context.Context, actorID uint) (C
 	if err != nil {
 		return CategoryOptions{}, err
 	}
-	organizations, err := service.managedOrganizationOptions(ctx, organizationIDs)
+	organizations, err := service.managedOrgOptions(ctx, organizationIDs)
 	if err != nil {
 		return CategoryOptions{}, err
 	}
@@ -373,7 +373,7 @@ func (service *Service) GetCategoryOptions(ctx context.Context, actorID uint) (C
 	}, nil
 }
 
-func (service *Service) EnrichManagedAnnouncements(ctx context.Context, messages []domain.Message) ([]ManagedAnnouncement, error) {
+func (service *Service) EnrichAnnouncements(ctx context.Context, messages []domain.Message) ([]ManagedAnnouncement, error) {
 	if len(messages) == 0 {
 		return []ManagedAnnouncement{}, nil
 	}
@@ -459,7 +459,7 @@ func (service *Service) EnrichManagedAnnouncements(ctx context.Context, messages
 	roleIDs := make([]uint, 0)
 	roleSeen := make(map[uint]struct{})
 	if len(messageIDs) > 0 && service.messages != nil {
-		loadedAudiences, err := service.messages.ListAudienceRulesByMessageIDs(ctx, messageIDs)
+		loadedAudiences, err := service.messages.AudienceRulesByMsgIDs(ctx, messageIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -531,13 +531,13 @@ func (service *Service) audienceRoleReader() AudienceRoleReader {
 	return nil
 }
 
-func (service *Service) managedOrganizationOptions(ctx context.Context, organizationIDs []uint) ([]OrganizationOption, error) {
+func (service *Service) managedOrgOptions(ctx context.Context, organizationIDs []uint) ([]OrganizationOption, error) {
 	unique := uniqueOrganizationIDs(organizationIDs)
 	if len(unique) == 0 {
 		return []OrganizationOption{}, nil
 	}
 	if reader, ok := service.organizations.(OrganizationCatalogReader); ok {
-		options, err := reader.ManagedOrganizationSummaries(ctx, unique)
+		options, err := reader.ManagedOrgSummaries(ctx, unique)
 		if err != nil {
 			return nil, err
 		}
@@ -617,7 +617,7 @@ type AdminConsumerDeadLetterListRequest struct {
 	Limit        int
 }
 
-func (service *Service) ListConsumerDeadLetters(ctx context.Context, request AdminConsumerDeadLetterListRequest) ([]ConsumerDeadLetter, int64, error) {
+func (service *Service) ListDLQ(ctx context.Context, request AdminConsumerDeadLetterListRequest) ([]ConsumerDeadLetter, int64, error) {
 	if service == nil || service.consumerDeadLetters == nil {
 		return nil, 0, ErrMessagingDependency
 	}
@@ -627,10 +627,10 @@ func (service *Service) ListConsumerDeadLetters(ctx context.Context, request Adm
 	if request.Offset < 0 || request.Limit < 0 {
 		return nil, 0, ErrInboxRequestInvalid
 	}
-	return service.consumerDeadLetters.ListConsumerDeadLetters(ctx, ConsumerDeadLetterListQuery{Statuses: append([]domain.ConsumerDLQStatus(nil), request.Statuses...), ConsumerName: request.ConsumerName, Offset: request.Offset, Limit: request.Limit})
+	return service.consumerDeadLetters.ListDLQ(ctx, ConsumerDeadLetterListQuery{Statuses: append([]domain.ConsumerDLQStatus(nil), request.Statuses...), ConsumerName: request.ConsumerName, Offset: request.Offset, Limit: request.Limit})
 }
 
-func (service *Service) ReplayConsumerDeadLetter(ctx context.Context, actorID, deadLetterID uint) (ConsumerDeadLetter, error) {
+func (service *Service) ReplayDLQ(ctx context.Context, actorID, deadLetterID uint) (ConsumerDeadLetter, error) {
 	if service == nil || service.consumerDeadLetterReplay == nil {
 		return ConsumerDeadLetter{}, ErrMessagingDependency
 	}
@@ -650,7 +650,7 @@ func (service *Service) ReplayConsumerDeadLetter(ctx context.Context, actorID, d
 	return deadLetter, nil
 }
 
-func (service *Service) DiscardConsumerDeadLetter(ctx context.Context, actorID, deadLetterID uint) error {
+func (service *Service) DiscardDLQ(ctx context.Context, actorID, deadLetterID uint) error {
 	if service == nil || service.consumerDeadLetters == nil {
 		return ErrMessagingDependency
 	}
@@ -660,7 +660,7 @@ func (service *Service) DiscardConsumerDeadLetter(ctx context.Context, actorID, 
 	if deadLetterID == 0 {
 		return ErrNotFound
 	}
-	discarded, err := service.consumerDeadLetters.DiscardConsumerDeadLetter(ctx, deadLetterID, service.clock.Now().UTC())
+	discarded, err := service.consumerDeadLetters.DiscardDLQ(ctx, deadLetterID, service.clock.Now().UTC())
 	if err != nil {
 		return err
 	}

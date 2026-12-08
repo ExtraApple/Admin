@@ -142,7 +142,7 @@ func TestTopologyAllowsRootMovesAndPreservesOrdinaryUpdatesAndMemberCleanup(t *t
 	if _, err := fixture.repository.FindUnitByID(ctx, created.ID); err != organization.ErrNotFound {
 		t.Fatalf("deleted unit lookup = %v", err)
 	}
-	memberships, err := fixture.repository.MemberOrganizationMemberships(ctx, 20)
+	memberships, err := fixture.repository.MemberMemberships(ctx, 20)
 	if err != nil || len(memberships) != 0 {
 		t.Fatalf("deleted unit memberships = %#v, %v", memberships, err)
 	}
@@ -167,7 +167,7 @@ func TestTopologyStorageFailuresRollBackUnitsMembershipsAndVersions(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			membershipsBefore, err := fixture.repository.MemberOrganizationMemberships(ctx, 20)
+			membershipsBefore, err := fixture.repository.MemberMemberships(ctx, 20)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -197,7 +197,7 @@ func TestTopologyStorageFailuresRollBackUnitsMembershipsAndVersions(t *testing.T
 			if err != nil || !reflect.DeepEqual(after, before) {
 				t.Fatalf("units changed after transaction failure: %#v, %v", after, err)
 			}
-			membershipsAfter, err := fixture.repository.MemberOrganizationMemberships(ctx, 20)
+			membershipsAfter, err := fixture.repository.MemberMemberships(ctx, 20)
 			if err != nil || !reflect.DeepEqual(membershipsAfter, membershipsBefore) {
 				t.Fatalf("memberships changed after transaction failure: %#v, %v", membershipsAfter, err)
 			}

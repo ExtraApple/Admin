@@ -75,7 +75,7 @@ func TestUserMembershipsPreserveHiddenAndUnchangedJoinedAtAndUseOneVersion(t *te
 	if err != nil || version != 2 {
 		t.Fatalf("first Set = %d, %v", version, err)
 	}
-	facts20, err := repository.MemberOrganizationMemberships(ctx, 20)
+	facts20, err := repository.MemberMemberships(ctx, 20)
 	if err != nil || len(facts20) != 3 {
 		t.Fatalf("memberships = %#v, %v", facts20, err)
 	}
@@ -99,7 +99,7 @@ func TestUserMembershipsPreserveHiddenAndUnchangedJoinedAtAndUseOneVersion(t *te
 	} else if code, _ := organization.CodeOf(err); code != organization.CodeConflict {
 		t.Fatalf("stale code = %q", code)
 	}
-	unchanged, _ := repository.MemberOrganizationMemberships(ctx, 20)
+	unchanged, _ := repository.MemberMemberships(ctx, 20)
 	if !reflect.DeepEqual(unchanged, facts20) {
 		t.Fatalf("stale write changed memberships = %#v", unchanged)
 	}
@@ -107,11 +107,11 @@ func TestUserMembershipsPreserveHiddenAndUnchangedJoinedAtAndUseOneVersion(t *te
 	if err != nil || version != 3 {
 		t.Fatalf("clear = %d, %v", version, err)
 	}
-	retained, _ := repository.MemberOrganizationMemberships(ctx, 20)
+	retained, _ := repository.MemberMemberships(ctx, 20)
 	if len(retained) != 1 || retained[0].OrganizationID != hidden.ID || !retained[0].JoinedAt.Equal(joined) {
 		t.Fatalf("hidden membership = %#v", retained)
 	}
-	other, _ := repository.MemberOrganizationMemberships(ctx, 30)
+	other, _ := repository.MemberMemberships(ctx, 30)
 	if len(other) != 1 || other[0].OrganizationID != b.ID || !other[0].JoinedAt.Equal(joined) {
 		t.Fatalf("other user memberships = %#v", other)
 	}
@@ -119,7 +119,7 @@ func TestUserMembershipsPreserveHiddenAndUnchangedJoinedAtAndUseOneVersion(t *te
 	if err != nil || version != 4 {
 		t.Fatalf("rejoin = %d, %v", version, err)
 	}
-	rejoined, err := repository.MemberOrganizationMemberships(ctx, 20)
+	rejoined, err := repository.MemberMemberships(ctx, 20)
 	if err != nil || len(rejoined) != 2 {
 		t.Fatalf("rejoined memberships = %#v, %v", rejoined, err)
 	}
@@ -217,7 +217,7 @@ func TestUserMembershipsRejectProtectedSelfAndInvalidOrganizationsAtomically(t *
 			if code, _ := organization.CodeOf(err); code != test.code {
 				t.Fatalf("error = %v, want %s", err, test.code)
 			}
-			retained, err := repository.MemberOrganizationMemberships(ctx, 20)
+			retained, err := repository.MemberMemberships(ctx, 20)
 			if err != nil || len(retained) != 1 || retained[0].OrganizationID != visible.ID || !retained[0].JoinedAt.Equal(joined) {
 				t.Fatalf("rejected memberships = %#v, %v", retained, err)
 			}
@@ -273,7 +273,7 @@ func TestUserMembershipNoopComparesOnlyManageableLinksAndKeepsCurrentVersion(t *
 				scope.OrganizationIDs = nil
 			}
 			service := organization.NewUserMembershipService(fixture.repository, membershipVisibility{scope}, membershipTargetPolicy{organization.ManagedUser{Exists: true, Visible: true}}, fixture.versions, platformdatabase.NewTransactionRunner(fixture.db))
-			before, err := fixture.repository.MemberOrganizationMemberships(ctx, 20)
+			before, err := fixture.repository.MemberMemberships(ctx, 20)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -283,7 +283,7 @@ func TestUserMembershipNoopComparesOnlyManageableLinksAndKeepsCurrentVersion(t *
 					t.Fatalf("equal Set = %d, %v; want %d", result, err, expected)
 				}
 			}
-			after, err := fixture.repository.MemberOrganizationMemberships(ctx, 20)
+			after, err := fixture.repository.MemberMemberships(ctx, 20)
 			if err != nil || !reflect.DeepEqual(after, before) {
 				t.Fatalf("equal memberships = %#v, %v; want %#v", after, err, before)
 			}
@@ -300,7 +300,7 @@ func TestUserMembershipNoopComparesOnlyManageableLinksAndKeepsCurrentVersion(t *
 			if err != nil || result != expected+1 {
 				t.Fatalf("change after no-op = %d, %v", result, err)
 			}
-			changed, err := fixture.repository.MemberOrganizationMemberships(ctx, 20)
+			changed, err := fixture.repository.MemberMemberships(ctx, 20)
 			if err != nil || len(changed) != 2 {
 				t.Fatalf("changed memberships = %#v, %v", changed, err)
 			}
@@ -322,7 +322,7 @@ func TestUserMembershipNoopComparesOnlyManageableLinksAndKeepsCurrentVersion(t *
 			if code, _ := organization.CodeOf(err); code != organization.CodeConflict {
 				t.Fatalf("stale equal request = %v", err)
 			}
-			after, err = fixture.repository.MemberOrganizationMemberships(ctx, 20)
+			after, err = fixture.repository.MemberMemberships(ctx, 20)
 			if err != nil || !reflect.DeepEqual(after, changed) {
 				t.Fatalf("stale equal memberships = %#v, %v", after, err)
 			}
@@ -330,7 +330,7 @@ func TestUserMembershipNoopComparesOnlyManageableLinksAndKeepsCurrentVersion(t *
 			if err != nil || current != expected+1 {
 				t.Fatalf("stored change version = %d, %v", current, err)
 			}
-			other, err := fixture.repository.MemberOrganizationMemberships(ctx, 30)
+			other, err := fixture.repository.MemberMemberships(ctx, 30)
 			if err != nil || len(other) != 1 || other[0].OrganizationID != fixture.child.ID || !other[0].JoinedAt.Equal(joined) {
 				t.Fatalf("other user's relationships = %#v, %v", other, err)
 			}
@@ -378,7 +378,7 @@ func TestRejectedUserMembershipNoopRollsBackMissingVersionInitialization(t *test
 			case "ancestor":
 				selected = append(selected, fixture.root.ID)
 			}
-			before, err := fixture.repository.MemberOrganizationMemberships(ctx, 20)
+			before, err := fixture.repository.MemberMemberships(ctx, 20)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -387,7 +387,7 @@ func TestRejectedUserMembershipNoopRollsBackMissingVersionInitialization(t *test
 			if code, _ := organization.CodeOf(err); code != test.code {
 				t.Fatalf("error = %v; want %s", err, test.code)
 			}
-			after, err := fixture.repository.MemberOrganizationMemberships(ctx, 20)
+			after, err := fixture.repository.MemberMemberships(ctx, 20)
 			if err != nil || !reflect.DeepEqual(after, before) {
 				t.Fatalf("rejected relationships = %#v, %v", after, err)
 			}
@@ -422,7 +422,7 @@ func TestUserMembershipVersionFailureRollsBackDeltasAndInitialization(t *testing
 					t.Fatal(err)
 				}
 			}
-			before, err := fixture.repository.MemberOrganizationMemberships(ctx, 20)
+			before, err := fixture.repository.MemberMemberships(ctx, 20)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -434,7 +434,7 @@ func TestUserMembershipVersionFailureRollsBackDeltasAndInitialization(t *testing
 			if code, _ := organization.CodeOf(err); code != organization.CodeInternalError {
 				t.Fatalf("version failure = %v", err)
 			}
-			after, err := fixture.repository.MemberOrganizationMemberships(ctx, 20)
+			after, err := fixture.repository.MemberMemberships(ctx, 20)
 			if err != nil || !reflect.DeepEqual(after, before) {
 				t.Fatalf("failed relationships = %#v, %v", after, err)
 			}

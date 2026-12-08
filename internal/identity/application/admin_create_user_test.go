@@ -62,7 +62,7 @@ func TestUserServiceCreateByAdminPersistsIdentityAndInitialVersionWithoutEmailVe
 	service := application.NewUserService(repository, hasher, platformdatabase.NewTransactionRunner(db), access)
 	issuer := &failingVerificationIssuer{}
 	sender := &failingVerificationSender{}
-	service.ConfigureEmailVerification(issuer, sender)
+	service.SetEmailVerifier(issuer, sender)
 
 	ctx := context.Background()
 	created, err := service.CreateByAdmin(ctx, 1, application.AdminCreateUserRequest{

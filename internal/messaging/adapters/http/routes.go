@@ -173,7 +173,7 @@ func messageImageRoute(method, path, name string, access routecatalog.AccessLeve
 func messageResponses(response any) map[int]routecatalog.Response {
 	responses := map[int]routecatalog.Response{http.StatusOK: routecatalog.JSONResponse("success", routecatalog.DataSchemaOf(response))}
 	for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity, http.StatusServiceUnavailable, http.StatusInternalServerError} {
-		definitions := messageErrorDefinitionsForStatus(status)
+		definitions := errorsForStatus(status)
 		if len(definitions) != 0 {
 			responses[status] = routecatalog.ErrorResponse("message operation failed", definitions...)
 		}
@@ -181,7 +181,7 @@ func messageResponses(response any) map[int]routecatalog.Response {
 	return responses
 }
 
-func messageErrorDefinitionsForStatus(status int) []httpresponse.ErrorDefinition {
+func errorsForStatus(status int) []httpresponse.ErrorDefinition {
 	all := MessageErrorDefinitions()
 	result := make([]httpresponse.ErrorDefinition, 0)
 	for _, definition := range all {

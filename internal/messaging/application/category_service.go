@@ -51,7 +51,7 @@ func (service *Service) CreateCategory(ctx context.Context, request CategoryCrea
 	if err := service.requirePermission(ctx, request.ActorID, PermissionCategoryManage); err != nil {
 		return domain.MessageCategory{}, err
 	}
-	if err := service.requireManagedOrganization(ctx, request.ActorID, request.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, request.ActorID, request.OrganizationID); err != nil {
 		return domain.MessageCategory{}, err
 	}
 	return service.categories.CreateCategory(ctx, domain.MessageCategory{OrganizationID: request.OrganizationID, Code: request.Code, Name: request.Name, Sort: request.Sort, Enabled: request.Enabled})
@@ -71,7 +71,7 @@ func (service *Service) UpdateCategory(ctx context.Context, request CategoryUpda
 	if err != nil {
 		return domain.MessageCategory{}, err
 	}
-	if err := service.requireManagedOrganization(ctx, request.ActorID, category.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, request.ActorID, category.OrganizationID); err != nil {
 		return domain.MessageCategory{}, err
 	}
 	if request.Name != nil {
@@ -103,7 +103,7 @@ func (service *Service) DeleteCategory(ctx context.Context, request CategoryDele
 	if err != nil {
 		return err
 	}
-	if err := service.requireManagedOrganization(ctx, request.ActorID, category.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, request.ActorID, category.OrganizationID); err != nil {
 		return err
 	}
 	deleted, err := service.categories.DeleteCategoryIfUnused(ctx, request.CategoryID)
@@ -183,7 +183,7 @@ func (service *Service) requirePermission(ctx context.Context, actorID uint, per
 	return nil
 }
 
-func (service *Service) requireManagedOrganization(ctx context.Context, actorID, organizationID uint) error {
+func (service *Service) requireManagedOrg(ctx context.Context, actorID, organizationID uint) error {
 	if organizationID == 0 {
 		return ErrOrganizationNotManaged
 	}
@@ -218,7 +218,7 @@ func (service *Service) managedScope(ctx context.Context, actorID uint) (bool, [
 		}
 		return true, ids, nil
 	}
-	ids, err := service.organizations.DescendantOrganizationIDs(ctx, scope.OrganizationIDs)
+	ids, err := service.organizations.DescendantIDs(ctx, scope.OrganizationIDs)
 	if err != nil {
 		return false, nil, err
 	}

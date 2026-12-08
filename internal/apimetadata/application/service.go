@@ -96,7 +96,7 @@ func (service *Service) Update(ctx context.Context, id uint, input UpdateInput) 
 		return service.core.UpdateWithGuard(ctx, id, input, guard)
 	}
 	var updated domain.API
-	err := service.coordinator.ChangeAPIPermissionCodeWithGuard(ctx, id, strings.TrimSpace(*input.PermissionCode), guard, func(transactionContext context.Context) error {
+	err := service.coordinator.ChangeAPICodeGuarded(ctx, id, strings.TrimSpace(*input.PermissionCode), guard, func(transactionContext context.Context) error {
 		var err error
 		updated, err = service.core.Update(transactionContext, id, input)
 		return err
@@ -133,7 +133,7 @@ func (service *Service) GenerateMenuButton(ctx context.Context, apiID, parentID 
 	guard := func(transactionContext context.Context) error {
 		return service.verifyAPIFingerprint(transactionContext, expectedFingerprint, ImpactPreviewInput{Operation: ImpactGenerateMenuButton, APIID: apiID, ButtonParentID: parentID, ButtonName: name, ButtonSort: sort})
 	}
-	return service.coordinator.GenerateMenuButtonWithGuard(ctx, apiID, parentID, name, sort, guard)
+	return service.coordinator.CreateButtonGuarded(ctx, apiID, parentID, name, sort, guard)
 }
 
 func (service *Service) SyncPermissions(ctx context.Context, expectedFingerprints ...string) ([]string, int, error) {

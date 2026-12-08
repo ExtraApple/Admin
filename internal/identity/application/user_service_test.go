@@ -75,14 +75,14 @@ func (fake *managementRepositoryFake) UpdatePassword(_ context.Context, _ uint, 
 	fake.password = password
 	return nil
 }
-func (fake *managementRepositoryFake) InvalidateEmailCredentials(context.Context, uint, time.Time) error {
+func (fake *managementRepositoryFake) RevokeEmailTokens(context.Context, uint, time.Time) error {
 	return nil
 }
 func (fake *managementRepositoryFake) Delete(context.Context, uint) error {
 	fake.deleted = true
 	return nil
 }
-func (fake *managementRepositoryFake) FindByIDForUpdateUnscoped(_ context.Context, _ uint) (domain.User, error) {
+func (fake *managementRepositoryFake) LockByIDUnscoped(_ context.Context, _ uint) (domain.User, error) {
 	fake.lockCalls++
 	return fake.user, nil
 }

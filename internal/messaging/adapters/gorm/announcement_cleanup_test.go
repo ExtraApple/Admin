@@ -32,7 +32,7 @@ func TestDueAnnouncementCandidatesSeparatePublishAndExpireWindows(t *testing.T) 
 	if err := db.Create(&records).Error; err != nil {
 		t.Fatal(err)
 	}
-	upper, err := r.AnnouncementCleanupUpperID(ctx)
+	upper, err := r.CleanupUpperID(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestDueAnnouncementScanIsBoundedWithoutChangingManagementPagination(t *test
 	if err := db.Create(&records).Error; err != nil {
 		t.Fatal(err)
 	}
-	upper, err := r.AnnouncementCleanupUpperID(ctx)
+	upper, err := r.CleanupUpperID(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

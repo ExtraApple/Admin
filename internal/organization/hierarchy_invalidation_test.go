@@ -16,13 +16,13 @@ type hierarchyRoleMemberProjection struct {
 	members organization.ScopeReader
 }
 
-func (projection hierarchyRoleMemberProjection) HierarchyDependentUserIDs(ctx context.Context, roots []uint) ([]uint, error) {
-	return projection.members.CurrentMemberUserIDsByOrganizations(ctx, roots)
+func (projection hierarchyRoleMemberProjection) DependentUserIDs(ctx context.Context, roots []uint) ([]uint, error) {
+	return projection.members.CurrentMembersByOrgs(ctx, roots)
 }
 
 type unavailableHierarchyDependencies struct{}
 
-func (unavailableHierarchyDependencies) HierarchyDependentUserIDs(context.Context, []uint) ([]uint, error) {
+func (unavailableHierarchyDependencies) DependentUserIDs(context.Context, []uint) ([]uint, error) {
 	return nil, errors.New("hierarchy dependencies unavailable")
 }
 

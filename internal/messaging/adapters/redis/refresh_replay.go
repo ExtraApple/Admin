@@ -46,7 +46,7 @@ func (store *RefreshReplayStore) ReplayRefresh(ctx context.Context, userID uint,
 	}
 	recovery := application.RefreshRecovery{Events: make([]application.RefreshEvent, 0, len(messages))}
 	for _, message := range messages {
-		event, parseErr := parseRefreshStreamMessage(message, userID)
+		event, parseErr := parseStreamMessage(message, userID)
 		if parseErr != nil {
 			continue
 		}
@@ -55,7 +55,7 @@ func (store *RefreshReplayStore) ReplayRefresh(ctx context.Context, userID uint,
 	return recovery, nil
 }
 
-func parseRefreshStreamMessage(message goredis.XMessage, userID uint) (application.RefreshEvent, error) {
+func parseStreamMessage(message goredis.XMessage, userID uint) (application.RefreshEvent, error) {
 	eventID, ok := refreshStreamField(message.Values, "event_id")
 	if !ok || eventID == "" || message.ID == "" || userID == 0 {
 		return application.RefreshEvent{}, fmt.Errorf("invalid Redis refresh stream event")

@@ -116,7 +116,7 @@ func (service *UserMembershipService) Set(ctx context.Context, operatorID, targe
 				return NewError(CodePermissionDenied, nil)
 			}
 		}
-		currentIDs, err := service.repository.CurrentMemberOrganizationIDs(tx, targetID)
+		currentIDs, err := service.repository.MemberOrgIDs(tx, targetID)
 		if err != nil {
 			return err
 		}

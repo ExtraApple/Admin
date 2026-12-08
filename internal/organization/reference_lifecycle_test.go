@@ -37,7 +37,7 @@ func TestRemovedDeletedOrdinaryOrganizationMemberRetainsInvalidationHistory(t *t
 			if err != nil {
 				t.Fatal(err)
 			}
-			memberships, err := fixture.repository.MemberOrganizationMemberships(ctx, 30)
+			memberships, err := fixture.repository.MemberMemberships(ctx, 30)
 			if err != nil || len(memberships) != 0 {
 				t.Fatalf("cleared memberships = %#v, %v", memberships, err)
 			}

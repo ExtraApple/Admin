@@ -43,7 +43,7 @@ type Dependencies struct {
 	// wiring: required —— 缺失时 Consumer 死信查询与丢弃返回 messaging_dependency_unavailable
 	ConsumerDeadLetters ConsumerDeadLetterStore
 	// wiring: required —— 缺失时死信重放返回 messaging_dependency_unavailable；Broker 未配置时组合根赋 nil，仅该路径不可用
-	ConsumerDeadLetterReplay *ConsumerDeadLetterReplayService
+	ConsumerDeadLetterReplay *DLQReplayService
 	// wiring: required —— 缺失时通知投影返回 messaging_dependency_unavailable
 	Identity IdentityReader
 	// wiring: required —— 缺失时受众解析失败，收件箱、公告与撤销返回 messaging_dependency_unavailable
@@ -66,7 +66,7 @@ type Service struct {
 	inbox                    InboxStore
 	outboxes                 OutboxStore
 	consumerDeadLetters      ConsumerDeadLetterStore
-	consumerDeadLetterReplay *ConsumerDeadLetterReplayService
+	consumerDeadLetterReplay *DLQReplayService
 	identity                 IdentityReader
 	organizations            OrganizationAudienceReader
 	authorization            AuthorizationReader

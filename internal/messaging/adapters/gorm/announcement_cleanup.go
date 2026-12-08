@@ -7,7 +7,7 @@ import (
 	"admin/internal/messaging/domain"
 )
 
-func (repository *Repository) AnnouncementCleanupUpperID(ctx context.Context) (uint, error) {
+func (repository *Repository) CleanupUpperID(ctx context.Context) (uint, error) {
 	var upper uint
 	err := repository.connection(ctx).Model(&Message{}).
 		Where("kind = ?", domain.MessageKindAnnouncement).

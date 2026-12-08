@@ -37,7 +37,7 @@ func TestMySQLCleanupConcurrentRegistrationAndRetry(t *testing.T) {
 	if err := db.AutoMigrate(files.Models()...); err != nil {
 		t.Fatal(err)
 	}
-	r := adapter.NewRepository(db)
+	r := adapter.NewMessageImageStore(db)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	now := time.Now().UTC()
@@ -73,7 +73,7 @@ func TestMySQLCleanupConcurrentRegistrationAndRetry(t *testing.T) {
 		return results
 	}
 	registrations := run(func() result {
-		j, ok, e := r.RegisterMessageImageCleanup(ctx, file.ID, now, now)
+		j, ok, e := r.RegisterCleanup(ctx, file.ID, now, now)
 		return result{j, ok, e}
 	})
 	winners := 0
@@ -90,7 +90,7 @@ func TestMySQLCleanupConcurrentRegistrationAndRetry(t *testing.T) {
 	}
 	job := registrations[0].job
 	retries := run(func() result {
-		j, ok, e := r.ReserveMessageImageCleanupRetry(ctx, job, now.Add(time.Hour), now.Add(time.Hour))
+		j, ok, e := r.ReserveCleanupRetry(ctx, job, now.Add(time.Hour), now.Add(time.Hour))
 		return result{j, ok, e}
 	})
 	winners = 0
@@ -110,14 +110,14 @@ func TestMySQLCleanupConcurrentRegistrationAndRetry(t *testing.T) {
 	}
 	rollback := errors.New("rollback")
 	if err := database.NewTransactionRunner(db).Run(ctx, func(tx context.Context) error {
-		if _, err := r.CompleteMessageImageCleanup(tx, job); err != nil {
+		if _, err := r.CompleteCleanup(tx, job); err != nil {
 			return err
 		}
 		return rollback
 	}); !errors.Is(err, rollback) {
 		t.Fatal(err)
 	}
-	if ok, err := r.CompleteMessageImageCleanup(ctx, job); err != nil || !ok {
+	if ok, err := r.CompleteCleanup(ctx, job); err != nil || !ok {
 		t.Fatalf("completion recovery: %v %v", ok, err)
 	}
 }
@@ -145,20 +145,20 @@ func TestMySQLCleanupPersistsInitialFailureWithDatetimePrecision(t *testing.T) {
 	attemptedAt := time.Date(2026, 9, 14, 0, 0, 0, 987654321, time.FixedZone("PDT", -7*60*60))
 	expired := attemptedAt.Add(-time.Minute)
 	file := domain.File{Purpose: "message_image", Bucket: "probe", ObjectName: "message-images/" + uuid.NewString() + ".png", BindingExpiresAt: &expired, UploaderID: 7}
-	if err := adapter.NewRepository(db).CreateMessageImage(ctx, &file); err != nil {
+	if err := adapter.NewMessageImageStore(db).CreateMessageImage(ctx, &file); err != nil {
 		t.Fatal(err)
 	}
-	repository := adapter.NewRepository(db)
+	repository := adapter.NewMessageImageStore(db)
 	defer func() {
 		db.Where("file_id = ?", file.ID).Delete(&files.MessageImageCleanupJob{})
 		db.Unscoped().Delete(&files.File{}, file.ID)
 	}()
 
-	job, created, err := repository.RegisterMessageImageCleanup(ctx, file.ID, attemptedAt, attemptedAt)
+	job, created, err := repository.RegisterCleanup(ctx, file.ID, attemptedAt, attemptedAt)
 	if err != nil || !created {
 		t.Fatalf("register: %+v %v %v", job, created, err)
 	}
-	if ok, err := repository.FailMessageImageCleanup(ctx, job, "storage_unavailable"); err != nil || !ok {
+	if ok, err := repository.FailCleanup(ctx, job, "storage_unavailable"); err != nil || !ok {
 		t.Fatalf("initial failure update: %v %v", ok, err)
 	}
 	var stored files.MessageImageCleanupJob
@@ -190,7 +190,7 @@ func TestMySQLBindingAndCleanupSerializeAtFileRecord(t *testing.T) {
 	}
 	for _, bindingFirst := range []bool{true, false} {
 		t.Run(map[bool]string{true: "binding-first", false: "cleanup-first"}[bindingFirst], func(t *testing.T) {
-			r := adapter.NewRepository(db)
+			r := adapter.NewMessageImageStore(db)
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			now := time.Now().UTC().Truncate(time.Millisecond)
@@ -207,7 +207,7 @@ func TestMySQLBindingAndCleanupSerializeAtFileRecord(t *testing.T) {
 				return r.BindMessageImages(c, application.MessageImageBindRequest{ActorID: 7, MessageLogicalID: uuid.NewString(), ImageIDs: []uint{file.ID}})
 			}
 			register := func(c context.Context) error {
-				_, _, e := r.RegisterMessageImageCleanup(c, file.ID, deadline, deadline)
+				_, _, e := r.RegisterCleanup(c, file.ID, deadline, deadline)
 				return e
 			}
 			first, second := bind, register

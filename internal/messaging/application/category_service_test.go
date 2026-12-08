@@ -101,7 +101,7 @@ func (organization adminOrganizationFake) Memberships(context.Context, uint) ([]
 	return nil, nil
 }
 
-func (organization adminOrganizationFake) DescendantOrganizationIDs(context.Context, []uint) ([]uint, error) {
+func (organization adminOrganizationFake) DescendantIDs(context.Context, []uint) ([]uint, error) {
 	return organization.descendants, nil
 }
 

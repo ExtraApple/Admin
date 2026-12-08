@@ -34,7 +34,7 @@ var migrationModels = func() []any {
 
 const minimumSupportedMySQLVersion = "8.0.16"
 
-func validateMySQLServerVersion(version string) error {
+func validateMySQLVersion(version string) error {
 	value := strings.ToLower(strings.TrimSpace(version))
 	if value == "" || strings.Contains(value, "mariadb") {
 		return fmt.Errorf("unsupported or unknown MySQL server version %q", version)
@@ -57,7 +57,7 @@ func validateMySQLServerVersion(version string) error {
 	return nil
 }
 
-func validateMySQLMigrationServer(db *gorm.DB) error {
+func validateMySQLServer(db *gorm.DB) error {
 	if db == nil || strings.ToLower(db.Dialector.Name()) != "mysql" {
 		return nil
 	}
@@ -65,11 +65,11 @@ func validateMySQLMigrationServer(db *gorm.DB) error {
 	if err := db.Raw("SELECT VERSION()").Scan(&version).Error; err != nil {
 		return fmt.Errorf("read MySQL server version: %w", err)
 	}
-	return validateMySQLServerVersion(version)
+	return validateMySQLVersion(version)
 }
 
 func Migrate(db *gorm.DB) error {
-	if err := validateMySQLMigrationServer(db); err != nil {
+	if err := validateMySQLServer(db); err != nil {
 		return fmt.Errorf("validate MySQL migration server: %w", err)
 	}
 	if err := filesgorm.PreMigrate(db); err != nil {

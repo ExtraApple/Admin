@@ -16,7 +16,7 @@ func TestValidateMySQLServerVersion(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := validateMySQLServerVersion(tc.version); (err != nil) != tc.wantErr {
+			if err := validateMySQLVersion(tc.version); (err != nil) != tc.wantErr {
 				t.Fatalf("validateMySQLServerVersion(%q) error = %v, wantErr=%v", tc.version, err, tc.wantErr)
 			}
 		})

@@ -104,8 +104,8 @@ func TestEmailVerificationRoutesDeclareSafeSchemasAndStableErrors(t *testing.T) 
 
 func TestEmailVerificationConfirmErrorUsesSafeEnvelope(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	verification := application.NewEmailVerificationService(nil, nil)
-	routes := httpadapter.RoutesWithEmailVerification(nil, nil, nil, nil, nil, 5, httpadapter.BrowserSessionConfig{Origin: "https://admin.example.test", Secure: true}, verification)
+	verification := application.NewEmailVerifyService(nil, nil, application.EmailVerifyOptions{})
+	routes := httpadapter.RoutesWithEmailVerify(nil, nil, nil, nil, nil, 5, httpadapter.BrowserSessionConfig{Origin: "https://admin.example.test", Secure: true}, verification)
 	var confirm routecatalog.Descriptor
 	for _, route := range routes {
 		if route.Path == "/api/user/email-verifications/confirm" {

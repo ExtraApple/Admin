@@ -24,7 +24,7 @@ func AdminRoutes(service *application.Service) []routecatalog.Descriptor {
 		adminRoute(http.MethodPost, "/api/admin/announcements/:id/publish", "Publish Announcement", application.PermissionAnnouncementManage, h.publishAnnouncement, PublishAnnouncementRequest{}, MessageDTO{}),
 		adminRoute(http.MethodPost, "/api/admin/announcements/:id/unschedule", "Unschedule Announcement", application.PermissionAnnouncementManage, h.unscheduleAnnouncement, nil, MessageDTO{}),
 		adminRoute(http.MethodPost, "/api/admin/announcements/:id/revoke", "Revoke Announcement", application.PermissionMessageRevokeAll, h.revokeMessage, nil, MessageDTO{}),
-		adminAnnouncementImageReadRoute(h.readAnnouncementImage),
+		adminImageReadRoute(h.readAnnouncementImage),
 		adminRoute(http.MethodGet, "/api/admin/message-categories", "List Message Categories", application.PermissionCategoryManage, h.listCategories, nil, CategoryListResponse{}),
 		adminRoute(http.MethodPost, "/api/admin/message-categories", "Create Message Category", application.PermissionCategoryManage, h.createCategory, CreateMessageCategoryRequest{}, MessageCategoryDTO{}),
 		adminRoute(http.MethodGet, "/api/admin/message-categories/options", "Get Message Category Options", application.PermissionCategoryManage, h.categoryOptions, nil, CategoryOptionsResponse{}),
@@ -53,7 +53,7 @@ func adminImageRoute(fn gin.HandlerFunc) routecatalog.Descriptor {
 	return descriptor
 }
 
-func adminAnnouncementImageReadRoute(fn gin.HandlerFunc) routecatalog.Descriptor {
+func adminImageReadRoute(fn gin.HandlerFunc) routecatalog.Descriptor {
 	descriptor := messageImageReadRoute(http.MethodGet, "/api/admin/announcements/:id/images/:image_id", "Read Admin Announcement Image", routecatalog.PermissionControlled, fn)
 	descriptor.DefaultPermissionCode = application.PermissionAnnouncementManage
 	descriptor.OpenAPI.Description = "Read a validated bound image for an announcement within the administrator's organization scope regardless of lifecycle status."
@@ -131,7 +131,7 @@ func (h *adminHandler) createAnnouncement(c *gin.Context) {
 		writeMessageError(c, err)
 		return
 	}
-	enriched, err := h.service.EnrichManagedAnnouncements(c.Request.Context(), messages)
+	enriched, err := h.service.EnrichAnnouncements(c.Request.Context(), messages)
 	if err != nil {
 		writeMessageError(c, err)
 		return
@@ -184,7 +184,7 @@ func (h *adminHandler) editAnnouncement(c *gin.Context) {
 		writeMessageError(c, err)
 		return
 	}
-	enriched, err := h.service.EnrichManagedAnnouncements(c.Request.Context(), []domain.Message{message})
+	enriched, err := h.service.EnrichAnnouncements(c.Request.Context(), []domain.Message{message})
 	if err != nil {
 		writeMessageError(c, err)
 		return
@@ -230,7 +230,7 @@ func (h *adminHandler) publishAnnouncement(c *gin.Context) {
 		writeMessageError(c, err)
 		return
 	}
-	enriched, err := h.service.EnrichManagedAnnouncements(c.Request.Context(), []domain.Message{message})
+	enriched, err := h.service.EnrichAnnouncements(c.Request.Context(), []domain.Message{message})
 	if err != nil {
 		writeMessageError(c, err)
 		return
@@ -251,7 +251,7 @@ func (h *adminHandler) unscheduleAnnouncement(c *gin.Context) {
 		writeMessageError(c, err)
 		return
 	}
-	enriched, err := h.service.EnrichManagedAnnouncements(c.Request.Context(), []domain.Message{message})
+	enriched, err := h.service.EnrichAnnouncements(c.Request.Context(), []domain.Message{message})
 	if err != nil {
 		writeMessageError(c, err)
 		return
@@ -272,7 +272,7 @@ func (h *adminHandler) revokeMessage(c *gin.Context) {
 		writeMessageError(c, err)
 		return
 	}
-	enriched, err := h.service.EnrichManagedAnnouncements(c.Request.Context(), []domain.Message{message})
+	enriched, err := h.service.EnrichAnnouncements(c.Request.Context(), []domain.Message{message})
 	if err != nil {
 		writeMessageError(c, err)
 		return
@@ -293,7 +293,7 @@ func (h *adminHandler) readAnnouncementImage(c *gin.Context) {
 		writeMessageError(c, application.ErrInboxRequestInvalid)
 		return
 	}
-	content, err := h.service.OpenAdminAnnouncementImage(c.Request.Context(), application.AdminAnnouncementImageReadRequest{
+	content, err := h.service.OpenAnnouncementImage(c.Request.Context(), application.AdminAnnouncementImageReadRequest{
 		ActorID:   c.GetUint("userID"),
 		MessageID: messageID,
 		ImageID:   uint(imageID),
@@ -449,7 +449,7 @@ func (h *adminHandler) listDeadLetters(c *gin.Context) {
 		writeMessageError(c, err)
 		return
 	}
-	items, total, err := h.service.ListConsumerDeadLetters(c.Request.Context(), application.AdminConsumerDeadLetterListRequest{ActorID: c.GetUint("userID"), Statuses: statuses, ConsumerName: c.Query("consumer"), Offset: (page - 1) * size, Limit: size})
+	items, total, err := h.service.ListDLQ(c.Request.Context(), application.AdminConsumerDeadLetterListRequest{ActorID: c.GetUint("userID"), Statuses: statuses, ConsumerName: c.Query("consumer"), Offset: (page - 1) * size, Limit: size})
 	if err != nil {
 		writeMessageError(c, err)
 		return
@@ -466,7 +466,7 @@ func (h *adminHandler) replayDeadLetter(c *gin.Context) {
 	if !ok {
 		return
 	}
-	item, err := h.service.ReplayConsumerDeadLetter(c.Request.Context(), c.GetUint("userID"), id)
+	item, err := h.service.ReplayDLQ(c.Request.Context(), c.GetUint("userID"), id)
 	if err != nil {
 		writeMessageError(c, err)
 		return
@@ -479,7 +479,7 @@ func (h *adminHandler) discardDeadLetter(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.service.DiscardConsumerDeadLetter(c.Request.Context(), c.GetUint("userID"), id); err != nil {
+	if err := h.service.DiscardDLQ(c.Request.Context(), c.GetUint("userID"), id); err != nil {
 		writeMessageError(c, err)
 		return
 	}

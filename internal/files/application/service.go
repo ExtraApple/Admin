@@ -35,7 +35,7 @@ func NewService(deps Dependencies) *Service {
 	}
 	return &Service{deps: deps}
 }
-func DefaultManagedFileMaxBytes() int64 { return defaultManagedFileMaxBytes }
+func DefaultFileMaxBytes() int64 { return defaultManagedFileMaxBytes }
 
 type UUIDObjectNames struct{}
 
@@ -216,10 +216,10 @@ func (s *Service) ListBoundMessageImageIDs(ctx context.Context, logicalMessageID
 
 func isMessageImageMIME(value string) bool {
 	canonicalType, ok := uploadsecurity.LookupTypeByMIME(value)
-	return ok && isMessageImageCanonicalType(canonicalType)
+	return ok && isCanonicalImageType(canonicalType)
 }
 
-func isMessageImageCanonicalType(value uploadsecurity.CanonicalType) bool {
+func isCanonicalImageType(value uploadsecurity.CanonicalType) bool {
 	switch value {
 	case uploadsecurity.TypeJPEG, uploadsecurity.TypePNG, uploadsecurity.TypeWebP:
 		return true
@@ -304,7 +304,7 @@ func (s *Service) Update(ctx context.Context, actor, id uint, request UpdateFile
 	if !ok {
 		return nil, uploadsecurity.NewError(uploadsecurity.CodeFileStateConflict, nil)
 	}
-	name, err := uploadsecurity.SanitizeManagedFileRename(request.Name, definition.CanonicalExtension)
+	name, err := uploadsecurity.SanitizeFileRename(request.Name, definition.CanonicalExtension)
 	if err != nil {
 		return nil, err
 	}

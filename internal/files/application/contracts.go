@@ -86,15 +86,15 @@ type MessageImageRepository interface {
 	FindMessageImage(context.Context, uint) (domain.File, error)
 	ListBoundMessageImageIDs(context.Context, []string) (map[string][]uint, error)
 	BindMessageImages(context.Context, MessageImageBindRequest) error
-	MessageImageCleanupUpperID(context.Context, bool) (uint, error)
-	FindMessageImageCleanupCandidates(context.Context, time.Time, CleanupCursor, int) ([]domain.File, error)
-	FindMessageImageCleanupRetries(context.Context, time.Time, CleanupCursor, int) ([]MessageImageCleanupJob, error)
-	RegisterMessageImageCleanup(context.Context, uint, time.Time, time.Time) (MessageImageCleanupJob, bool, error)
-	ReserveMessageImageCleanupRetry(context.Context, MessageImageCleanupJob, time.Time, time.Time) (MessageImageCleanupJob, bool, error)
-	FailMessageImageCleanup(context.Context, MessageImageCleanupJob, string) (bool, error)
-	CompleteMessageImageCleanup(context.Context, MessageImageCleanupJob) (bool, error)
-	MessageImageCleanupLocationConflicts(context.Context, MessageImageCleanupJob, []string) (bool, error)
-	DeadLetterExhaustedMessageImageCleanup(context.Context, MessageImageCleanupJob, time.Time) (bool, error)
+	CleanupUpperID(context.Context, bool) (uint, error)
+	FindCleanupCandidates(context.Context, time.Time, CleanupCursor, int) ([]domain.File, error)
+	FindCleanupRetries(context.Context, time.Time, CleanupCursor, int) ([]MessageImageCleanupJob, error)
+	RegisterCleanup(context.Context, uint, time.Time, time.Time) (MessageImageCleanupJob, bool, error)
+	ReserveCleanupRetry(context.Context, MessageImageCleanupJob, time.Time, time.Time) (MessageImageCleanupJob, bool, error)
+	FailCleanup(context.Context, MessageImageCleanupJob, string) (bool, error)
+	CompleteCleanup(context.Context, MessageImageCleanupJob) (bool, error)
+	HasCleanupConflict(context.Context, MessageImageCleanupJob, []string) (bool, error)
+	DeadLetterCleanup(context.Context, MessageImageCleanupJob, time.Time) (bool, error)
 }
 
 // CleanupCursor bounds one scan cycle independently of new records.

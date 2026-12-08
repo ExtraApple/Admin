@@ -221,7 +221,7 @@ func (service *Service) updateUnit(ctx context.Context, operatorID, unitID uint,
 	var dependentUserIDs []uint
 	if request.ParentID != nil && parentByID[unitID] != *request.ParentID {
 		roots := changedHierarchyRootIDs(parentByID, unitID, *request.ParentID)
-		dependentUserIDs, err = service.dependencies.HierarchyDependentUserIDs(ctx, roots)
+		dependentUserIDs, err = service.dependencies.DependentUserIDs(ctx, roots)
 		if err != nil {
 			if _, classified := CodeOf(err); classified {
 				return UnitInfo{}, err
@@ -256,7 +256,7 @@ func (service *Service) DeleteUnit(ctx context.Context, operatorID, unitID uint)
 		if err != nil {
 			return err
 		}
-		referenced, err := service.references.LockOrganizationReferences(transactionContext, operatorID, unitID, userIDs)
+		referenced, err := service.references.LockOrgRefs(transactionContext, operatorID, unitID, userIDs)
 		if err != nil {
 			return err
 		}

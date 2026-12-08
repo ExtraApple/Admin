@@ -21,7 +21,7 @@ type userHandlerOrganizationFake struct{}
 func (userHandlerOrganizationFake) Memberships(context.Context, uint) ([]application.OrganizationMembership, error) {
 	return []application.OrganizationMembership{{OrganizationID: 10}}, nil
 }
-func (userHandlerOrganizationFake) DescendantOrganizationIDs(context.Context, []uint) ([]uint, error) {
+func (userHandlerOrganizationFake) DescendantIDs(context.Context, []uint) ([]uint, error) {
 	panic("unused")
 }
 func (userHandlerOrganizationFake) MemberUserIDs(context.Context, uint) ([]uint, error) {

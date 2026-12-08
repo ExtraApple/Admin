@@ -374,7 +374,7 @@ func TestDeleteClearsPendingEmailAndInvalidatesAllUnusedCredentialsAtomically(t 
 		if err := db.Unscoped().Model(&identitygorm.UserModel{}).Where("id = ?", user.ID).Update("deleted_at", nil).Error; err != nil {
 			t.Fatal(err)
 		}
-		verification := application.NewEmailVerificationService(repository, platformdatabase.NewTransactionRunner(db), application.WithEmailVerificationClock(func() time.Time { return now }))
+		verification := application.NewEmailVerifyService(repository, platformdatabase.NewTransactionRunner(db), application.EmailVerifyOptions{Clock: func() time.Time { return now }})
 		for _, raw := range [][]byte{pendingRaw, currentRaw} {
 			err := verification.Confirm(ctx, user.ID, base64.RawURLEncoding.EncodeToString(raw))
 			if code, ok := application.CodeOf(err); !ok || code != application.CodeEmailVerificationInvalid {
@@ -683,7 +683,7 @@ func TestRestoreKeepsInvalidatedTokensCredentialsAndDoesNotReviveClearedMembersh
 	if err != nil || loaded.PendingEmail != "" || loaded.EmailVerifiedAt == nil {
 		t.Fatalf("loaded restored user = %#v, err = %v", loaded, err)
 	}
-	verification := application.NewEmailVerificationService(env.repo, platformdatabase.NewTransactionRunner(env.db), application.WithEmailVerificationClock(func() time.Time { return now }))
+	verification := application.NewEmailVerifyService(env.repo, platformdatabase.NewTransactionRunner(env.db), application.EmailVerifyOptions{Clock: func() time.Time { return now }})
 	if err := verification.Confirm(ctx, env.target.ID, base64.RawURLEncoding.EncodeToString(rawToken)); err == nil {
 		t.Fatal("pre-delete email credential succeeded after Restore")
 	} else if code, _ := application.CodeOf(err); code != application.CodeEmailVerificationInvalid {
@@ -931,7 +931,7 @@ func TestAnonymizeReleasesUniqueKeysClearsMembershipsAndDeletesTrustedAvatarPost
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	verSvc := application.NewEmailVerificationService(env.repo, platformdatabase.NewTransactionRunner(env.db), application.WithEmailVerificationClock(func() time.Time { return now }))
+	verSvc := application.NewEmailVerifyService(env.repo, platformdatabase.NewTransactionRunner(env.db), application.EmailVerifyOptions{Clock: func() time.Time { return now }})
 	if err := verSvc.Confirm(ctx, rebindUser.ID, base64.RawURLEncoding.EncodeToString(rebindRaw)); err != nil {
 		t.Fatalf("Confirm(released email) error = %v", err)
 	}

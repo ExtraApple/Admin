@@ -128,11 +128,11 @@ func (adapter organizationScopeAdapter) WithLockedHierarchy(ctx context.Context,
 func (adapter organizationScopeAdapter) MemberOrganizationIDs(ctx context.Context, userID uint) ([]uint, error) {
 	return adapter.fixture.organizations.MemberOrganizationIDs(ctx, userID)
 }
-func (adapter organizationScopeAdapter) CurrentMemberOrganizationIDs(ctx context.Context, userID uint) ([]uint, error) {
-	return adapter.fixture.organizations.CurrentMemberOrganizationIDs(ctx, userID)
+func (adapter organizationScopeAdapter) MemberOrgIDs(ctx context.Context, userID uint) ([]uint, error) {
+	return adapter.fixture.organizations.MemberOrgIDs(ctx, userID)
 }
-func (adapter organizationScopeAdapter) DescendantOrganizationIDs(ctx context.Context, ids []uint) ([]uint, error) {
-	return organization.NewHierarchy(adapter.fixture.organizations).DescendantOrganizationIDs(ctx, ids)
+func (adapter organizationScopeAdapter) DescendantIDs(ctx context.Context, ids []uint) ([]uint, error) {
+	return organization.NewHierarchy(adapter.fixture.organizations).DescendantIDs(ctx, ids)
 }
 func (adapter organizationScopeAdapter) ExistingOrganizationIDs(ctx context.Context, ids []uint) ([]uint, error) {
 	return organization.NewScopeReader(adapter.fixture.organizations, organization.NewHierarchy(adapter.fixture.organizations)).ExistingOrganizationIDs(ctx, ids)
@@ -144,8 +144,8 @@ func (adapter organizationScopeAdapter) CurrentMemberUserIDs(ctx context.Context
 	return adapter.fixture.organizations.CurrentMemberUserIDs(ctx, organizationID)
 }
 
-func (adapter organizationScopeAdapter) CurrentMemberUserIDsByOrganizations(ctx context.Context, organizationIDs []uint) ([]uint, error) {
-	return adapter.fixture.organizations.CurrentMemberUserIDsByOrganizations(ctx, organizationIDs)
+func (adapter organizationScopeAdapter) CurrentMembersByOrgs(ctx context.Context, organizationIDs []uint) ([]uint, error) {
+	return adapter.fixture.organizations.CurrentMembersByOrgs(ctx, organizationIDs)
 }
 
 func TestListAuthorizationRisksAggregatesRulesAndUsesStableOrdering(t *testing.T) {

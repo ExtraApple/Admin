@@ -53,13 +53,13 @@ type MessageStore interface {
 	ChangeMessage(context.Context, MessageChange) (domain.Message, error)
 	DeleteDraftMessage(context.Context, uint, uint64) (bool, error)
 	ListAudienceRules(context.Context, uint) ([]domain.AudienceRule, error)
-	ListAudienceRulesByMessageIDs(context.Context, []uint) (map[uint][]domain.AudienceRule, error)
+	AudienceRulesByMsgIDs(context.Context, []uint) (map[uint][]domain.AudienceRule, error)
 }
 
 // AnnouncementCleanupStore is the background-maintenance facet. It does not
 // change the management list's organization scope, ordering or total.
 type AnnouncementCleanupStore interface {
-	AnnouncementCleanupUpperID(context.Context) (uint, error)
+	CleanupUpperID(context.Context) (uint, error)
 	FindDueAnnouncements(context.Context, DueAnnouncementQuery) ([]domain.Message, error)
 }
 
@@ -185,15 +185,15 @@ type OutboxListQuery struct {
 
 type ConsumerStore interface {
 	ClaimEventConsumption(context.Context, EventConsumptionClaim) (EventConsumption, bool, error)
-	RenewEventConsumptionLease(context.Context, EventConsumptionLease) (bool, error)
-	ResetIncompleteAudienceSnapshot(context.Context, EventConsumptionLease) (bool, error)
-	PersistAudienceDeliveryBatch(context.Context, AudienceDeliveryBatch) (bool, error)
-	DiscardAudienceDeliverySnapshot(context.Context, EventConsumptionLease) (bool, error)
-	MarkAudienceSnapshotComplete(context.Context, EventConsumptionLease) (bool, error)
+	RenewConsumeLease(context.Context, EventConsumptionLease) (bool, error)
+	ResetAudienceSnapshot(context.Context, EventConsumptionLease) (bool, error)
+	SaveDeliveryBatch(context.Context, AudienceDeliveryBatch) (bool, error)
+	DiscardAudienceSnapshot(context.Context, EventConsumptionLease) (bool, error)
+	CompleteAudienceSnapshot(context.Context, EventConsumptionLease) (bool, error)
 	FailEventConsumption(context.Context, EventConsumptionFailure) (bool, error)
 	FinalizeEventConsumption(context.Context, EventConsumptionCompletion) (EventConsumptionFinalization, error)
-	ListAudienceDeliveryUserIDs(context.Context, string, string) ([]uint, error)
-	CleanupAudienceDeliveries(context.Context, time.Time, int) (int64, error)
+	DeliveryUserIDs(context.Context, string, string) ([]uint, error)
+	PurgeDeliveries(context.Context, time.Time, int) (int64, error)
 }
 
 type EventConsumptionClaim struct {
@@ -256,13 +256,13 @@ type EventConsumptionFinalization struct {
 }
 
 type ConsumerDeadLetterStore interface {
-	RecordConsumerDeadLetter(context.Context, ConsumerDeadLetterInput) (ConsumerDeadLetter, error)
-	ListConsumerDeadLetters(context.Context, ConsumerDeadLetterListQuery) ([]ConsumerDeadLetter, int64, error)
-	ClaimConsumerDeadLetterReplay(context.Context, ConsumerDeadLetterReplayClaim) (ConsumerDeadLetter, bool, error)
-	MarkConsumerDeadLetterReplayed(context.Context, ConsumerDeadLetterReplayResult) (bool, error)
-	ReturnConsumerDeadLetterPending(context.Context, ConsumerDeadLetterReplayResult) (bool, error)
-	DiscardConsumerDeadLetter(context.Context, uint, time.Time) (bool, error)
-	CleanupFinalConsumerDeadLetters(context.Context, time.Time, int) (int64, error)
+	RecordDLQ(context.Context, ConsumerDeadLetterInput) (ConsumerDeadLetter, error)
+	ListDLQ(context.Context, ConsumerDeadLetterListQuery) ([]ConsumerDeadLetter, int64, error)
+	ClaimDLQReplay(context.Context, ConsumerDeadLetterReplayClaim) (ConsumerDeadLetter, bool, error)
+	MarkDLQReplayed(context.Context, ConsumerDeadLetterReplayResult) (bool, error)
+	RequeueDLQ(context.Context, ConsumerDeadLetterReplayResult) (bool, error)
+	DiscardDLQ(context.Context, uint, time.Time) (bool, error)
+	PurgeFinalDLQ(context.Context, time.Time, int) (int64, error)
 }
 
 type ConsumerDeadLetterInput struct {

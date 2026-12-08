@@ -71,7 +71,7 @@ func TestOutboxWorkerLogsStablePublishLifecycleWithoutRawErrors(t *testing.T) {
 
 func TestDeadLetterRecorderLogsMetricsAdapterFailureWithoutBlocking(t *testing.T) {
 	logger := &runtimeLoggerFake{}
-	recorder := application.NewConsumerDeadLetterRecorder(application.ConsumerDeadLetterRecorderConfig{Store: &deadLetterStoreFake{}, Metrics: panickingDLQMetrics{}, Logger: logger})
+	recorder := application.NewDLQRecorder(application.DLQRecorderConfig{Store: &deadLetterStoreFake{}, Metrics: panickingDLQMetrics{}, Logger: logger})
 	if _, err := recorder.Record(context.Background(), application.ConsumerDeadLetterInput{ConsumerName: "websocket", Event: domain.MessageEvent{EventID: "event-dlq-log", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, AggregateVersion: 1, OccurredAt: time.Now().UTC()}, RetryAttempt: 5, FailureCode: "consumer_processing_failed", Now: time.Now().UTC()}); err != nil {
 		t.Fatalf("Record() = %v", err)
 	}
@@ -95,7 +95,7 @@ func TestConsumerDeadLetterReplayLogsControlledFailure(t *testing.T) {
 	now := time.Date(2026, 8, 24, 1, 2, 3, 0, time.UTC)
 	logger := &runtimeLoggerFake{}
 	store := &consumerDeadLetterReplayStoreFake{claimed: application.ConsumerDeadLetter{ID: 8, ConsumerName: "websocket", Event: domain.MessageEvent{EventID: "event-replay-log", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, AggregateVersion: 1, OccurredAt: now}, ReplayLeaseFence: 4}, acquired: true}
-	service := application.NewConsumerDeadLetterReplayService(application.ConsumerDeadLetterReplayConfig{Store: store, Publisher: &consumerDeadLetterReplayPublisherFake{err: errors.New("broker password=secret")}, WorkerID: "worker-a", Logger: logger, Clock: application.ClockFunc(func() time.Time { return now })})
+	service := application.NewDLQReplayService(application.DLQReplayConfig{Store: store, Publisher: &consumerDeadLetterReplayPublisherFake{err: errors.New("broker password=secret")}, WorkerID: "worker-a", Logger: logger, Clock: application.ClockFunc(func() time.Time { return now })})
 	_, _, _ = service.Replay(context.Background(), 8)
 	if len(logger.records) == 0 {
 		t.Fatal("dead-letter replay did not emit runtime log")
@@ -135,7 +135,7 @@ func (spy *runtimeLogSinkSpy) record(level, message string, fields []application
 
 func TestAllowlistedRuntimeLoggerFiltersDisallowedFields(t *testing.T) {
 	sink := &runtimeLogSinkSpy{}
-	logger := application.NewAllowlistedRuntimeLogger(sink)
+	logger := application.NewAllowlistLogger(sink)
 	logger.Warn(
 		"messaging_test",
 		application.RuntimeLogField{Key: "oldest_pending_age", Value: 2 * time.Minute},
@@ -158,7 +158,7 @@ func TestAllowlistedRuntimeLoggerFiltersDisallowedFields(t *testing.T) {
 
 func TestLoggingMetricsEmitsControlledDLQPendingObservation(t *testing.T) {
 	sink := &runtimeLogSinkSpy{}
-	metrics := application.NewLoggingMetrics(application.NewAllowlistedRuntimeLogger(sink))
+	metrics := application.NewLoggingMetrics(application.NewAllowlistLogger(sink))
 	metrics.RecordConsumerDLQPending(context.Background(), application.ConsumerDLQPendingObservation{
 		ConsumerName:     "websocket",
 		FailureCode:      "consumer_failed",

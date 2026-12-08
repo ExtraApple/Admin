@@ -16,7 +16,7 @@ import (
 // ConsumerDeadLetterConsumer persists terminal Consumer failures before ACKing
 // the RabbitMQ DLQ delivery. A persistence failure intentionally leaves the
 // delivery unacknowledged so the broker can retry it through its DLQ policy.
-type ConsumerDeadLetterConsumerConfig struct {
+type DLQConsumerConfig struct {
 	Queue         string
 	ConsumerName  string
 	OriginalQueue string
@@ -25,7 +25,7 @@ type ConsumerDeadLetterConsumerConfig struct {
 	Logger        application.RuntimeLogger
 }
 
-type ConsumerDeadLetterConsumer struct {
+type DLQConsumer struct {
 	queue         string
 	consumerName  string
 	originalQueue string
@@ -34,11 +34,11 @@ type ConsumerDeadLetterConsumer struct {
 	logger        application.RuntimeLogger
 }
 
-func NewConsumerDeadLetterConsumer(config ConsumerDeadLetterConsumerConfig) *ConsumerDeadLetterConsumer {
-	return &ConsumerDeadLetterConsumer{queue: config.Queue, consumerName: config.ConsumerName, originalQueue: config.OriginalQueue, channels: config.Channels, recorder: config.Recorder, logger: config.Logger}
+func NewDLQConsumer(config DLQConsumerConfig) *DLQConsumer {
+	return &DLQConsumer{queue: config.Queue, consumerName: config.ConsumerName, originalQueue: config.OriginalQueue, channels: config.Channels, recorder: config.Recorder, logger: config.Logger}
 }
 
-func (consumer *ConsumerDeadLetterConsumer) log(level, message string, fields ...application.RuntimeLogField) {
+func (consumer *DLQConsumer) log(level, message string, fields ...application.RuntimeLogField) {
 	if consumer == nil || consumer.logger == nil {
 		return
 	}
@@ -49,7 +49,7 @@ func (consumer *ConsumerDeadLetterConsumer) log(level, message string, fields ..
 	consumer.logger.Info(message, fields...)
 }
 
-func (consumer *ConsumerDeadLetterConsumer) Run(ctx context.Context) error {
+func (consumer *DLQConsumer) Run(ctx context.Context) error {
 	if consumer == nil || consumer.queue == "" || consumer.consumerName == "" || consumer.originalQueue == "" || consumer.channels == nil || consumer.recorder == nil {
 		return fmt.Errorf("invalid Consumer dead-letter configuration")
 	}

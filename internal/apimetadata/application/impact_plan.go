@@ -104,7 +104,7 @@ func (service *Service) buildAPIUpdatePlan(ctx context.Context, apiID uint, inpu
 		return configimpact.Plan{}, err
 	}
 	candidate := apiImpactTarget{APIID: apiID}
-	current := apiImpactAPIFactFromDomain(api)
+	current := apiFactFromDomain(api)
 	if input.Name != nil {
 		candidate.Name = strings.TrimSpace(*input.Name)
 	}
@@ -135,7 +135,7 @@ func (service *Service) buildAPIDeletePlan(ctx context.Context, apiID uint) (con
 	if err != nil {
 		return configimpact.Plan{}, err
 	}
-	facts := apiImpactFacts{APIs: []apiImpactAPIFact{apiImpactAPIFactFromDomain(api)}}
+	facts := apiImpactFacts{APIs: []apiImpactAPIFact{apiFactFromDomain(api)}}
 	state, err := service.routeStateFacts(ctx, []domain.API{api})
 	if err != nil {
 		return configimpact.Plan{}, err
@@ -233,7 +233,7 @@ func (service *Service) buildButtonPlan(ctx context.Context, input ImpactPreview
 	if err := service.coordinator.ValidateMenuButtonParent(ctx, input.ButtonParentID); err != nil {
 		return configimpact.Plan{}, err
 	}
-	return configimpact.NewPlan(string(ImpactGenerateMenuButton), apiImpactTarget{APIID: input.APIID, ParentID: input.ButtonParentID, ButtonName: name, ButtonSort: input.ButtonSort}, apiImpactFacts{APIs: []apiImpactAPIFact{apiImpactAPIFactFromDomain(api)}}, configimpact.Summary{AffectedAPIIDs: []uint{input.APIID}, AccessVersionChange: true, RequiresConfirmation: true})
+	return configimpact.NewPlan(string(ImpactGenerateMenuButton), apiImpactTarget{APIID: input.APIID, ParentID: input.ButtonParentID, ButtonName: name, ButtonSort: input.ButtonSort}, apiImpactFacts{APIs: []apiImpactAPIFact{apiFactFromDomain(api)}}, configimpact.Summary{AffectedAPIIDs: []uint{input.APIID}, AccessVersionChange: true, RequiresConfirmation: true})
 }
 
 func (service *Service) routeStateFacts(ctx context.Context, apis []domain.API) ([]string, error) {
@@ -247,14 +247,14 @@ func (service *Service) routeStateFacts(ctx context.Context, apis []domain.API) 
 	return routeCatalogStates(facts, apis), nil
 }
 
-func apiImpactAPIFactFromDomain(api domain.API) apiImpactAPIFact {
+func apiFactFromDomain(api domain.API) apiImpactAPIFact {
 	return apiImpactAPIFact{ID: api.ID, Name: api.Name, Method: api.Method, Path: api.Path, Group: api.Group, Remark: api.Remark, Sort: api.Sort, PermissionCode: api.PermissionCode, Status: api.Status, NeedAuth: api.NeedAuth, NeedAudit: api.NeedAudit, Deleted: api.Deleted}
 }
 
 func apiImpactAPIFacts(apis []domain.API) []apiImpactAPIFact {
 	facts := make([]apiImpactAPIFact, 0, len(apis))
 	for _, api := range apis {
-		facts = append(facts, apiImpactAPIFactFromDomain(api))
+		facts = append(facts, apiFactFromDomain(api))
 	}
 	sort.Slice(facts, func(i, j int) bool { return facts[i].ID < facts[j].ID })
 	return facts

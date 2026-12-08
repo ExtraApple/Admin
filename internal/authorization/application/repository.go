@@ -37,10 +37,10 @@ type Repository interface {
 	// LockRoles locks existing, nondeleted metadata in ascending role ID order,
 	// including disabled roles. Missing/deleted candidates are omitted.
 	LockRoles(context.Context, []uint) ([]domain.Role, error)
-	// CurrentUserRoleReferences returns sorted, unique current references without
+	// UserRoleRefs returns sorted, unique current references without
 	// filtering role status, scope or existence.
-	CurrentUserRoleReferences(context.Context, []uint) ([]UserRoleReference, error)
-	OrganizationReferenceRoleIDs(context.Context, uint) ([]uint, error)
+	UserRoleRefs(context.Context, []uint) ([]UserRoleReference, error)
+	OrgRefRoleIDs(context.Context, uint) ([]uint, error)
 	RoleNameExists(context.Context, string, uint) (bool, error)
 	RoleCodeExists(context.Context, string, uint) (bool, error)
 	CreateRole(context.Context, *domain.Role) error
@@ -60,7 +60,7 @@ type Repository interface {
 	RolesForUser(context.Context, uint) ([]domain.Role, error)
 	CurrentRolesForUser(context.Context, uint) ([]domain.Role, error)
 	CustomOrganizationIDs(context.Context, uint) ([]uint, error)
-	CurrentCustomOrganizationIDs(context.Context, uint) ([]uint, error)
+	CustomOrgIDs(context.Context, uint) ([]uint, error)
 
 	ListPermissions(context.Context, int, int) ([]domain.Permission, int64, error)
 	FindPermission(context.Context, uint) (domain.Permission, error)
@@ -78,7 +78,7 @@ type Repository interface {
 
 	ListPermissionGroups(context.Context, int, int) ([]domain.PermissionGroup, int64, error)
 	FindPermissionGroup(context.Context, uint) (domain.PermissionGroup, error)
-	PermissionGroupNameExists(context.Context, string, uint) (bool, error)
+	GroupNameExists(context.Context, string, uint) (bool, error)
 	CreatePermissionGroup(context.Context, *domain.PermissionGroup) error
 	UpdatePermissionGroup(context.Context, domain.PermissionGroup) error
 	DeletePermissionGroup(context.Context, uint) error

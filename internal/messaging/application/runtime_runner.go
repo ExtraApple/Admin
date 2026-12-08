@@ -65,9 +65,9 @@ func RunConsumerLoop(ctx context.Context, run func(context.Context) error, logge
 	}
 }
 
-// RunDeadLetterConsumerLoop keeps a DLQ recorder attempt consumer running with
+// RunDLQConsumerLoop keeps a DLQ recorder attempt consumer running with
 // bounded retry backoff and controlled warning logs.
-func RunDeadLetterConsumerLoop(ctx context.Context, run func(context.Context) error, logger RuntimeLogger) {
+func RunDLQConsumerLoop(ctx context.Context, run func(context.Context) error, logger RuntimeLogger) {
 	if logger == nil {
 		logger = discardRuntimeLogger{}
 	}

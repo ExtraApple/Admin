@@ -18,7 +18,7 @@ func (s *Service) CleanupMessageImage(ctx context.Context, fileID uint, now time
 		result.FailureCode = "message_image_cleanup_dependency_missing"
 		return result
 	}
-	job, created, err := s.deps.MessageImages.RegisterMessageImageCleanup(ctx, fileID, now, s.deps.Clock.Now().UTC())
+	job, created, err := s.deps.MessageImages.RegisterCleanup(ctx, fileID, now, s.deps.Clock.Now().UTC())
 	if err != nil {
 		result.FailureCode = "message_image_cleanup_register_failed"
 		if errors.Is(err, ErrMessageImageCleanupHashConflict) {
@@ -41,7 +41,7 @@ func (s *Service) RetryMessageImageCleanup(ctx context.Context, job MessageImage
 		return result
 	}
 	if job.RetryCount == 24 {
-		changed, err := s.deps.MessageImages.DeadLetterExhaustedMessageImageCleanup(ctx, job, now)
+		changed, err := s.deps.MessageImages.DeadLetterCleanup(ctx, job, now)
 		if err != nil {
 			result.FailureCode = "message_image_cleanup_persistence_failed"
 			return result
@@ -54,7 +54,7 @@ func (s *Service) RetryMessageImageCleanup(ctx context.Context, job MessageImage
 		result.FailureCode = "message_image_cleanup_retry_exhausted"
 		return result
 	}
-	reserved, ok, err := s.deps.MessageImages.ReserveMessageImageCleanupRetry(ctx, job, now, s.deps.Clock.Now().UTC())
+	reserved, ok, err := s.deps.MessageImages.ReserveCleanupRetry(ctx, job, now, s.deps.Clock.Now().UTC())
 	if err != nil {
 		result.FailureCode = "message_image_cleanup_persistence_failed"
 		return result
@@ -82,7 +82,7 @@ func (s *Service) deleteCleanupObject(ctx context.Context, job MessageImageClean
 	id, err := uuid.Parse(strings.TrimSuffix(name, ext))
 	if job.Bucket == "" || !strings.HasPrefix(job.ObjectName, "message-images/") || err != nil || id == uuid.Nil || id.String()+ext != name || (ext != ".png" && ext != ".jpg" && ext != ".webp") {
 		code = "message_image_cleanup_scope_untrusted"
-	} else if conflict, err := s.deps.MessageImages.MessageImageCleanupLocationConflicts(ctx, job, buckets); err != nil {
+	} else if conflict, err := s.deps.MessageImages.HasCleanupConflict(ctx, job, buckets); err != nil {
 		code = "message_image_cleanup_persistence_failed"
 	} else if conflict {
 		code = "message_image_cleanup_scope_untrusted"
@@ -114,7 +114,7 @@ func (s *Service) deleteCleanupObject(ctx context.Context, job MessageImageClean
 		if ctx.Err() != nil {
 			return result
 		}
-		changed, err := s.deps.MessageImages.FailMessageImageCleanup(ctx, job, code)
+		changed, err := s.deps.MessageImages.FailCleanup(ctx, job, code)
 		if err != nil {
 			result.Stage = "record_failure"
 			result.FailureCode = "message_image_cleanup_persistence_failed"
@@ -130,7 +130,7 @@ func (s *Service) deleteCleanupObject(ctx context.Context, job MessageImageClean
 		return result
 	}
 	result.Stage = "complete"
-	changed, err := s.deps.MessageImages.CompleteMessageImageCleanup(ctx, job)
+	changed, err := s.deps.MessageImages.CompleteCleanup(ctx, job)
 	if err != nil {
 		result.FailureCode = "message_image_cleanup_persistence_failed"
 		return result
@@ -174,7 +174,7 @@ func (s *Service) CleanupMessageImages(ctx context.Context, now time.Time, limit
 		retry  bool
 	}{{&scan.New, false}, {&scan.Retry, true}} {
 		if entry.cursor.UpperID == 0 {
-			upper, err := s.deps.MessageImages.MessageImageCleanupUpperID(ctx, entry.retry)
+			upper, err := s.deps.MessageImages.CleanupUpperID(ctx, entry.retry)
 			if err != nil {
 				return result, err
 			}
@@ -199,12 +199,12 @@ func (s *Service) CleanupMessageImages(ctx context.Context, now time.Time, limit
 		var jobs []MessageImageCleanupJob
 		if retry {
 			var err error
-			jobs, err = s.deps.MessageImages.FindMessageImageCleanupRetries(ctx, now, *cursor, budget)
+			jobs, err = s.deps.MessageImages.FindCleanupRetries(ctx, now, *cursor, budget)
 			if err != nil {
 				return err
 			}
 		} else {
-			candidates, err := s.deps.MessageImages.FindMessageImageCleanupCandidates(ctx, now, *cursor, budget)
+			candidates, err := s.deps.MessageImages.FindCleanupCandidates(ctx, now, *cursor, budget)
 			if err != nil {
 				return err
 			}

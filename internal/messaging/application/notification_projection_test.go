@@ -35,7 +35,7 @@ func (store notificationMessageStoreFake) ListAudienceRules(context.Context, uin
 func (store notificationMessageStoreFake) DeleteDraftMessage(context.Context, uint, uint64) (bool, error) {
 	panic("unused")
 }
-func (store notificationMessageStoreFake) ListAudienceRulesByMessageIDs(context.Context, []uint) (map[uint][]domain.AudienceRule, error) {
+func (store notificationMessageStoreFake) AudienceRulesByMsgIDs(context.Context, []uint) (map[uint][]domain.AudienceRule, error) {
 	panic("unused")
 }
 
@@ -69,7 +69,7 @@ type notificationOrganizationFake struct {
 func (organization notificationOrganizationFake) Memberships(_ context.Context, userID uint) ([]application.OrganizationMembership, error) {
 	return append([]application.OrganizationMembership(nil), organization.memberships[userID]...), nil
 }
-func (notificationOrganizationFake) DescendantOrganizationIDs(context.Context, []uint) ([]uint, error) {
+func (notificationOrganizationFake) DescendantIDs(context.Context, []uint) ([]uint, error) {
 	panic("unused")
 }
 func (organization notificationOrganizationFake) MemberUserIDs(_ context.Context, organizationID uint) ([]uint, error) {
@@ -104,7 +104,7 @@ func TestNotificationProjectionReturnsOnlyCurrentUnreadDynamicAudience(t *testin
 		Clock:         application.ClockFunc(func() time.Time { return now }),
 	})
 
-	projections, err := service.ProjectNotificationRecipients(context.Background(), application.NotificationProjectionRequest{Event: domain.MessageEvent{EventID: "event-41", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now, AggregateVersion: 2}})
+	projections, err := service.ProjectRecipients(context.Background(), application.NotificationProjectionRequest{Event: domain.MessageEvent{EventID: "event-41", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now, AggregateVersion: 2}})
 	if err != nil || len(projections) != 1 {
 		t.Fatalf("ProjectNotificationRecipients() = %#v, %v", projections, err)
 	}
@@ -129,7 +129,7 @@ func TestNotificationProjectionDeduplicatesOverlappingAudienceRulesPerCopy(t *te
 		Clock:    application.ClockFunc(func() time.Time { return now }),
 	})
 
-	projections, err := service.ProjectNotificationRecipients(context.Background(), application.NotificationProjectionRequest{Event: domain.MessageEvent{EventID: "event-overlap", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: 42, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}})
+	projections, err := service.ProjectRecipients(context.Background(), application.NotificationProjectionRequest{Event: domain.MessageEvent{EventID: "event-overlap", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: 42, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}})
 	if err != nil || len(projections) != 2 || projections[0].UserID != 7 || projections[1].UserID != 9 {
 		t.Fatalf("overlapping projections = %#v, %v", projections, err)
 	}
@@ -145,7 +145,7 @@ func TestNotificationProjectionAllowsOnlyAnnouncementPublishedWithinRetentionWin
 		Clock:         application.ClockFunc(func() time.Time { return now }),
 	})
 	for _, ignoredEvent := range []domain.EventName{domain.EventNameMessageEdited, domain.EventNameMessageRevoked, domain.EventNameMessageExpired} {
-		ignored, err := service.ProjectNotificationRecipients(context.Background(), application.NotificationProjectionRequest{Event: domain.MessageEvent{EventID: "event-" + string(ignoredEvent), EventName: ignoredEvent, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}})
+		ignored, err := service.ProjectRecipients(context.Background(), application.NotificationProjectionRequest{Event: domain.MessageEvent{EventID: "event-" + string(ignoredEvent), EventName: ignoredEvent, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}})
 		if err != nil || len(ignored) != 0 {
 			t.Fatalf("%s projection = %#v, %v; want empty", ignoredEvent, ignored, err)
 		}
@@ -180,7 +180,7 @@ func TestNotificationProjectionAllowsOnlyAnnouncementPublishedWithinRetentionWin
 		Identity:      notificationIdentityFake{users: map[uint]application.IdentityUser{8: {ID: 8, DisplayName: "Bob", Enabled: true}}},
 		Clock:         application.ClockFunc(func() time.Time { return now }),
 	})
-	slidOut, err := realService.ProjectNotificationRecipients(context.Background(), application.NotificationProjectionRequest{Event: domain.MessageEvent{EventID: "event-proj-001", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: first.ID, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}})
+	slidOut, err := realService.ProjectRecipients(context.Background(), application.NotificationProjectionRequest{Event: domain.MessageEvent{EventID: "event-proj-001", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: first.ID, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}})
 	if err != nil || len(slidOut) != 0 {
 		t.Fatalf("slid-out announcement projection = %#v, %v; want empty", slidOut, err)
 	}

@@ -42,7 +42,7 @@ type messagingComposition struct {
 
 func newMessagingComposition(resources Resources, config platformconfig.Config, identity identityCore, authorization *authapplication.Service, files filesComposition) messagingComposition {
 	repository := messaginggorm.NewRepository(resources.DB)
-	configured := messagingBrokerConfigured(config.RabbitMQ)
+	configured := hasMessagingBroker(config.RabbitMQ)
 	brokerState := messagingapplication.NewBrokerState()
 	organizations := organization.NewGORMRepository(resources.DB)
 	scope := organization.NewScopeReader(organizations, organization.NewHierarchy(organizations))
@@ -50,16 +50,16 @@ func newMessagingComposition(resources Resources, config platformconfig.Config, 
 	identityReader := messagingIdentityReader{users: identity.repository}
 	organizationReader := messagingOrganizationReader{scope: scope, roles: roles}
 	var retryDelays []time.Duration
-	var factory *messagingrabbitmq.ResilientChannelFactory
+	var factory *messagingrabbitmq.ChannelFactory
 	workerID := "messaging-" + uuid.NewString()
-	runtimeLogger := newMessagingRuntimeLogger(resources.Logger)
-	var replayService *messagingapplication.ConsumerDeadLetterReplayService
+	runtimeLogger := newMessagingLogger(resources.Logger)
+	var replayService *messagingapplication.DLQReplayService
 	if configured {
 		retryDelays = messagingapplication.DefaultRetryDelays(config.RabbitMQ.RetryDelaysSeconds)
-		factory = messagingrabbitmq.NewResilientChannelFactory(func(ctx context.Context) (*amqp.Connection, error) {
+		factory = messagingrabbitmq.NewChannelFactory(func(ctx context.Context) (*amqp.Connection, error) {
 			return platformrabbitmq.OpenContext(ctx, config.RabbitMQ)
 		}, messagingrabbitmq.Topology{Consumer: messagingConsumerName, RetryDelays: retryDelays, DLQRetention: messagingapplication.DefaultDLQRetention(config.RabbitMQ.DLQRetentionDays)})
-		replayService = messagingapplication.NewConsumerDeadLetterReplayService(messagingapplication.ConsumerDeadLetterReplayConfig{Store: repository, Publisher: messagingrabbitmq.NewConsumerReplayPublisher(factory), WorkerID: workerID, Logger: runtimeLogger})
+		replayService = messagingapplication.NewDLQReplayService(messagingapplication.DLQReplayConfig{Store: repository, Publisher: messagingrabbitmq.NewReplayPublisher(factory), WorkerID: workerID, Logger: runtimeLogger})
 	}
 	service := messagingapplication.NewService(messagingapplication.Dependencies{
 		Messages: repository, Categories: repository, Inbox: repository,
@@ -92,7 +92,7 @@ func newMessagingComposition(resources Resources, config platformconfig.Config, 
 	cleanupRunner := messagingapplication.NewCleanupRunner(messagingapplication.CleanupRunnerConfig{
 		Store:            repository,
 		Service:          service,
-		ImageCleanup:     newMessagingImageCleanupTask(files.service, rotation),
+		ImageCleanup:     newImageCleanupTask(files.service, rotation),
 		Logger:           runtimeLogger,
 		WorkerID:         workerID,
 		BatchSize:        config.Messaging.CleanupBatchSize,
@@ -122,8 +122,8 @@ func newMessagingComposition(resources Resources, config platformconfig.Config, 
 		RetryDelays:    retryDelays,
 		Logger:         runtimeLogger,
 	})
-	recorder := messagingapplication.NewConsumerDeadLetterRecorder(messagingapplication.ConsumerDeadLetterRecorderConfig{Store: repository, Metrics: messagingapplication.NewLoggingMetrics(runtimeLogger), Logger: runtimeLogger})
-	failureRouter := messagingrabbitmq.NewRecordingFailureRouter(messagingrabbitmq.NewConsumerFailurePublisher(messagingConsumerName, factory))
+	recorder := messagingapplication.NewDLQRecorder(messagingapplication.DLQRecorderConfig{Store: repository, Metrics: messagingapplication.NewLoggingMetrics(runtimeLogger), Logger: runtimeLogger})
+	failureRouter := messagingrabbitmq.NewRecordingFailureRouter(messagingrabbitmq.NewFailurePublisher(messagingConsumerName, factory))
 	consumer := messagingapplication.NewEventConsumer(messagingapplication.EventConsumerConfig{
 		ConsumerName:         messagingConsumerName,
 		WorkerID:             workerID,
@@ -148,8 +148,8 @@ func newMessagingComposition(resources Resources, config platformconfig.Config, 
 		}},
 	)
 	for attempt := 1; attempt <= len(retryDelays); attempt++ {
-		recorderConsumer := messagingrabbitmq.NewConsumerDeadLetterConsumer(messagingrabbitmq.ConsumerDeadLetterConsumerConfig{
-			Queue:         messagingrabbitmq.ConsumerDeadLetterAttemptQueueName(messagingConsumerName, attempt),
+		recorderConsumer := messagingrabbitmq.NewDLQConsumer(messagingrabbitmq.DLQConsumerConfig{
+			Queue:         messagingrabbitmq.DLQAttemptQueueName(messagingConsumerName, attempt),
 			ConsumerName:  messagingConsumerName,
 			OriginalQueue: messagingrabbitmq.ConsumerQueueName(messagingConsumerName),
 			Channels:      factory,
@@ -158,7 +158,7 @@ func newMessagingComposition(resources Resources, config platformconfig.Config, 
 		})
 		currentRecorderConsumer := recorderConsumer
 		composition.jobs = append(composition.jobs, BackgroundJob{Name: "messaging-dlq-recorder-" + strconv.Itoa(attempt), Run: func(ctx context.Context) {
-			messagingapplication.RunDeadLetterConsumerLoop(ctx, currentRecorderConsumer.Run, runtimeLogger)
+			messagingapplication.RunDLQConsumerLoop(ctx, currentRecorderConsumer.Run, runtimeLogger)
 		}})
 	}
 
@@ -166,11 +166,11 @@ func newMessagingComposition(resources Resources, config platformconfig.Config, 
 	return composition
 }
 
-func messagingBrokerConfigured(config platformconfig.RabbitMQConfig) bool {
+func hasMessagingBroker(config platformconfig.RabbitMQConfig) bool {
 	return config.Host != "" && config.Port > 0
 }
 
-func newMessagingImageCleanupTask(filesService *filesapplication.Service, rotation filesapplication.RotationConfig) messagingapplication.CleanupTaskFunc {
+func newImageCleanupTask(filesService *filesapplication.Service, rotation filesapplication.RotationConfig) messagingapplication.CleanupTaskFunc {
 	scan := &filesapplication.MessageImageCleanupScan{}
 	return func(ctx context.Context, now time.Time, batchSize int) messagingapplication.CleanupTaskReport {
 		if filesService == nil {
@@ -201,8 +201,8 @@ func newMessagingImageCleanupTask(filesService *filesapplication.Service, rotati
 	}
 }
 
-func newMessagingRuntimeLogger(logger *zap.Logger) messagingapplication.RuntimeLogger {
-	return messagingapplication.NewAllowlistedRuntimeLogger(messagingZapSink{logger: logger})
+func newMessagingLogger(logger *zap.Logger) messagingapplication.RuntimeLogger {
+	return messagingapplication.NewAllowlistLogger(messagingZapSink{logger: logger})
 }
 
 type messagingZapSink struct{ logger *zap.Logger }
@@ -315,8 +315,8 @@ func (reader messagingOrganizationReader) Memberships(ctx context.Context, userI
 	return result, nil
 }
 
-func (reader messagingOrganizationReader) DescendantOrganizationIDs(ctx context.Context, organizationIDs []uint) ([]uint, error) {
-	return reader.scope.DescendantOrganizationIDs(ctx, organizationIDs)
+func (reader messagingOrganizationReader) DescendantIDs(ctx context.Context, organizationIDs []uint) ([]uint, error) {
+	return reader.scope.DescendantIDs(ctx, organizationIDs)
 }
 func (reader messagingOrganizationReader) AllOrganizationIDs(ctx context.Context) ([]uint, error) {
 	return reader.scope.AllOrganizationIDs(ctx)
@@ -338,7 +338,7 @@ func (reader messagingOrganizationReader) OrganizationNames(ctx context.Context,
 	return reader.scope.OrganizationNames(ctx, ids)
 }
 
-func (reader messagingOrganizationReader) ManagedOrganizationSummaries(ctx context.Context, ids []uint) ([]messagingapplication.OrganizationOption, error) {
+func (reader messagingOrganizationReader) ManagedOrgSummaries(ctx context.Context, ids []uint) ([]messagingapplication.OrganizationOption, error) {
 	summaries, err := reader.scope.OrganizationSummaries(ctx, ids)
 	if err != nil {
 		return nil, err
@@ -423,7 +423,7 @@ func (reader messagingFilesReader) BindMessageImages(ctx context.Context, input 
 func (reader messagingFilesReader) OpenMessageImage(ctx context.Context, input messagingapplication.VisibleMessageImage) (messagingapplication.MessageImageContent, error) {
 	image, err := reader.service.OpenMessageImage(ctx, filesapplication.MessageImageOpenRequest{ID: input.ID, MessageLogicalID: input.MessageLogicalID})
 	if err != nil {
-		return messagingapplication.MessageImageContent{}, translateMessagingImageError(err)
+		return messagingapplication.MessageImageContent{}, mapMessagingImageErr(err)
 	}
 	return messagingapplication.MessageImageContent{Reader: image.Reader, ContentType: image.ContentType, Size: image.Size}, nil
 }
@@ -431,12 +431,12 @@ func (reader messagingFilesReader) OpenMessageImage(ctx context.Context, input m
 func (reader messagingFilesReader) ListBoundMessageImageIDs(ctx context.Context, logicalMessageIDs []string) (map[string][]uint, error) {
 	ids, err := reader.service.ListBoundMessageImageIDs(ctx, logicalMessageIDs)
 	if err != nil {
-		return nil, translateMessagingImageError(err)
+		return nil, mapMessagingImageErr(err)
 	}
 	return ids, nil
 }
 
-func translateMessagingImageError(err error) error {
+func mapMessagingImageErr(err error) error {
 	code, ok := uploadsecurity.CodeOf(err)
 	if !ok {
 		return messagingapplication.ErrMessagingDependency

@@ -178,7 +178,7 @@ func apiRoute(method, path, name, permission string, handler gin.HandlerFunc, re
 	responses := map[int]routecatalog.Response{
 		http.StatusOK:                  routecatalog.JSONResponse("success", routecatalog.DataSchemaOf(responseSchema)),
 		http.StatusBadRequest:          routecatalog.ErrorResponse("request is invalid", httpresponse.RequestInvalidDefinition()),
-		http.StatusForbidden:           routecatalog.ErrorResponse("permission is denied", apiMetaPermissionDenied(), apiMetaPermissionNotConfigured(), apiMetaDisabled(), apiMetaPermissionMissing()),
+		http.StatusForbidden:           routecatalog.ErrorResponse("permission is denied", apiMetaPermissionDenied(), errPermNotConfigured(), apiMetaDisabled(), apiMetaPermissionMissing()),
 		http.StatusNotFound:            routecatalog.ErrorResponse("api metadata was not found", apiMetaNotFound()),
 		http.StatusConflict:            routecatalog.ErrorResponse("api metadata conflicts with an existing resource", apiMetaConflict()),
 		http.StatusUnprocessableEntity: routecatalog.ErrorResponse("api metadata validation failed", apiMetaValidation()),
@@ -286,7 +286,7 @@ func (handler *routeHandler) create(c *gin.Context) {
 	if !apiBindJSON(c, &request) {
 		return
 	}
-	if !validOptionalAPIFingerprint(request.ExpectedFingerprint) {
+	if !validOptionalFingerprint(request.ExpectedFingerprint) {
 		apiBadRequest(c, application.NewError(application.CodeValidationInvalid, nil))
 		return
 	}
@@ -448,7 +448,7 @@ func requestFingerprint(c *gin.Context) string {
 func validAPIFingerprint(value string) bool {
 	return configimpact.ValidFingerprint(value)
 }
-func validOptionalAPIFingerprint(value string) bool {
+func validOptionalFingerprint(value string) bool {
 	return value == "" || configimpact.ValidFingerprint(value)
 }
 

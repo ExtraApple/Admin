@@ -23,7 +23,7 @@ func TestUpdateSelfCreatesPendingEmailAfterPasswordReauthentication(t *testing.T
 	issuer := &registrationVerificationIssuerFake{token: "verification-token"}
 	sender := &verificationEmailSenderFake{}
 	service := application.NewUserService(repository, passwordFake{}, &transactionFake{}, &accessManagementFake{})
-	service.ConfigureEmailVerification(issuer, sender)
+	service.SetEmailVerifier(issuer, sender)
 
 	user, err := service.UpdateSelf(context.Background(), 7, application.UpdateSelfRequest{Email: "new@example.com", CurrentPassword: "OldPass123!"})
 	if err != nil {
@@ -40,7 +40,7 @@ func TestUpdateSelfCreatesPendingEmailAfterPasswordReauthentication(t *testing.T
 func TestUpdateSelfLocksUserBeforeEmailStateTransition(t *testing.T) {
 	repository := &managementRepositoryFake{userRepositoryFake: userRepositoryFake{user: domain.User{ID: 7, Password: "old-hash", Email: "old@example.com", EmailVerifiedAt: timePointer()}}}
 	service := application.NewUserService(repository, passwordFake{}, &transactionFake{}, &accessManagementFake{})
-	service.ConfigureEmailVerification(&registrationVerificationIssuerFake{token: "verification-token"}, &verificationEmailSenderFake{})
+	service.SetEmailVerifier(&registrationVerificationIssuerFake{token: "verification-token"}, &verificationEmailSenderFake{})
 	if _, err := service.UpdateSelf(context.Background(), 7, application.UpdateSelfRequest{Email: "new@example.com", CurrentPassword: "OldPass123!"}); err != nil {
 		t.Fatalf("UpdateSelf() error = %v", err)
 	}
@@ -66,9 +66,9 @@ func TestEmailConfirmationAndReplacementSerializeOnUserRow(t *testing.T) {
 		t.Fatalf("create credential: %v", err)
 	}
 	tx := platformdatabase.NewTransactionRunner(db)
-	verification := application.NewEmailVerificationService(repository, tx, application.WithEmailVerificationClock(func() time.Time { return verifiedAt }))
+	verification := application.NewEmailVerifyService(repository, tx, application.EmailVerifyOptions{Clock: func() time.Time { return verifiedAt }})
 	users := application.NewUserService(repository, passwordFake{}, tx, &accessManagementFake{})
-	users.ConfigureEmailVerification(verification, &verificationEmailSenderFake{})
+	users.SetEmailVerifier(verification, &verificationEmailSenderFake{})
 	token := base64.RawURLEncoding.EncodeToString(rawToken)
 	confirmResults := make(chan error, 1)
 	updateResults := make(chan error, 1)
@@ -113,7 +113,7 @@ func TestEmailCancelAndConfirmationSerializeOnUserRow(t *testing.T) {
 		t.Fatalf("create credential: %v", err)
 	}
 	tx := platformdatabase.NewTransactionRunner(db)
-	verification := application.NewEmailVerificationService(repository, tx, application.WithEmailVerificationClock(func() time.Time { return verifiedAt }))
+	verification := application.NewEmailVerifyService(repository, tx, application.EmailVerifyOptions{Clock: func() time.Time { return verifiedAt }})
 	token := base64.RawURLEncoding.EncodeToString(rawToken)
 	confirmResult := make(chan error, 1)
 	cancelResult := make(chan error, 1)
@@ -150,7 +150,7 @@ func TestUpdateSelfAtomicallyReplacesUnverifiedCurrentEmail(t *testing.T) {
 	issuer := &registrationVerificationIssuerFake{token: "verification-token"}
 	sender := &verificationEmailSenderFake{}
 	service := application.NewUserService(repository, passwordFake{}, &transactionFake{}, &accessManagementFake{})
-	service.ConfigureEmailVerification(issuer, sender)
+	service.SetEmailVerifier(issuer, sender)
 
 	if _, err := service.UpdateSelf(context.Background(), 7, application.UpdateSelfRequest{Email: "new@example.com", CurrentPassword: "OldPass123!"}); err != nil {
 		t.Fatalf("UpdateSelf() error = %v", err)
@@ -229,7 +229,7 @@ func TestUpdateSelfKeepsEmailStateWhenVerificationDeliveryFails(t *testing.T) {
 	issuer := &registrationVerificationIssuerFake{token: "verification-token"}
 	sender := &verificationEmailSenderFake{err: fmt.Errorf("smtp password=secret rejected")}
 	service := application.NewUserService(repository, passwordFake{}, &transactionFake{}, &accessManagementFake{})
-	service.ConfigureEmailVerification(issuer, sender)
+	service.SetEmailVerifier(issuer, sender)
 
 	_, err := service.UpdateSelf(context.Background(), 7, application.UpdateSelfRequest{Email: "new@example.com", CurrentPassword: "OldPass123!"})
 	if err == nil {
@@ -248,7 +248,7 @@ func TestUpdateSelfMapsConcurrentEmailUniquenessFailureToConflict(t *testing.T) 
 	issuer := &registrationVerificationIssuerFake{token: "verification-token"}
 	sender := &verificationEmailSenderFake{}
 	service := application.NewUserService(repository, passwordFake{}, &transactionFake{}, &accessManagementFake{})
-	service.ConfigureEmailVerification(issuer, sender)
+	service.SetEmailVerifier(issuer, sender)
 
 	_, err := service.UpdateSelf(context.Background(), 7, application.UpdateSelfRequest{Email: "new@example.com", CurrentPassword: "OldPass123!"})
 	if err == nil {

@@ -62,7 +62,7 @@ func writeAdminUserError(c *gin.Context, err error) {
 func (handler *adminUserHandler) list(c *gin.Context) {
 	query := AdminUserListQuery{Page: 1, Size: 10}
 	if err := c.ShouldBindQuery(&query); err != nil {
-		httpresponse.WriteError(c, identityValidationInvalid(), err, nil)
+		httpresponse.WriteError(c, errValidationInvalid(), err, nil)
 		return
 	}
 	result, err := handler.users.List(c.Request.Context(), c.GetUint("userID"), query.Page, query.Size, application.UserFilter{Keyword: query.Keyword, Status: query.Status})
@@ -87,7 +87,7 @@ func (handler *adminUserHandler) get(c *gin.Context) {
 func (handler *adminUserHandler) listDeleted(c *gin.Context) {
 	query := DeletedAdminUserListQuery{Page: 1, Size: 10}
 	if err := c.ShouldBindQuery(&query); err != nil {
-		httpresponse.WriteError(c, identityValidationInvalid(), err, nil)
+		httpresponse.WriteError(c, errValidationInvalid(), err, nil)
 		return
 	}
 	result, err := handler.users.ListDeleted(c.Request.Context(), c.GetUint("userID"), query.Page, query.Size, query.Keyword)

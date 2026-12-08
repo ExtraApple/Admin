@@ -33,7 +33,7 @@ func TestConsumerDeadLetterConsumerPersistsProjectionBeforeAck(t *testing.T) {
 	messages := make(chan amqp.Delivery, 1)
 	channel := &competingConsumerChannelFake{messages: messages}
 	recorder := &dlqRecorderFake{}
-	consumer := messagingrabbitmq.NewConsumerDeadLetterConsumer(messagingrabbitmq.ConsumerDeadLetterConsumerConfig{
+	consumer := messagingrabbitmq.NewDLQConsumer(messagingrabbitmq.DLQConsumerConfig{
 		Queue:         messagingrabbitmq.DeadLetterQueueName("websocket"),
 		ConsumerName:  "websocket",
 		OriginalQueue: messagingrabbitmq.ConsumerQueueName("websocket"),
@@ -66,7 +66,7 @@ func TestConsumerDeadLetterConsumerLeavesDeliveryUnackedWhenProjectionFails(t *t
 	messages := make(chan amqp.Delivery, 1)
 	channel := &competingConsumerChannelFake{messages: messages}
 	recorder := &dlqRecorderFake{err: errors.New("database unavailable")}
-	consumer := messagingrabbitmq.NewConsumerDeadLetterConsumer(messagingrabbitmq.ConsumerDeadLetterConsumerConfig{
+	consumer := messagingrabbitmq.NewDLQConsumer(messagingrabbitmq.DLQConsumerConfig{
 		Queue:         messagingrabbitmq.DeadLetterQueueName("websocket"),
 		ConsumerName:  "websocket",
 		OriginalQueue: messagingrabbitmq.ConsumerQueueName("websocket"),
@@ -91,7 +91,7 @@ func TestConsumerDeadLetterConsumerRejectsUncontrolledHeaders(t *testing.T) {
 	messages := make(chan amqp.Delivery, 1)
 	channel := &competingConsumerChannelFake{messages: messages}
 	recorder := &dlqRecorderFake{}
-	consumer := messagingrabbitmq.NewConsumerDeadLetterConsumer(messagingrabbitmq.ConsumerDeadLetterConsumerConfig{
+	consumer := messagingrabbitmq.NewDLQConsumer(messagingrabbitmq.DLQConsumerConfig{
 		Queue:         messagingrabbitmq.DeadLetterQueueName("websocket"),
 		ConsumerName:  "websocket",
 		OriginalQueue: messagingrabbitmq.ConsumerQueueName("websocket"),
@@ -115,7 +115,7 @@ func TestConsumerDeadLetterConsumerLogsControlledRecorderFailure(t *testing.T) {
 	messages := make(chan amqp.Delivery, 1)
 	channel := &competingConsumerChannelFake{messages: messages}
 	logger := &consumerRuntimeLoggerFake{}
-	consumer := messagingrabbitmq.NewConsumerDeadLetterConsumer(messagingrabbitmq.ConsumerDeadLetterConsumerConfig{
+	consumer := messagingrabbitmq.NewDLQConsumer(messagingrabbitmq.DLQConsumerConfig{
 		Queue:         messagingrabbitmq.DeadLetterQueueName("websocket"),
 		ConsumerName:  "websocket",
 		OriginalQueue: messagingrabbitmq.ConsumerQueueName("websocket"),
@@ -145,7 +145,7 @@ func TestConsumerDeadLetterConsumerRecordsInvalidEventAsFingerprintOnlyProjectio
 	messages := make(chan amqp.Delivery, 1)
 	channel := &competingConsumerChannelFake{messages: messages}
 	recorder := &dlqRecorderFake{}
-	consumer := messagingrabbitmq.NewConsumerDeadLetterConsumer(messagingrabbitmq.ConsumerDeadLetterConsumerConfig{Queue: messagingrabbitmq.DeadLetterQueueName("websocket"), ConsumerName: "websocket", OriginalQueue: messagingrabbitmq.ConsumerQueueName("websocket"), Channels: consumerChannelFactoryFake{channel: channel}, Recorder: recorder})
+	consumer := messagingrabbitmq.NewDLQConsumer(messagingrabbitmq.DLQConsumerConfig{Queue: messagingrabbitmq.DeadLetterQueueName("websocket"), ConsumerName: "websocket", OriginalQueue: messagingrabbitmq.ConsumerQueueName("websocket"), Channels: consumerChannelFactoryFake{channel: channel}, Recorder: recorder})
 	body := []byte(`{"event_id":"leak-me","markdown":"secret","password":"secret"}`)
 	digest := sha256.Sum256(body)
 	fingerprint := hex.EncodeToString(digest[:])

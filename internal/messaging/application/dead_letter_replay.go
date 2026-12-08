@@ -15,7 +15,7 @@ type ConsumerDeadLetterReplayPublisher interface {
 	PublishConsumerReplay(context.Context, string, domain.MessageEvent) error
 }
 
-type ConsumerDeadLetterReplayConfig struct {
+type DLQReplayConfig struct {
 	Store     ConsumerDeadLetterStore
 	Publisher ConsumerDeadLetterReplayPublisher
 	WorkerID  string
@@ -23,7 +23,7 @@ type ConsumerDeadLetterReplayConfig struct {
 	Logger    RuntimeLogger
 }
 
-type ConsumerDeadLetterReplayService struct {
+type DLQReplayService struct {
 	store     ConsumerDeadLetterStore
 	publisher ConsumerDeadLetterReplayPublisher
 	workerID  string
@@ -31,22 +31,22 @@ type ConsumerDeadLetterReplayService struct {
 	logger    RuntimeLogger
 }
 
-func NewConsumerDeadLetterReplayService(config ConsumerDeadLetterReplayConfig) *ConsumerDeadLetterReplayService {
+func NewDLQReplayService(config DLQReplayConfig) *DLQReplayService {
 	if config.Clock == nil {
 		config.Clock = ClockFunc(time.Now)
 	}
 	if config.Logger == nil {
 		config.Logger = discardRuntimeLogger{}
 	}
-	return &ConsumerDeadLetterReplayService{store: config.Store, publisher: config.Publisher, workerID: config.WorkerID, clock: config.Clock, logger: config.Logger}
+	return &DLQReplayService{store: config.Store, publisher: config.Publisher, workerID: config.WorkerID, clock: config.Clock, logger: config.Logger}
 }
 
-func (service *ConsumerDeadLetterReplayService) Replay(ctx context.Context, id uint) (ConsumerDeadLetter, bool, error) {
+func (service *DLQReplayService) Replay(ctx context.Context, id uint) (ConsumerDeadLetter, bool, error) {
 	if service == nil || service.store == nil || service.publisher == nil || service.workerID == "" || id == 0 {
 		return ConsumerDeadLetter{}, false, ErrMessagingDependency
 	}
 	now := service.clock.Now().UTC()
-	deadLetter, acquired, err := service.store.ClaimConsumerDeadLetterReplay(ctx, ConsumerDeadLetterReplayClaim{ID: id, WorkerID: service.workerID, Now: now, Lease: ConsumerDeadLetterReplayLease})
+	deadLetter, acquired, err := service.store.ClaimDLQReplay(ctx, ConsumerDeadLetterReplayClaim{ID: id, WorkerID: service.workerID, Now: now, Lease: ConsumerDeadLetterReplayLease})
 	if err != nil {
 		service.logger.Warn("messaging_consumer_dlq_replay_claim_failed", runtimeField("stage", "claim"), runtimeField("projection_id", id), runtimeField("failure_code", "consumer_dlq_replay_claim_failed"))
 		return deadLetter, false, err
@@ -57,19 +57,19 @@ func (service *ConsumerDeadLetterReplayService) Replay(ctx context.Context, id u
 	}
 	if deadLetter.Invalid || (deadLetter.Fingerprint != "" && !deadLetter.Replayable) {
 		result := ConsumerDeadLetterReplayResult{ID: deadLetter.ID, WorkerID: service.workerID, Fence: deadLetter.ReplayLeaseFence, Now: service.clock.Now().UTC()}
-		_, _ = service.store.ReturnConsumerDeadLetterPending(ctx, result)
+		_, _ = service.store.RequeueDLQ(ctx, result)
 		return deadLetter, false, ErrConsumerDeadLetterInvalid
 	}
 	result := ConsumerDeadLetterReplayResult{ID: deadLetter.ID, WorkerID: service.workerID, Fence: deadLetter.ReplayLeaseFence, Now: service.clock.Now().UTC()}
 	if err := service.publisher.PublishConsumerReplay(ctx, deadLetter.ConsumerName, deadLetter.Event); err != nil {
 		service.logger.Warn("messaging_consumer_dlq_replay_publish_failed", runtimeField("stage", "publish"), runtimeField("projection_id", deadLetter.ID), runtimeField("event_id", deadLetter.Event.EventID), runtimeField("failure_code", "consumer_dlq_replay_publish_failed"), runtimeField("retry_attempt", deadLetter.RetryAttempt))
-		if _, returnErr := service.store.ReturnConsumerDeadLetterPending(ctx, result); returnErr != nil {
+		if _, returnErr := service.store.RequeueDLQ(ctx, result); returnErr != nil {
 			service.logger.Warn("messaging_consumer_dlq_replay_return_failed", runtimeField("stage", "return_pending"), runtimeField("projection_id", deadLetter.ID), runtimeField("event_id", deadLetter.Event.EventID), runtimeField("failure_code", "consumer_dlq_replay_return_failed"))
 			return deadLetter, false, errors.Join(fmt.Errorf("publish Consumer dead-letter replay: %w", err), fmt.Errorf("return Consumer dead letter pending: %w", returnErr))
 		}
 		return deadLetter, false, fmt.Errorf("publish Consumer dead-letter replay: %w", err)
 	}
-	if finalized, finalizeErr := service.store.MarkConsumerDeadLetterReplayed(ctx, result); finalizeErr != nil {
+	if finalized, finalizeErr := service.store.MarkDLQReplayed(ctx, result); finalizeErr != nil {
 		service.logger.Warn("messaging_consumer_dlq_replay_finalize_failed", runtimeField("stage", "finalize"), runtimeField("projection_id", deadLetter.ID), runtimeField("event_id", deadLetter.Event.EventID), runtimeField("failure_code", "consumer_dlq_replay_finalize_failed"))
 		return deadLetter, false, finalizeErr
 	} else if !finalized {

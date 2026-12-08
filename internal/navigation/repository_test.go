@@ -104,7 +104,7 @@ func TestRepositoryOwnsMenuAndRelationshipPersistence(t *testing.T) {
 		t.Fatalf("API menu IDs = %#v, %v", menuIDs, err)
 	}
 
-	if err := repository.UpdateMenusPermissionCode(ctx, []uint{child.ID}, "user.read"); err != nil {
+	if err := repository.UpdateMenusPermCode(ctx, []uint{child.ID}, "user.read"); err != nil {
 		t.Fatalf("update permission code: %v", err)
 	}
 	if count, err := repository.CountPermissionCode(ctx, "user.read"); err != nil || count != 1 {

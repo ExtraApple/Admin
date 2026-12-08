@@ -43,7 +43,7 @@ type routeHandler struct {
 	users             *application.UserService
 	context           *application.ContextService
 	avatars           *application.AvatarService
-	emailVerification *application.EmailVerificationService
+	emailVerification *application.EmailVerifyService
 	captcha           CaptchaGenerator
 	avatarMaxBytes    int64
 	browser           BrowserSessionConfig
@@ -52,14 +52,14 @@ type routeHandler struct {
 }
 
 func Routes(service *application.Service, users *application.UserService, contextService *application.ContextService, avatars *application.AvatarService, captcha CaptchaGenerator, avatarMaxSizeMB int, browser BrowserSessionConfig) []routecatalog.Descriptor {
-	return routesWithEmailVerification(service, users, contextService, avatars, captcha, avatarMaxSizeMB, browser, nil)
+	return routesWithEmailVerify(service, users, contextService, avatars, captcha, avatarMaxSizeMB, browser, nil)
 }
 
-func RoutesWithEmailVerification(service *application.Service, users *application.UserService, contextService *application.ContextService, avatars *application.AvatarService, captcha CaptchaGenerator, avatarMaxSizeMB int, browser BrowserSessionConfig, verification *application.EmailVerificationService) []routecatalog.Descriptor {
-	return routesWithEmailVerification(service, users, contextService, avatars, captcha, avatarMaxSizeMB, browser, verification)
+func RoutesWithEmailVerify(service *application.Service, users *application.UserService, contextService *application.ContextService, avatars *application.AvatarService, captcha CaptchaGenerator, avatarMaxSizeMB int, browser BrowserSessionConfig, verification *application.EmailVerifyService) []routecatalog.Descriptor {
+	return routesWithEmailVerify(service, users, contextService, avatars, captcha, avatarMaxSizeMB, browser, verification)
 }
 
-func routesWithEmailVerification(service *application.Service, users *application.UserService, contextService *application.ContextService, avatars *application.AvatarService, captcha CaptchaGenerator, avatarMaxSizeMB int, browser BrowserSessionConfig, verification *application.EmailVerificationService) []routecatalog.Descriptor {
+func routesWithEmailVerify(service *application.Service, users *application.UserService, contextService *application.ContextService, avatars *application.AvatarService, captcha CaptchaGenerator, avatarMaxSizeMB int, browser BrowserSessionConfig, verification *application.EmailVerifyService) []routecatalog.Descriptor {
 	protection := http.NewCrossOriginProtection()
 	originError := protection.AddTrustedOrigin(browser.Origin)
 	handler := &routeHandler{service: service, users: users, context: contextService, avatars: avatars, emailVerification: verification, captcha: captcha, avatarMaxBytes: int64(avatarMaxSizeMB) * 1024 * 1024, browser: browser, crossOrigin: protection, originError: originError}

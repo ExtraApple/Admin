@@ -36,7 +36,7 @@ func TestWebSocketTicketConsumeTreatsRedisNilAsNotFound(t *testing.T) {
 		"nil value": {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			owner, found, err := parseConsumedWebSocketTicket(test.value, test.err)
+			owner, found, err := parseConsumedTicket(test.value, test.err)
 			if err != nil || found || owner != 0 {
 				t.Fatalf("parseConsumedWebSocketTicket() owner=%d found=%t err=%v", owner, found, err)
 			}
@@ -46,11 +46,11 @@ func TestWebSocketTicketConsumeTreatsRedisNilAsNotFound(t *testing.T) {
 
 func TestWebSocketTicketConsumePreservesDependencyErrorsAndRejectsMalformedOwners(t *testing.T) {
 	dependencyErr := errors.New("redis unavailable")
-	if _, found, err := parseConsumedWebSocketTicket(nil, dependencyErr); found || !errors.Is(err, dependencyErr) {
+	if _, found, err := parseConsumedTicket(nil, dependencyErr); found || !errors.Is(err, dependencyErr) {
 		t.Fatalf("dependency error found=%t err=%v", found, err)
 	}
 	for _, value := range []any{"", "0", "not-a-number", int64(7), "7"} {
-		owner, found, err := parseConsumedWebSocketTicket(value, nil)
+		owner, found, err := parseConsumedTicket(value, nil)
 		if value == "7" {
 			if err != nil || !found || owner != 7 {
 				t.Fatalf("valid owner parsed as owner=%d found=%t err=%v", owner, found, err)

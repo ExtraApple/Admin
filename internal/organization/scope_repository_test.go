@@ -79,7 +79,7 @@ func TestScopeReaderReturnsOnlySortedUniqueCurrentMembersOfRequestedRoots(t *tes
 		{[]uint{0}, []uint{}},
 		{nil, []uint{}},
 	} {
-		got, err := reader.CurrentMemberUserIDsByOrganizations(ctx, test.roots)
+		got, err := reader.CurrentMembersByOrgs(ctx, test.roots)
 		if err != nil || !reflect.DeepEqual(got, test.want) {
 			t.Fatalf("current members for %v = %v, %v; want %v", test.roots, got, err, test.want)
 		}

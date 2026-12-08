@@ -339,7 +339,7 @@ func (repository *Repository) ListAudienceRules(ctx context.Context, messageID u
 	return rules, nil
 }
 
-func (repository *Repository) ListAudienceRulesByMessageIDs(ctx context.Context, messageIDs []uint) (map[uint][]messagingdomain.AudienceRule, error) {
+func (repository *Repository) AudienceRulesByMsgIDs(ctx context.Context, messageIDs []uint) (map[uint][]messagingdomain.AudienceRule, error) {
 	unique := uniqueUintIDs(messageIDs)
 	if len(unique) == 0 {
 		return map[uint][]messagingdomain.AudienceRule{}, nil
@@ -459,7 +459,7 @@ func (repository *Repository) ListInbox(ctx context.Context, query application.I
 	if err != nil {
 		return nil, 0, err
 	}
-	inserted, err := repository.initializeDynamicInboxStates(ctx, query, records, states)
+	inserted, err := repository.initDynamicInboxStates(ctx, query, records, states)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -568,7 +568,7 @@ func (repository *Repository) ListInboxCategoryIDs(ctx context.Context, query ap
 }
 
 func (repository *Repository) visibleInboxMessages(ctx context.Context, query application.InboxQuery) ([]Message, error) {
-	membershipIDs := membershipOrganizationIDs(query.Memberships)
+	membershipIDs := memberOrgIDs(query.Memberships)
 	if len(membershipIDs) == 0 {
 		return []Message{}, nil
 	}
@@ -623,7 +623,7 @@ func (repository *Repository) inboxStates(ctx context.Context, userID uint, mess
 	return dynamicStates, nil
 }
 
-func (repository *Repository) initializeDynamicInboxStates(ctx context.Context, query application.InboxQuery, records []Message, states map[uint]*time.Time) (bool, error) {
+func (repository *Repository) initDynamicInboxStates(ctx context.Context, query application.InboxQuery, records []Message, states map[uint]*time.Time) (bool, error) {
 	joinedAt := make(map[uint]time.Time, len(query.Memberships))
 	for _, membership := range query.Memberships {
 		joinedAt[membership.OrganizationID] = membership.JoinedAt
@@ -634,7 +634,7 @@ func (repository *Repository) initializeDynamicInboxStates(ctx context.Context, 
 			continue
 		}
 		var readAt *time.Time
-		if record.PublishAt != nil && !messagingdomain.ShouldInitializeMessageUnread(*record.PublishAt, joinedAt[record.OrganizationID]) {
+		if record.PublishAt != nil && !messagingdomain.NeedsInitialUnread(*record.PublishAt, joinedAt[record.OrganizationID]) {
 			initializedAt := query.Now
 			readAt = &initializedAt
 		}
@@ -654,7 +654,7 @@ func messageIDs(records []Message) []uint {
 	return ids
 }
 
-func membershipOrganizationIDs(memberships []application.OrganizationMembership) []uint {
+func memberOrgIDs(memberships []application.OrganizationMembership) []uint {
 	ids := make([]uint, len(memberships))
 	for index, membership := range memberships {
 		ids[index] = membership.OrganizationID
@@ -836,7 +836,7 @@ func (repository *Repository) ClaimEventConsumption(ctx context.Context, claim a
 	return claimed, acquired, err
 }
 
-func (repository *Repository) RenewEventConsumptionLease(ctx context.Context, lease application.EventConsumptionLease) (bool, error) {
+func (repository *Repository) RenewConsumeLease(ctx context.Context, lease application.EventConsumptionLease) (bool, error) {
 	if lease.ConsumerName == "" || lease.EventID == "" || lease.WorkerID == "" || lease.SnapshotFence == 0 || lease.Lease <= 0 {
 		return false, application.ErrLeaseNotHeld
 	}
@@ -847,7 +847,7 @@ func (repository *Repository) RenewEventConsumptionLease(ctx context.Context, le
 	return result.RowsAffected != 0, result.Error
 }
 
-func (repository *Repository) ResetIncompleteAudienceSnapshot(ctx context.Context, lease application.EventConsumptionLease) (bool, error) {
+func (repository *Repository) ResetAudienceSnapshot(ctx context.Context, lease application.EventConsumptionLease) (bool, error) {
 	if lease.ConsumerName == "" || lease.EventID == "" || lease.WorkerID == "" || lease.SnapshotFence == 0 || lease.Lease <= 0 {
 		return false, application.ErrLeaseNotHeld
 	}
@@ -874,7 +874,7 @@ func (repository *Repository) ResetIncompleteAudienceSnapshot(ctx context.Contex
 	return reset, err
 }
 
-func (repository *Repository) MarkAudienceSnapshotComplete(ctx context.Context, lease application.EventConsumptionLease) (bool, error) {
+func (repository *Repository) CompleteAudienceSnapshot(ctx context.Context, lease application.EventConsumptionLease) (bool, error) {
 	if lease.ConsumerName == "" || lease.EventID == "" || lease.WorkerID == "" || lease.SnapshotFence == 0 || lease.Lease <= 0 {
 		return false, application.ErrLeaseNotHeld
 	}
@@ -885,7 +885,7 @@ func (repository *Repository) MarkAudienceSnapshotComplete(ctx context.Context, 
 	return result.RowsAffected != 0, result.Error
 }
 
-func (repository *Repository) PersistAudienceDeliveryBatch(ctx context.Context, batch application.AudienceDeliveryBatch) (bool, error) {
+func (repository *Repository) SaveDeliveryBatch(ctx context.Context, batch application.AudienceDeliveryBatch) (bool, error) {
 	if batch.ConsumerName == "" || batch.EventID == "" || batch.WorkerID == "" || batch.SnapshotFence == 0 || batch.MessageCopyID == 0 || batch.ExpiresAt.IsZero() {
 		return false, application.ErrLeaseNotHeld
 	}
@@ -917,7 +917,7 @@ func (repository *Repository) PersistAudienceDeliveryBatch(ctx context.Context, 
 	return err == nil, err
 }
 
-func (repository *Repository) DiscardAudienceDeliverySnapshot(ctx context.Context, lease application.EventConsumptionLease) (bool, error) {
+func (repository *Repository) DiscardAudienceSnapshot(ctx context.Context, lease application.EventConsumptionLease) (bool, error) {
 	if lease.ConsumerName == "" || lease.EventID == "" || lease.WorkerID == "" || lease.SnapshotFence == 0 {
 		return false, application.ErrLeaseNotHeld
 	}
@@ -996,13 +996,13 @@ func (repository *Repository) FinalizeEventConsumption(ctx context.Context, comp
 	return finalization, err
 }
 
-func (repository *Repository) ListAudienceDeliveryUserIDs(ctx context.Context, consumerName, eventID string) ([]uint, error) {
+func (repository *Repository) DeliveryUserIDs(ctx context.Context, consumerName, eventID string) ([]uint, error) {
 	var userIDs []uint
 	err := repository.connection(ctx).Model(&MessageEventDelivery{}).Where("consumer_name = ? AND event_id = ?", consumerName, eventID).Order("user_id asc").Pluck("user_id", &userIDs).Error
 	return userIDs, err
 }
 
-func (repository *Repository) CleanupAudienceDeliveries(ctx context.Context, cutoff time.Time, limit int) (int64, error) {
+func (repository *Repository) PurgeDeliveries(ctx context.Context, cutoff time.Time, limit int) (int64, error) {
 	if limit < 1 {
 		return 0, nil
 	}
@@ -1021,12 +1021,12 @@ func consumptionToApplication(record MessageEventConsumption) application.EventC
 	return application.EventConsumption{ConsumerName: record.ConsumerName, EventID: record.EventID, MessageCopyID: record.MessageCopyID, AggregateVersion: record.AggregateVersion, Status: record.Status, WorkerID: record.WorkerID, SnapshotFence: record.SnapshotFence, SnapshotComplete: record.SnapshotComplete, LeaseExpiresAt: record.LeaseExpiresAt, FailureCode: record.FailureCode, AudienceObservedCount: record.AudienceObservedCount, CompletedAt: record.CompletedAt}
 }
 
-func (repository *Repository) RecordConsumerDeadLetter(ctx context.Context, input application.ConsumerDeadLetterInput) (application.ConsumerDeadLetter, error) {
+func (repository *Repository) RecordDLQ(ctx context.Context, input application.ConsumerDeadLetterInput) (application.ConsumerDeadLetter, error) {
 	if input.ConsumerName == "" || input.OriginalQueue == "" || strings.TrimSpace(input.FailureCode) == "" {
 		return application.ConsumerDeadLetter{}, application.ErrStateConflict
 	}
 	if input.Invalid {
-		if !validDeadLetterFingerprint(input.Fingerprint) {
+		if !validDLQFingerprint(input.Fingerprint) {
 			return application.ConsumerDeadLetter{}, application.ErrConsumerDeadLetterInvalid
 		}
 		input.Event = invalidEventProjection(input.Fingerprint, input.Now)
@@ -1051,7 +1051,7 @@ func (repository *Repository) RecordConsumerDeadLetter(ctx context.Context, inpu
 			}
 			if recorded.Status == messagingdomain.ConsumerDLQStatusReplayed {
 				deadLetter := deadLetterToDomain(recorded)
-				if err := messagingdomain.ReopenConsumerDLQAfterFailure(&deadLetter, input.FailureCode); err != nil {
+				if err := messagingdomain.ReopenDLQOnFailure(&deadLetter, input.FailureCode); err != nil {
 					return err
 				}
 				recorded.Status = deadLetter.Status
@@ -1076,7 +1076,7 @@ func (repository *Repository) RecordConsumerDeadLetter(ctx context.Context, inpu
 	return deadLetterToApplication(recorded), nil
 }
 
-func (repository *Repository) ListConsumerDeadLetters(ctx context.Context, query application.ConsumerDeadLetterListQuery) ([]application.ConsumerDeadLetter, int64, error) {
+func (repository *Repository) ListDLQ(ctx context.Context, query application.ConsumerDeadLetterListQuery) ([]application.ConsumerDeadLetter, int64, error) {
 	db := repository.connection(ctx).Model(&MessageConsumerDeadLetter{})
 	if len(query.Statuses) > 0 {
 		db = db.Where("status IN ?", query.Statuses)
@@ -1108,7 +1108,7 @@ func (repository *Repository) ListConsumerDeadLetters(ctx context.Context, query
 	return deadLetters, total, nil
 }
 
-func (repository *Repository) ClaimConsumerDeadLetterReplay(ctx context.Context, claim application.ConsumerDeadLetterReplayClaim) (application.ConsumerDeadLetter, bool, error) {
+func (repository *Repository) ClaimDLQReplay(ctx context.Context, claim application.ConsumerDeadLetterReplayClaim) (application.ConsumerDeadLetter, bool, error) {
 	if claim.ID == 0 || claim.WorkerID == "" || claim.Lease <= 0 {
 		return application.ConsumerDeadLetter{}, false, application.ErrStateConflict
 	}
@@ -1146,7 +1146,7 @@ func (repository *Repository) ClaimConsumerDeadLetterReplay(ctx context.Context,
 	return deadLetterToApplication(claimed), acquired, nil
 }
 
-func (repository *Repository) MarkConsumerDeadLetterReplayed(ctx context.Context, result application.ConsumerDeadLetterReplayResult) (bool, error) {
+func (repository *Repository) MarkDLQReplayed(ctx context.Context, result application.ConsumerDeadLetterReplayResult) (bool, error) {
 	if result.ID == 0 || result.WorkerID == "" || result.Fence == 0 {
 		return false, application.ErrLeaseNotHeld
 	}
@@ -1175,7 +1175,7 @@ func (repository *Repository) MarkConsumerDeadLetterReplayed(ctx context.Context
 	return err == nil, err
 }
 
-func (repository *Repository) ReturnConsumerDeadLetterPending(ctx context.Context, result application.ConsumerDeadLetterReplayResult) (bool, error) {
+func (repository *Repository) RequeueDLQ(ctx context.Context, result application.ConsumerDeadLetterReplayResult) (bool, error) {
 	if result.ID == 0 || result.WorkerID == "" || result.Fence == 0 {
 		return false, application.ErrLeaseNotHeld
 	}
@@ -1186,7 +1186,7 @@ func (repository *Repository) ReturnConsumerDeadLetterPending(ctx context.Contex
 	return res.RowsAffected != 0, res.Error
 }
 
-func (repository *Repository) DiscardConsumerDeadLetter(ctx context.Context, id uint, now time.Time) (bool, error) {
+func (repository *Repository) DiscardDLQ(ctx context.Context, id uint, now time.Time) (bool, error) {
 	if id == 0 {
 		return false, application.ErrNotFound
 	}
@@ -1209,7 +1209,7 @@ func (repository *Repository) DiscardConsumerDeadLetter(ctx context.Context, id 
 	return err == nil, err
 }
 
-func (repository *Repository) CleanupFinalConsumerDeadLetters(ctx context.Context, cutoff time.Time, limit int) (int64, error) {
+func (repository *Repository) PurgeFinalDLQ(ctx context.Context, cutoff time.Time, limit int) (int64, error) {
 	if limit < 1 {
 		return 0, nil
 	}
@@ -1243,7 +1243,7 @@ func deadLetterToDomain(record MessageConsumerDeadLetter) messagingdomain.Consum
 	return messagingdomain.ConsumerDeadLetter{ConsumerName: record.ConsumerName, EventID: record.EventID, Status: record.Status, ReplayCycle: record.ReplayCycle, ReplayLeaseFence: record.ReplayLeaseFence, ReplayLeaseOwner: record.ReplayLeaseOwner, ReplayLeaseExpiresAt: record.ReplayLeaseExpiresAt, LastFailureCode: record.LastFailureCode, AudienceObservedCount: record.AudienceObservedCount}
 }
 
-func validDeadLetterFingerprint(value string) bool {
+func validDLQFingerprint(value string) bool {
 	if len(value) != 64 {
 		return false
 	}

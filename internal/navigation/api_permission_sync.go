@@ -23,7 +23,7 @@ type preparedAPIPermissionSync struct {
 	users map[uint]struct{}
 }
 
-func apiPermissionSyncFromContext(ctx context.Context) *preparedAPIPermissionSync {
+func apiSyncFromContext(ctx context.Context) *preparedAPIPermissionSync {
 	prepared, _ := ctx.Value(apiPermissionSyncContextKey{}).(*preparedAPIPermissionSync)
 	return prepared
 }
@@ -36,7 +36,7 @@ func (service *Service) ExistingPermissionCodes(ctx context.Context, codes []str
 // before allowing the original, deliberately unreordered business loop to run.
 func (service *Service) WithAPIPermissionSync(ctx context.Context, targets []APIPermissionSyncTarget, work func(context.Context) error) error {
 	return service.transactions.Run(ctx, func(transactionContext context.Context) error {
-		if apiPermissionSyncFromContext(transactionContext) != nil {
+		if apiSyncFromContext(transactionContext) != nil {
 			return NewError(CodeConflict, nil)
 		}
 		prepared, err := service.prepareAPIPermissionSync(transactionContext, targets)
@@ -161,7 +161,7 @@ func (service *Service) prepareAPIPermissionSync(ctx context.Context, targets []
 		if !exists {
 			continue
 		}
-		if err := service.recheckAPIPermissionSyncRelations(ctx, target.API.ID, root); err != nil {
+		if err := service.recheckSyncRelations(ctx, target.API.ID, root); err != nil {
 			return nil, err
 		}
 	}
@@ -186,7 +186,7 @@ func (service *Service) prepareAPIPermissionSync(ctx context.Context, targets []
 	return prepared, nil
 }
 
-func (service *Service) recheckAPIPermissionSyncRelations(ctx context.Context, apiID uint, root apiPermissionSyncRoot) error {
+func (service *Service) recheckSyncRelations(ctx context.Context, apiID uint, root apiPermissionSyncRoot) error {
 	menus, err := service.repository.MenuIDsByAPIIDs(ctx, []uint{apiID}, true)
 	if err != nil {
 		return err
@@ -234,7 +234,7 @@ func (prepared *preparedAPIPermissionSync) recordPropagation(apiID uint, linkedA
 	}
 }
 
-func (service *Service) lockPreparedAPICoordinatorTargets(ctx context.Context, prepared *preparedAPIPermissionSync, apiID uint, requestedCode *string) (APIRecord, []uint, []uint, error) {
+func (service *Service) lockPreparedAPITargets(ctx context.Context, prepared *preparedAPIPermissionSync, apiID uint, requestedCode *string) (APIRecord, []uint, []uint, error) {
 	root, exists := prepared.roots[apiID]
 	if !exists || requestedCode == nil || strings.TrimSpace(*requestedCode) != root.code {
 		return APIRecord{}, nil, nil, NewError(CodeConflict, nil)
@@ -254,7 +254,7 @@ func (service *Service) lockPreparedAPICoordinatorTargets(ctx context.Context, p
 	if current != expected || current.Deleted {
 		return APIRecord{}, nil, nil, NewError(CodeConflict, nil)
 	}
-	if err := service.recheckAPIPermissionSyncRelations(ctx, apiID, root); err != nil {
+	if err := service.recheckSyncRelations(ctx, apiID, root); err != nil {
 		return APIRecord{}, nil, nil, err
 	}
 	return current, root.menuIDs, root.linkedAPIIDs, nil

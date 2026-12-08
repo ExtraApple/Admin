@@ -80,7 +80,7 @@ func (messageImageValidator) Validate(ctx context.Context, input Input) (Result,
 	if _, err := staged.Seek(0, io.SeekStart); err != nil {
 		return Result{}, NewError(CodeFileContentInvalid, err)
 	}
-	if err := validateMessageImageDimensions(staged); err != nil {
+	if err := validateImageDimensions(staged); err != nil {
 		return Result{}, err
 	}
 
@@ -126,7 +126,7 @@ func isMessageImageType(canonicalType CanonicalType) bool {
 	}
 }
 
-func validateMessageImageDimensions(source io.ReadSeeker) error {
+func validateImageDimensions(source io.ReadSeeker) error {
 	config, _, err := image.DecodeConfig(source)
 	if err != nil {
 		return NewError(CodeImageDecodeInvalid, err)
