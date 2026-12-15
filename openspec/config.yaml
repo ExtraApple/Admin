@@ -1,26 +1,28 @@
 schema: spec-driven
 
 context: |
-  技术栈：Go、Gin、GORM、MySQL、Redis、MinIO、JWT。
-  领域：后台管理系统，包含用户管理、RBAC、菜单、文件存储、日志/审计，以及后续组织、字典、消息等模块。
-  架构：请求按 handler -> service -> model/utils 分层处理。HTTP DTO 放在 dto/。路由集中注册在 router/router.go。
-  认证：公开接口包括 /api/captcha、/api/register、/api/login。已认证用户接口位于 /api/user。管理员接口位于 /api/admin，需要 JWT，并由 API 元数据和权限码做动态权限校验。
-  文档规则：openspec/specs 是当前产品行为的事实来源。openspec/changes 仅用于本地未来变更草稿与归档（不纳入公开仓库）。docs/ 只保留实现说明、教程、运维说明、迁移说明和背景材料。
-  旧 docs 可以作为参考，但 specs 应描述可观察行为和约束，不要复制长篇实现过程。
+  技术栈：后端 Go 1.25、Gin、GORM、MySQL、Redis、MinIO、RabbitMQ、Zap、JWT、WebSocket；前端工作台位于 web/，采用 React 19、TypeScript、Vite、Tailwind CSS 4、Radix UI / shadcn/ui、Vitest。
+  架构：业务模块优先的分层单体，模块固定在 internal/ 下（identity、authorization、navigation、apimetadata、organization、dictionary、files、messaging、audit、uploadsecurity、routecatalog、apidoc、platform、app），详见 docs/module-navigation.md。
+  模块边界：复杂模块遵循 adapters -> application -> domain 单向依赖，简单模块保持扁平；跨模块能力在调用方 contracts.go 声明最小接口并由 internal/app 装配；业务模块禁止导入其他模块 Adapter、internal/app 或全局状态。
+  组合根与路由：internal/app 是唯一薄组合根、Gin 业务路由注册点（internal/app/http.go）及迁移/Seed 编排入口，禁止直写业务表。Route Descriptor 是业务 HTTP 入口与 OpenAPI（/docs、/docs/openapi.json）的唯一声明，禁止绕过 Route Catalog 直接注册业务路由。
+  认证与契约：公开/会话控制接口含 /api/captcha、/api/register、/api/login、/api/refresh、/api/user/logout 等；已认证用户接口位于 /api/user；管理接口位于 /api/admin，静态 Access Level 为最低认证要求，并结合 API Metadata 与权限码做动态校验。所有业务 JSON 响应统一遵守 {code, error_code, msg, data} 契约；前端经 web/src/lib/api.ts 调用，采用内存 Access Token + HttpOnly Refresh Cookie 会话协议。
+  编码约束：生产函数、方法及接口方法命名上限 24 字符（由 testsupport/architecture_boundary_test.go AST 门禁校验）；GORM 存在性/Seed 查询优先用 Limit(1).Find 避免无关 record not found 日志。
+  文档与术语：领域术语以 CONTEXT.md 为准；openspec/specs/ 是当前系统可观察行为的事实来源；openspec/changes/ 仅用于本地变更草稿与归档（已加入 .gitignore，不入公开仓库）；长期取舍记入 docs/adr/；实现导航与运维手册维护在 docs/。
 
 rules:
   proposal:
-    - 优先说明用户或运维人员可感知的行为变化。
-    - 当需求容易扩张范围时，必须写明非目标。
-    - 如果涉及路由、模型、Redis key、MinIO bucket、权限码，需要明确列出。
+    - 优先说明用户、管理员或运维可感知的行为变化，统一使用 CONTEXT.md 中的领域术语。
+    - 当需求容易扩张范围时，必须写明非目标（Non-goals）。
+    - 涉及 Route Descriptor、权限码、菜单/API 联动、数据库表/迁移、Redis key、MinIO bucket、RabbitMQ 拓扑或前端工作台入口时，必须明确列出。
   design:
-    - 遵循现有 handler -> service -> model/dto/utils 分层。
-    - 优先做增量修改，避免无关的跨模块重写。
-    - 如果需要数据迁移或补数据，必须明确说明。
+    - 遵循 docs/module-navigation.md 的模块化分层（adapters -> application -> domain）、最小 contracts.go 接口与薄组合根边界，严禁将业务逻辑或业务表读写放入 internal/app。
+    - 遵循后端 24 字符命名上限与统一短词约定（Org、DLQ、Perm、Auth、Msg、WS），避免上下文重复前缀。
+    - 涉及前端工作台时，遵守统一响应契约、web/src/lib/api.ts Client 规范、跨模块归属边界，以及浮层/Portal 变量、键盘焦点与未保存编辑保护等交互约束。
+    - 优先做增量修改，避免无关跨模块重写；需要数据迁移、Seed 变更或高影响写入时，必须明确说明影响与回滚边界。
   specs:
-    - 使用 Requirement 和 Scenario 结构。
-    - 描述系统行为、约束和错误处理。
-    - 不写长代码块，不写 Apifox 长篇测试流程。
+    - 使用 Requirement 和 Scenario（WHEN/THEN/AND）结构，描述系统可观察行为、边界约束与错误语义。
+    - 不写长代码块或工具操作流程；影响行为的路由、权限码、响应字段与存储/消息契约须明确写出。
   tasks:
-    - 按后端分层拆任务：model/dto、service、handler、router、docs/spec 同步、验证。
-    - 至少包含一个路由行为或服务行为的验证任务。
+    - 后端按受影响模块与分层拆任务：domain/application/adapters、contracts 与 Route Descriptor（含 OpenAPI）、internal/app 装配、测试、docs/spec 同步；前端按 web/src/lib/、web/src/pages/ 与 Vitest 测试拆分。
+    - 涉及后端结构、路由、依赖装配或命名变更时，必须包含门禁验证：go test ./testsupport -run TestArchitecture -count=1 与 go test ./internal/routecatalog ./internal/app -count=1 及受影响模块测试。
+    - 涉及前端工作台改动时，必须包含 npm --prefix web run typecheck 与 npm --prefix web run test。
