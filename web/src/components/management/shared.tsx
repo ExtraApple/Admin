@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Link, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
 import { api, ApiError, errorMessage, fieldMessages } from '@/lib/api';
-import type { AdminUser, ImpactPreview, ManagementConflictCode, Organization, Page } from '@/lib/models';
+import type { AdminUser, ApiImpactTargetDetails, ImpactPreview, ManagementConflictCode, Organization, Page } from '@/lib/models';
 import { useSession } from '@/lib/session';
 import { authorizationOverviewPermission, authorizationRisksPermission, canAccessAuthorizationOverview, canAccessAuthorizationRisks, canAccessModule } from '@/lib/navigation';
 import { Button } from '@/components/ui/button';
@@ -99,7 +99,14 @@ export function ImpactPreviewDialog<T>({ open, onOpenChange, preview, title, onC
   const shown = preview ?? lastPreview.current;
   if (!shown) return null;
   const summary = shown.summary;
+  const target = (shown.normalized_target && typeof shown.normalized_target === 'object') ? shown.normalized_target as ApiImpactTargetDetails : null;
+  const alignItems = target?.align_items ?? [];
+  const clearItems = target?.clear_items ?? [];
+  const pruneItems = target?.prune_items ?? [];
+  const blockedItems = target?.blocked_items ?? [];
   const ids = (values?: number[]) => values?.length ? values.join('、') : '无';
+  const authLabel = (value: number) => value === 1 ? '需要认证' : '公开接口';
+  const codeLabel = (value: string) => value || '空';
   const conflicting = (summary.conflict_count ?? 0) > 0;
   return <Confirm open={open} onOpenChange={onOpenChange} title={title} onConfirm={onConfirm} busy={busy} confirmDisabled={conflicting || !!blockedReason} label={label}>
     <p>服务器已生成只读影响预览。确认后才会提交本次变更，提交时仍会校验 fingerprint。</p>
@@ -108,11 +115,27 @@ export function ImpactPreviewDialog<T>({ open, onOpenChange, preview, title, onC
       <div><dt>受影响接口 ID</dt><dd>{ids(summary.affected_api_ids)}</dd></div>
       <div><dt>受影响角色 / 用户</dt><dd>{summary.affected_role_count} / {summary.affected_user_count}</dd></div>
       {summary.created_count !== undefined && <div><dt>同步新增</dt><dd>{summary.created_count}</dd></div>}
-      {summary.skipped_count !== undefined && <div><dt>同步跳过</dt><dd>{summary.skipped_count}</dd></div>}
+      {summary.skipped_count !== undefined && <div><dt>跳过 / 阻塞</dt><dd>{summary.skipped_count}</dd></div>}
       {summary.conflict_count !== undefined && <div><dt>同步冲突</dt><dd>{summary.conflict_count}</dd></div>}
       <div><dt>授权版本</dt><dd>{summary.access_version_change ? '确认后会变化' : '不会变化'}</dd></div>
     </dl>
-    {(conflicting || blockedReason) && <p className="mg-error" role="alert">{blockedReason || `预览存在 ${summary.conflict_count} 项冲突，禁止提交。请先修正路由目录或现有菜单后再重新预览。`}</p>}
+    {alignItems.length > 0 && <div>
+      <strong>待按 Catalog 对齐（{alignItems.length} 项）</strong>
+      <ul className="mg-confirm-list">{alignItems.map(item => <li key={item.api_id}><code>{item.method} {item.path}</code>（NeedAuth：{authLabel(item.current_need_auth)} → {authLabel(item.expected_need_auth)}；权限码：{codeLabel(item.current_permission_code)} → {codeLabel(item.expected_permission_code)}）</li>)}</ul>
+    </div>}
+    {clearItems.length > 0 && <div>
+      <strong>待清空历史污染权限码（{clearItems.length} 项）</strong>
+      <ul className="mg-confirm-list">{clearItems.map(item => <li key={item.api_id}><code>{item.method} {item.path}</code>（清空 <code>{item.permission_code}</code>）</li>)}</ul>
+    </div>}
+    {pruneItems.length > 0 && <div>
+      <strong>待硬删除仅 Metadata 接口（{pruneItems.length} 项）</strong>
+      <ul className="mg-confirm-list">{pruneItems.map(item => <li key={item.api_id}><code>{item.method} {item.path}</code>（ID {item.api_id}{item.permission_code ? ` · 权限码 ${item.permission_code}` : ''}）</li>)}</ul>
+    </div>}
+    {blockedItems.length > 0 && <div className="mg-warning" role="status">
+      <strong>以下 {blockedItems.length} 项因存在菜单绑定被阻塞（本次不会自动解绑）：</strong>
+      <ul className="mg-confirm-list">{blockedItems.map(item => <li key={item.api_id}><code>{item.method} {item.path}</code> → 关联菜单：{item.menus.map(menu => `#${menu.id} ${menu.name}`).join('、')}</li>)}</ul>
+    </div>}
+    {(conflicting || blockedReason) && <p className="mg-error" role="alert">{blockedReason || `预览存在 ${summary.conflict_count} 项冲突，禁止提交。请先修正路由目录或解除关联菜单绑定后再重新预览。`}</p>}
     <p className="mg-warning">安全提示：预览不是提交。若其他管理员已修改配置，提交会返回冲突并保留当前草稿，不会自动重放。</p>
   </Confirm>;
 }

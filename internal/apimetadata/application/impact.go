@@ -9,6 +9,8 @@ const (
 	ImpactDeleteAPI          ImpactOperation = "delete"
 	ImpactSyncAPIs           ImpactOperation = "sync"
 	ImpactSyncPermissions    ImpactOperation = "sync-permissions"
+	ImpactAlignAPIs          ImpactOperation = "align"
+	ImpactPruneMetadataOnly  ImpactOperation = "prune-metadata-only"
 	ImpactGenerateMenuButton ImpactOperation = "generate-menu-button"
 )
 

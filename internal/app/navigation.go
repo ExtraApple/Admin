@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"strings"
 
 	apigorm "admin/internal/apimetadata/adapters/gorm"
 	apiapplication "admin/internal/apimetadata/application"
@@ -171,8 +170,9 @@ func (capability navigationAuthorizationCapability) EnsurePermission(ctx context
 func (capability navigationAuthorizationCapability) MergePermissionRoles(ctx context.Context, fromID, toID uint) error {
 	return capability.repository.MergePermissionRoles(ctx, fromID, toID)
 }
-func (capability navigationAuthorizationCapability) PermissionUsedByRoles(ctx context.Context, permissionID uint) (bool, error) {
-	return capability.repository.PermissionUsedByRoles(ctx, permissionID)
+func (capability navigationAuthorizationCapability) PermRoleUsage(ctx context.Context, permissionID uint) (navigation.PermRoleRef, error) {
+	usage, err := capability.repository.PermRoleUsage(ctx, permissionID)
+	return navigation.PermRoleRef{AnyRole: usage.AnyRole, NonProtected: usage.NonProtected}, err
 }
 func (capability navigationAuthorizationCapability) DeletePermission(ctx context.Context, permissionID uint) error {
 	return capability.repository.DeleteNavPermission(ctx, permissionID)
@@ -186,19 +186,44 @@ var _ navigation.APIMetadataReader = navigationAPIStorage{}
 
 type apiNavigationCoordinator struct{ navigation *navigation.Service }
 
-func (coordinator apiNavigationCoordinator) WithAPIPermissionSync(ctx context.Context, apis []apidomain.API, work func(context.Context) error) error {
-	targets := make([]navigation.APIPermissionSyncTarget, 0, len(apis))
-	for _, api := range apis {
-		if api.NeedAuth != 1 {
-			continue
-		}
-		code := api.PermissionCode
-		if strings.TrimSpace(code) == "" {
-			code = apiapplication.DerivePermissionCode(api.Method, api.Path)
-		}
-		targets = append(targets, navigation.APIPermissionSyncTarget{API: mapAPIToNavigation(api), Code: code})
+func (coordinator apiNavigationCoordinator) WithAPIPermissionSync(ctx context.Context, items []apiapplication.PermSyncTarget, work func(context.Context) error) error {
+	targets := make([]navigation.APIPermissionSyncTarget, len(items))
+	for index, item := range items {
+		targets[index] = navigation.APIPermissionSyncTarget{API: mapAPIToNavigation(item.API), Code: item.Code, Clear: item.Clear}
 	}
 	return apiCoordinatorError(coordinator.navigation.WithAPIPermissionSync(ctx, targets, work))
+}
+
+func (coordinator apiNavigationCoordinator) MenuBindingsByAPIs(ctx context.Context, apiIDs []uint) (map[uint][]apiapplication.BoundMenu, error) {
+	bindings, err := coordinator.navigation.MenuBindingsByAPIs(ctx, apiIDs)
+	if err != nil {
+		return nil, apiCoordinatorError(err)
+	}
+	result := make(map[uint][]apiapplication.BoundMenu, len(bindings))
+	for apiID, menus := range bindings {
+		mapped := make([]apiapplication.BoundMenu, len(menus))
+		for index, menu := range menus {
+			mapped[index] = apiapplication.BoundMenu{ID: menu.ID, Name: menu.Name}
+		}
+		result[apiID] = mapped
+	}
+	return result, nil
+}
+
+func (coordinator apiNavigationCoordinator) AlignAPIs(ctx context.Context, items []apiapplication.AlignTarget, guard func(context.Context) error, apply func(context.Context, []apiapplication.AlignTarget) error) ([]string, error) {
+	targets := make([]navigation.APIAlignTarget, len(items))
+	for index, item := range items {
+		targets[index] = navigation.APIAlignTarget{API: mapAPIToNavigation(item.API), NeedAuth: item.NeedAuth, PermissionCode: item.PermissionCode}
+	}
+	reclaimed, err := coordinator.navigation.AlignAPIs(ctx, targets, guard, func(txCtx context.Context) error {
+		return apply(txCtx, items)
+	})
+	return reclaimed, apiCoordinatorError(err)
+}
+
+func (coordinator apiNavigationCoordinator) PruneAPIs(ctx context.Context, apiIDs []uint, guard func(context.Context) error, deleteMany func(context.Context, []uint) error) ([]string, error) {
+	reclaimed, err := coordinator.navigation.PruneAPIs(ctx, apiIDs, guard, deleteMany)
+	return reclaimed, apiCoordinatorError(err)
 }
 
 func (coordinator apiNavigationCoordinator) ExistingPermissionCodes(ctx context.Context, codes []string, includeDeleted bool) ([]string, error) {

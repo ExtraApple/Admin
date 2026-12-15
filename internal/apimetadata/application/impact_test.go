@@ -61,8 +61,17 @@ func TestServicePreviewImpactIsReadOnlyAndCoversAPIOperations(t *testing.T) {
 
 type previewCoordinatorFake struct{}
 
-func (*previewCoordinatorFake) WithAPIPermissionSync(context.Context, []domain.API, func(context.Context) error) error {
+func (*previewCoordinatorFake) WithAPIPermissionSync(context.Context, []application.PermSyncTarget, func(context.Context) error) error {
 	return nil
+}
+func (*previewCoordinatorFake) MenuBindingsByAPIs(context.Context, []uint) (map[uint][]application.BoundMenu, error) {
+	return map[uint][]application.BoundMenu{}, nil
+}
+func (*previewCoordinatorFake) AlignAPIs(context.Context, []application.AlignTarget, func(context.Context) error, func(context.Context, []application.AlignTarget) error) ([]string, error) {
+	return nil, nil
+}
+func (*previewCoordinatorFake) PruneAPIs(context.Context, []uint, func(context.Context) error, func(context.Context, []uint) error) ([]string, error) {
+	return nil, nil
 }
 func (*previewCoordinatorFake) ExistingPermissionCodes(context.Context, []string, bool) ([]string, error) {
 	return nil, nil

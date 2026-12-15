@@ -676,7 +676,7 @@ func (service *Service) applyAPIBinding(ctx context.Context, menu Menu, apiIDs [
 	if err := service.repository.UpdateMenusPermCode(ctx, []uint{menu.ID}, permissionCode); err != nil {
 		return false, NewError(CodeInternalError, err)
 	}
-	if err := service.cleanupPermission(ctx, menu.PermissionCode, permissionCode); err != nil {
+	if _, err := service.cleanupPermission(ctx, menu.PermissionCode, permissionCode, false); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -704,14 +704,17 @@ func (service *Service) ChangeAPIPermissionCode(ctx context.Context, apiID uint,
 }
 
 func (service *Service) ChangeAPICodeGuarded(ctx context.Context, apiID uint, requestedCode string, guard func(context.Context) error, update func(context.Context) error) error {
-	return service.transactions.Run(ctx, func(transactionContext context.Context) error {
+	var invalidated []uint
+	inPreparedSync := false
+	err := service.transactions.Run(ctx, func(transactionContext context.Context) error {
+		invalidated = nil
 		api, menuIDs, linkedAPIIDs, err := service.lockAPITargets(transactionContext, apiID, &requestedCode)
 		if err != nil {
 			return err
 		}
 		permissionCode := strings.TrimSpace(requestedCode)
-		if permissionCode == "" && api.NeedAuth == 1 {
-			permissionCode = derivePermissionCode(api.Method, api.Path)
+		if permissionCode == "" && len(menuIDs) > 0 {
+			return NewError(CodeConflict, nil)
 		}
 		if guard != nil {
 			if err := guard(transactionContext); err != nil {
@@ -741,7 +744,12 @@ func (service *Service) ChangeAPICodeGuarded(ctx context.Context, apiID uint, re
 				return err
 			}
 		}
+		reclaimAdminOnly := false
 		if prepared := apiSyncFromContext(transactionContext); prepared != nil {
+			inPreparedSync = true
+			if root, exists := prepared.roots[apiID]; exists && root.clear {
+				reclaimAdminOnly = true
+			}
 			prepared.recordPropagation(apiID, linkedAPIIDs, permissionCode)
 		}
 		afterRoles, err := service.affectedRoleIDs(transactionContext, menuIDs, []string{permissionCode})
@@ -757,12 +765,22 @@ func (service *Service) ChangeAPICodeGuarded(ctx context.Context, apiID uint, re
 			if err := prepared.requireUsers(userIDs); err != nil {
 				return err
 			}
+			prepared.recordUsers(userIDs)
 		}
 		if err := service.authorization.IncrementAccessVersions(transactionContext, userIDs); err != nil {
 			return err
 		}
-		return service.cleanupPermission(transactionContext, api.PermissionCode, permissionCode)
+		invalidated = userIDs
+		_, err = service.cleanupPermission(transactionContext, api.PermissionCode, permissionCode, reclaimAdminOnly)
+		return err
 	})
+	if err != nil {
+		return err
+	}
+	if !inPreparedSync && len(invalidated) > 0 {
+		service.postCommitInvalidate(ctx, invalidated)
+	}
+	return nil
 }
 func (service *Service) DeleteAPI(ctx context.Context, apiID uint, deleteAPI func(context.Context) error) error {
 	var affectedUserIDs []uint
@@ -789,7 +807,8 @@ func (service *Service) DeleteAPI(ctx context.Context, apiID uint, deleteAPI fun
 		if err := service.authorization.IncrementAccessVersions(transactionContext, affectedUserIDs); err != nil {
 			return err
 		}
-		return service.cleanupPermission(transactionContext, api.PermissionCode, "")
+		_, err = service.cleanupPermission(transactionContext, api.PermissionCode, "", false)
+		return err
 	})
 	if err != nil {
 		return err
@@ -892,9 +911,6 @@ func (service *Service) lockAPITargets(ctx context.Context, apiID uint, requeste
 	newCode := ""
 	if requestedCode != nil {
 		newCode = strings.TrimSpace(*requestedCode)
-		if newCode == "" && snapshot.NeedAuth == 1 {
-			newCode = derivePermissionCode(snapshot.Method, snapshot.Path)
-		}
 	}
 	menuIDs, err := service.repository.MenuIDsByAPIIDs(ctx, []uint{apiID}, false)
 	if err != nil {
@@ -1249,33 +1265,43 @@ func (service *Service) mergePermissionRoles(ctx context.Context, oldCode, newCo
 	return service.authorization.MergePermissionRoles(ctx, oldPermission.ID, newPermission.ID)
 }
 
-func (service *Service) cleanupPermission(ctx context.Context, oldCode, newCode string) error {
+func (service *Service) cleanupPermission(ctx context.Context, oldCode, newCode string, reclaimAdminOnly bool) (bool, error) {
 	oldCode = strings.TrimSpace(oldCode)
 	if oldCode == "" || oldCode == strings.TrimSpace(newCode) {
-		return nil
+		return false, nil
 	}
 	if prepared := apiSyncFromContext(ctx); prepared != nil {
 		if err := prepared.requireCodes(oldCode, newCode); err != nil {
-			return err
+			return false, err
 		}
 	}
 	permission, found, err := service.authorization.LockPermission(ctx, oldCode)
 	if err != nil || !found {
-		return err
+		return false, err
 	}
 	menuCount, err := service.repository.CountPermissionCode(ctx, oldCode)
 	if err != nil || menuCount > 0 {
-		return err
+		return false, err
 	}
 	apiCount, err := service.apis.CountPermissionCode(ctx, oldCode)
 	if err != nil || apiCount > 0 {
-		return err
+		return false, err
 	}
-	hasRoles, err := service.authorization.PermissionUsedByRoles(ctx, permission.ID)
-	if err != nil || hasRoles {
-		return err
+	usage, err := service.authorization.PermRoleUsage(ctx, permission.ID)
+	if err != nil {
+		return false, err
 	}
-	return service.authorization.DeletePermission(ctx, permission.ID)
+	if reclaimAdminOnly {
+		if usage.NonProtected {
+			return false, nil
+		}
+	} else if usage.AnyRole {
+		return false, nil
+	}
+	if err := service.authorization.DeletePermission(ctx, permission.ID); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func validateLinkableAPI(api APIRecord) error {

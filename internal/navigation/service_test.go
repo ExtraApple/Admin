@@ -929,8 +929,16 @@ func (fake *navigationAuthorizationFake) MergePermissionRoles(_ context.Context,
 	delete(fake.permissionRoles, fromPermissionID)
 	return nil
 }
-func (fake *navigationAuthorizationFake) PermissionUsedByRoles(_ context.Context, permissionID uint) (bool, error) {
-	return len(fake.permissionRoles[permissionID]) > 0, nil
+func (fake *navigationAuthorizationFake) PermRoleUsage(_ context.Context, permissionID uint) (navigation.PermRoleRef, error) {
+	roles := fake.permissionRoles[permissionID]
+	usage := navigation.PermRoleRef{AnyRole: len(roles) > 0}
+	for _, roleID := range roles {
+		if !fake.protectedRoles[roleID] {
+			usage.NonProtected = true
+			break
+		}
+	}
+	return usage, nil
 }
 func (fake *navigationAuthorizationFake) DeletePermission(_ context.Context, permissionID uint) error {
 	for code, permission := range fake.permissions {

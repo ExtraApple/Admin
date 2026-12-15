@@ -1,6 +1,10 @@
 package application
 
-import "context"
+import (
+	"context"
+
+	"admin/internal/apimetadata/domain"
+)
 
 type CreateInput struct {
 	Name           string
@@ -60,4 +64,64 @@ type RouteFact struct {
 
 type RouteSource interface {
 	Routes(context.Context) ([]RouteFact, error)
+}
+
+type BlockedAPI struct {
+	APIID  uint        `json:"api_id"`
+	Name   string      `json:"name,omitempty"`
+	Method string      `json:"method"`
+	Path   string      `json:"path"`
+	Menus  []BoundMenu `json:"menus"`
+}
+
+type ClearAPIItem struct {
+	APIID          uint   `json:"api_id"`
+	Name           string `json:"name,omitempty"`
+	Method         string `json:"method"`
+	Path           string `json:"path"`
+	PermissionCode string `json:"permission_code"`
+}
+
+type AlignAPIItem struct {
+	APIID                  uint   `json:"api_id"`
+	Name                   string `json:"name,omitempty"`
+	Method                 string `json:"method"`
+	Path                   string `json:"path"`
+	CurrentNeedAuth        int    `json:"current_need_auth"`
+	ExpectedNeedAuth       int    `json:"expected_need_auth"`
+	CurrentPermissionCode  string `json:"current_permission_code"`
+	ExpectedPermissionCode string `json:"expected_permission_code"`
+}
+
+type PruneAPIItem struct {
+	APIID          uint   `json:"api_id"`
+	Name           string `json:"name,omitempty"`
+	Method         string `json:"method"`
+	Path           string `json:"path"`
+	PermissionCode string `json:"permission_code,omitempty"`
+}
+
+type PermSyncResult struct {
+	Created   []string     `json:"created"`
+	Updated   int          `json:"updated_api"`
+	Cleared   int          `json:"cleared_api,omitempty"`
+	Reclaimed []string     `json:"reclaimed_permissions,omitempty"`
+	Blocked   []BlockedAPI `json:"blocked,omitempty"`
+}
+
+type AlignInput struct {
+	APIIDs              []uint
+	ExpectedFingerprint string
+}
+
+type AlignResult struct {
+	Aligned   []domain.API
+	Reclaimed []string
+	Blocked   []BlockedAPI
+}
+
+type PruneResult struct {
+	DeletedIDs []uint
+	Reclaimed  []string
+	Blocked    []BlockedAPI
 }

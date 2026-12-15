@@ -37,4 +37,5 @@ type Repository interface {
 	Create(context.Context, *domain.API) error
 	Update(context.Context, uint, map[string]any) error
 	Delete(context.Context, uint) error
+	DeleteMany(context.Context, []uint) error
 }

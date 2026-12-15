@@ -50,18 +50,20 @@ type buttonRequest struct {
 	ExpectedFingerprint string `json:"expected_fingerprint" binding:"omitempty,len=64,hexadecimal"`
 }
 type apiInfo struct {
-	ID             uint   `json:"id"`
-	Name           string `json:"name"`
-	Method         string `json:"method"`
-	Path           string `json:"path"`
-	Group          string `json:"group"`
-	PermissionCode string `json:"permission_code"`
-	Remark         string `json:"remark"`
-	Sort           int    `json:"sort"`
-	Status         int    `json:"status"`
-	NeedAuth       int    `json:"need_auth"`
-	NeedAudit      int    `json:"need_audit"`
-	RouteState     string `json:"route_state,omitempty"`
+	ID                     uint    `json:"id"`
+	Name                   string  `json:"name"`
+	Method                 string  `json:"method"`
+	Path                   string  `json:"path"`
+	Group                  string  `json:"group"`
+	PermissionCode         string  `json:"permission_code"`
+	Remark                 string  `json:"remark"`
+	Sort                   int     `json:"sort"`
+	Status                 int     `json:"status"`
+	NeedAuth               int     `json:"need_auth"`
+	NeedAudit              int     `json:"need_audit"`
+	RouteState             string  `json:"route_state,omitempty"`
+	ExpectedNeedAuth       *int    `json:"expected_need_auth,omitempty"`
+	ExpectedPermissionCode *string `json:"expected_permission_code,omitempty"`
 }
 type apiSyncResponse struct {
 	Data struct {
@@ -71,9 +73,12 @@ type apiSyncResponse struct {
 }
 type permissionSyncResponse struct {
 	Data struct {
-		Created      []string `json:"created"`
-		CreatedCount int      `json:"created_count"`
-		UpdatedAPI   int      `json:"updated_api"`
+		Created              []string                 `json:"created"`
+		CreatedCount         int                      `json:"created_count"`
+		UpdatedAPI           int                      `json:"updated_api"`
+		ClearedAPI           int                      `json:"cleared_api,omitempty"`
+		ReclaimedPermissions []string                 `json:"reclaimed_permissions,omitempty"`
+		Blocked              []application.BlockedAPI `json:"blocked,omitempty"`
 	} `json:"data"`
 }
 type apiSyncRequest struct {
@@ -81,6 +86,29 @@ type apiSyncRequest struct {
 }
 type apiPermissionSyncRequest struct {
 	ExpectedFingerprint string `json:"expected_fingerprint" binding:"omitempty,len=64,hexadecimal"`
+}
+type apiAlignRequest struct {
+	APIIDs              []uint `json:"api_ids"`
+	ExpectedFingerprint string `json:"expected_fingerprint" binding:"omitempty,len=64,hexadecimal"`
+}
+type apiAlignResponse struct {
+	Data struct {
+		Aligned              []apiInfo                `json:"aligned"`
+		Count                int                      `json:"count"`
+		ReclaimedPermissions []string                 `json:"reclaimed_permissions,omitempty"`
+		Blocked              []application.BlockedAPI `json:"blocked,omitempty"`
+	} `json:"data"`
+}
+type apiPruneRequest struct {
+	ExpectedFingerprint string `json:"expected_fingerprint" binding:"omitempty,len=64,hexadecimal"`
+}
+type apiPruneResponse struct {
+	Data struct {
+		DeletedIDs           []uint                   `json:"deleted_ids"`
+		DeletedCount         int                      `json:"deleted_count"`
+		ReclaimedPermissions []string                 `json:"reclaimed_permissions,omitempty"`
+		Blocked              []application.BlockedAPI `json:"blocked,omitempty"`
+	} `json:"data"`
 }
 type apiResponse struct {
 	Data apiInfo `json:"data"`
@@ -144,6 +172,9 @@ type apiImpactRouteCandidate struct {
 type apiImpactSyncCandidate struct {
 	Routes []apiImpactRouteCandidate `json:"routes"`
 }
+type apiImpactAlignCandidate struct {
+	APIIDs []uint `json:"api_ids"`
+}
 
 // Routes returns API Metadata handlers. Route discovery is supplied through the service's RouteSource option.
 func Routes(service *application.Service) []routecatalog.Descriptor {
@@ -155,6 +186,10 @@ func Routes(service *application.Service) []routecatalog.Descriptor {
 	menuButton := apiRoute(http.MethodPost, "/api/admin/apis/:id/menu-button", "Generate API Menu Button", "admin.apis.id.menu-button.post", handler.menuButton, buttonRequest{}, buttonResponse{})
 	syncAPIs := apiRoute(http.MethodPost, "/api/admin/apis/sync", "Sync APIs", "admin.apis.sync.post", handler.sync, apiSyncRequest{}, apiSyncResponse{})
 	syncPermissions := apiRoute(http.MethodPost, "/api/admin/apis/sync-permissions", "Sync API Permissions", "admin.apis.sync-permissions.post", handler.syncPermissions, apiPermissionSyncRequest{}, permissionSyncResponse{})
+	alignAPIs := apiRoute(http.MethodPost, "/api/admin/apis/align", "Align APIs", "admin.apis.align.post", handler.align, apiAlignRequest{}, apiAlignResponse{})
+	alignAPIs.OpenAPI.Description = "按当前 Route Catalog 期望值原子对齐单条或批量授权漂移 API Metadata，受影响预览 fingerprint 保护。"
+	pruneAPIs := apiRoute(http.MethodPost, "/api/admin/apis/prune-metadata-only", "Prune Metadata-Only APIs", "admin.apis.prune-metadata-only.post", handler.pruneMetadataOnly, apiPruneRequest{}, apiPruneResponse{})
+	pruneAPIs.OpenAPI.Description = "在单事务内批量硬删除全部无菜单绑定的 metadata_only API Metadata 并回收孤立权限，受影响预览 fingerprint 保护。"
 	return []routecatalog.Descriptor{
 		impactPreview,
 		apiRoute(http.MethodGet, "/api/admin/api-groups", "List API Groups", "admin.api-groups.get", handler.groups, nil, groupResponse{}),
@@ -166,6 +201,8 @@ func Routes(service *application.Service) []routecatalog.Descriptor {
 		menuButton,
 		syncAPIs,
 		syncPermissions,
+		alignAPIs,
+		pruneAPIs,
 		apiRoute(http.MethodGet, "/api/admin/apis/:id", "Get API", "admin.apis.id.get", handler.get, nil, apiResponse{}),
 	}
 }
@@ -266,6 +303,18 @@ func decodeAPIImpactInput(request impactPreviewRequest) (application.ImpactPrevi
 		}
 		return application.ImpactPreviewInput{Operation: operation, SyncFacts: facts}, nil
 	case application.ImpactSyncPermissions:
+		var candidate map[string]json.RawMessage
+		if err := json.Unmarshal(request.Candidate, &candidate); err != nil {
+			return application.ImpactPreviewInput{}, application.NewError(application.CodeValidationInvalid, nil)
+		}
+		return application.ImpactPreviewInput{Operation: operation}, nil
+	case application.ImpactAlignAPIs:
+		var candidate apiImpactAlignCandidate
+		if err := json.Unmarshal(request.Candidate, &candidate); err != nil {
+			return application.ImpactPreviewInput{}, application.NewError(application.CodeValidationInvalid, nil)
+		}
+		return application.ImpactPreviewInput{Operation: operation, APIIDs: candidate.APIIDs}, nil
+	case application.ImpactPruneMetadataOnly:
 		var candidate map[string]json.RawMessage
 		if err := json.Unmarshal(request.Candidate, &candidate); err != nil {
 			return application.ImpactPreviewInput{}, application.NewError(application.CodeValidationInvalid, nil)
@@ -397,13 +446,68 @@ func (handler *routeHandler) syncPermissions(c *gin.Context) {
 		apiBadRequest(c, application.NewError(application.CodeValidationInvalid, nil))
 		return
 	}
-	created, updated, err := handler.service.SyncPermissions(c.Request.Context(), request.ExpectedFingerprint)
+	result, err := handler.service.SyncPermissions(c.Request.Context(), request.ExpectedFingerprint)
 	if err != nil {
 		apiBadRequest(c, err)
 		return
 	}
 	response := permissionSyncResponse{}
-	response.Data.Created, response.Data.CreatedCount, response.Data.UpdatedAPI = created, len(created), updated
+	response.Data.Created = result.Created
+	response.Data.CreatedCount = len(result.Created)
+	response.Data.UpdatedAPI = result.Updated
+	response.Data.ClearedAPI = result.Cleared
+	response.Data.ReclaimedPermissions = result.Reclaimed
+	response.Data.Blocked = result.Blocked
+	apiMetaSuccess(c, response.Data)
+}
+
+func (handler *routeHandler) align(c *gin.Context) {
+	var request apiAlignRequest
+	if !apiBindJSON(c, &request) {
+		return
+	}
+	if !validAPIFingerprint(request.ExpectedFingerprint) {
+		apiBadRequest(c, application.NewError(application.CodeValidationInvalid, nil))
+		return
+	}
+	result, err := handler.service.AlignRoutes(c.Request.Context(), application.AlignInput{
+		APIIDs:              request.APIIDs,
+		ExpectedFingerprint: request.ExpectedFingerprint,
+	})
+	if err != nil {
+		apiBadRequest(c, err)
+		return
+	}
+	response := apiAlignResponse{}
+	response.Data.Aligned = make([]apiInfo, len(result.Aligned))
+	for index := range result.Aligned {
+		response.Data.Aligned[index] = toAPIInfo(result.Aligned[index])
+	}
+	response.Data.Count = len(result.Aligned)
+	response.Data.ReclaimedPermissions = result.Reclaimed
+	response.Data.Blocked = result.Blocked
+	apiMetaSuccess(c, response.Data)
+}
+
+func (handler *routeHandler) pruneMetadataOnly(c *gin.Context) {
+	var request apiPruneRequest
+	if !apiBindJSON(c, &request) {
+		return
+	}
+	if !validAPIFingerprint(request.ExpectedFingerprint) {
+		apiBadRequest(c, application.NewError(application.CodeValidationInvalid, nil))
+		return
+	}
+	result, err := handler.service.PruneMetadataOnly(c.Request.Context(), request.ExpectedFingerprint)
+	if err != nil {
+		apiBadRequest(c, err)
+		return
+	}
+	response := apiPruneResponse{}
+	response.Data.DeletedIDs = result.DeletedIDs
+	response.Data.DeletedCount = len(result.DeletedIDs)
+	response.Data.ReclaimedPermissions = result.Reclaimed
+	response.Data.Blocked = result.Blocked
 	apiMetaSuccess(c, response.Data)
 }
 
@@ -457,5 +561,20 @@ func apiBadRequest(c *gin.Context, err error) {
 }
 
 func toAPIInfo(api domain.API) apiInfo {
-	return apiInfo{ID: api.ID, Name: api.Name, Method: api.Method, Path: api.Path, Group: api.Group, PermissionCode: api.PermissionCode, Remark: api.Remark, Sort: api.Sort, Status: api.Status, NeedAuth: api.NeedAuth, NeedAudit: api.NeedAudit, RouteState: api.RouteState}
+	return apiInfo{
+		ID:                     api.ID,
+		Name:                   api.Name,
+		Method:                 api.Method,
+		Path:                   api.Path,
+		Group:                  api.Group,
+		PermissionCode:         api.PermissionCode,
+		Remark:                 api.Remark,
+		Sort:                   api.Sort,
+		Status:                 api.Status,
+		NeedAuth:               api.NeedAuth,
+		NeedAudit:              api.NeedAudit,
+		RouteState:             api.RouteState,
+		ExpectedNeedAuth:       api.ExpectedNeedAuth,
+		ExpectedPermissionCode: api.ExpectedPermissionCode,
+	}
 }

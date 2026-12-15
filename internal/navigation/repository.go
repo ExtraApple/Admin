@@ -33,6 +33,7 @@ type Repository interface {
 	RoleIDsByMenuIDs(context.Context, []uint) ([]uint, error)
 	APIIDsByMenuIDs(context.Context, []uint, bool) ([]uint, error)
 	MenuIDsByAPIIDs(context.Context, []uint, bool) ([]uint, error)
+	MenusByAPIIDs(context.Context, []uint, bool) (map[uint][]MenuRef, error)
 	ReplaceMenuAPIs(context.Context, uint, []uint) error
 	DeleteMenuAPIsByAPI(context.Context, uint) error
 	UpdateMenusPermCode(context.Context, []uint, string) error
@@ -262,6 +263,44 @@ func (repository *GORMRepository) MenuIDsByAPIIDs(ctx context.Context, apiIDs []
 	var ids []uint
 	err := query.Distinct("menu_id").Order("menu_id asc").Pluck("menu_id", &ids).Error
 	return nonNilUintIDs(ids), err
+}
+func (repository *GORMRepository) MenusByAPIIDs(ctx context.Context, apiIDs []uint, lock bool) (map[uint][]MenuRef, error) {
+	apiIDs = uniqueUintIDs(apiIDs)
+	result := make(map[uint][]MenuRef, len(apiIDs))
+	if len(apiIDs) == 0 {
+		return result, nil
+	}
+	query := repository.connection(ctx).Model(&MenuAPIModel{}).Where("api_id IN ?", apiIDs).Order("api_id asc, menu_id asc")
+	if lock {
+		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	var links []MenuAPIModel
+	if err := query.Find(&links).Error; err != nil {
+		return nil, err
+	}
+	if len(links) == 0 {
+		return result, nil
+	}
+	menuIDs := make([]uint, 0, len(links))
+	for _, link := range links {
+		menuIDs = append(menuIDs, link.MenuID)
+	}
+	var menus []MenuModel
+	if err := repository.connection(ctx).Where("id IN ?", uniqueUintIDs(menuIDs)).Order("id asc").Find(&menus).Error; err != nil {
+		return nil, err
+	}
+	names := make(map[uint]string, len(menus))
+	for _, menu := range menus {
+		names[menu.ID] = menu.Name
+	}
+	for _, link := range links {
+		name, exists := names[link.MenuID]
+		if !exists {
+			continue
+		}
+		result[link.APIID] = append(result[link.APIID], MenuRef{ID: link.MenuID, Name: name})
+	}
+	return result, nil
 }
 func (repository *GORMRepository) ReplaceMenuAPIs(ctx context.Context, menuID uint, apiIDs []uint) error {
 	db := repository.connection(ctx)

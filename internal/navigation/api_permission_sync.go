@@ -10,6 +10,7 @@ type apiPermissionSyncContextKey struct{}
 
 type apiPermissionSyncRoot struct {
 	code         string
+	clear        bool
 	menuIDs      []uint
 	linkedAPIIDs []uint
 }
@@ -17,10 +18,11 @@ type apiPermissionSyncRoot struct {
 // This state belongs to one transaction attempt. Inspection rows are held for
 // cleanup only; roots retain their original direct propagation graph.
 type preparedAPIPermissionSync struct {
-	apis  map[uint]APIRecord
-	roots map[uint]apiPermissionSyncRoot
-	codes map[string]struct{}
-	users map[uint]struct{}
+	apis        map[uint]APIRecord
+	roots       map[uint]apiPermissionSyncRoot
+	codes       map[string]struct{}
+	users       map[uint]struct{}
+	invalidated map[uint]struct{}
 }
 
 func apiSyncFromContext(ctx context.Context) *preparedAPIPermissionSync {
@@ -35,7 +37,9 @@ func (service *Service) ExistingPermissionCodes(ctx context.Context, codes []str
 // WithAPIPermissionSync acquires each resource family for the whole request
 // before allowing the original, deliberately unreordered business loop to run.
 func (service *Service) WithAPIPermissionSync(ctx context.Context, targets []APIPermissionSyncTarget, work func(context.Context) error) error {
-	return service.transactions.Run(ctx, func(transactionContext context.Context) error {
+	var invalidated []uint
+	err := service.transactions.Run(ctx, func(transactionContext context.Context) error {
+		invalidated = nil
 		if apiSyncFromContext(transactionContext) != nil {
 			return NewError(CodeConflict, nil)
 		}
@@ -43,26 +47,58 @@ func (service *Service) WithAPIPermissionSync(ctx context.Context, targets []API
 		if err != nil {
 			return err
 		}
-		return work(context.WithValue(transactionContext, apiPermissionSyncContextKey{}, prepared))
+		if err := work(context.WithValue(transactionContext, apiPermissionSyncContextKey{}, prepared)); err != nil {
+			return err
+		}
+		invalidated = uniqueMapUintKeys(prepared.invalidated)
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if len(invalidated) > 0 {
+		service.postCommitInvalidate(ctx, invalidated)
+	}
+	return nil
 }
 
 func (service *Service) prepareAPIPermissionSync(ctx context.Context, targets []APIPermissionSyncTarget) (*preparedAPIPermissionSync, error) {
 	prepared := &preparedAPIPermissionSync{
-		apis:  make(map[uint]APIRecord),
-		roots: make(map[uint]apiPermissionSyncRoot), codes: make(map[string]struct{}), users: make(map[uint]struct{}),
+		apis:        make(map[uint]APIRecord),
+		roots:       make(map[uint]apiPermissionSyncRoot),
+		codes:       make(map[string]struct{}),
+		users:       make(map[uint]struct{}),
+		invalidated: make(map[uint]struct{}),
 	}
 	var apiIDs, menuIDs []uint
 	mutationCodeSet := make(map[string]struct{})
 	for _, target := range targets {
 		api := target.API
-		if api.NeedAuth != 1 {
+		apiIDs = append(apiIDs, api.ID)
+		oldCode := strings.TrimSpace(api.PermissionCode)
+		if oldCode != "" {
+			prepared.codes[oldCode] = struct{}{}
+		}
+		code := strings.TrimSpace(target.Code)
+		if code != "" {
+			prepared.codes[code] = struct{}{}
+		}
+		if target.Clear {
+			if oldCode == "" {
+				continue
+			}
+			boundMenus, err := service.repository.MenuIDsByAPIIDs(ctx, []uint{api.ID}, false)
+			if err != nil {
+				return nil, err
+			}
+			if len(boundMenus) > 0 {
+				return nil, NewError(CodeConflict, nil)
+			}
+			prepared.roots[api.ID] = apiPermissionSyncRoot{code: "", clear: true}
+			mutationCodeSet[oldCode] = struct{}{}
 			continue
 		}
-		apiIDs = append(apiIDs, api.ID)
-		code := strings.TrimSpace(target.Code)
-		prepared.codes[code] = struct{}{}
-		if strings.TrimSpace(api.PermissionCode) != "" {
+		if oldCode != "" {
 			continue
 		}
 		root := apiPermissionSyncRoot{code: code}
@@ -139,9 +175,6 @@ func (service *Service) prepareAPIPermissionSync(ctx context.Context, targets []
 		currentMenus[menu.ID] = menu.Deleted
 	}
 	for _, target := range targets {
-		if target.API.NeedAuth != 1 {
-			continue
-		}
 		if current, exists := prepared.apis[target.API.ID]; !exists || current != target.API || current.Deleted {
 			return nil, NewError(CodeConflict, nil)
 		}
@@ -221,6 +254,14 @@ func (prepared *preparedAPIPermissionSync) requireUsers(ids []uint) error {
 		}
 	}
 	return nil
+}
+
+func (prepared *preparedAPIPermissionSync) recordUsers(ids []uint) {
+	for _, id := range ids {
+		if id != 0 {
+			prepared.invalidated[id] = struct{}{}
+		}
+	}
 }
 
 func (prepared *preparedAPIPermissionSync) recordPropagation(apiID uint, linkedAPIIDs []uint, code string) {

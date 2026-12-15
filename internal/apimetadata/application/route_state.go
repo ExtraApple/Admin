@@ -25,6 +25,14 @@ func isSupportedRouteState(value string) bool {
 
 type routeCatalogFactSet map[string]RouteFact
 
+func catalogFactMap(facts []RouteFact) routeCatalogFactSet {
+	catalog := make(routeCatalogFactSet, len(facts))
+	for _, fact := range facts {
+		catalog[routeKey(fact.Method, fact.Path)] = fact
+	}
+	return catalog
+}
+
 func (service *Service) projectRouteStates(ctx context.Context, apis []domain.API) ([]domain.API, error) {
 	if service.routes == nil {
 		return apis, nil
@@ -33,16 +41,18 @@ func (service *Service) projectRouteStates(ctx context.Context, apis []domain.AP
 	if err != nil {
 		return nil, NewError(CodeInternalError, err)
 	}
-	catalog := make(routeCatalogFactSet, len(facts))
-	for _, fact := range facts {
-		catalog[routeKey(fact.Method, fact.Path)] = fact
-	}
+	catalog := catalogFactMap(facts)
 	for index := range apis {
 		fact, exists := catalog[routeKey(apis[index].Method, apis[index].Path)]
 		if !exists {
 			apis[index].RouteState = RouteStateMetadataOnly
+			apis[index].ExpectedNeedAuth = nil
+			apis[index].ExpectedPermissionCode = nil
 			continue
 		}
+		expectedAuth, expectedCode := routeAccessValues(fact)
+		apis[index].ExpectedNeedAuth = &expectedAuth
+		apis[index].ExpectedPermissionCode = &expectedCode
 		apis[index].RouteState = routeStateForCandidate(fact, &apis[index])
 	}
 	return apis, nil
@@ -85,10 +95,7 @@ func routeAccessMatches(api domain.API, fact RouteFact) bool {
 }
 
 func routeCatalogStates(facts []RouteFact, apis []domain.API) []string {
-	catalog := make(routeCatalogFactSet, len(facts))
-	for _, fact := range facts {
-		catalog[routeKey(fact.Method, fact.Path)] = fact
-	}
+	catalog := catalogFactMap(facts)
 	states := make([]string, len(apis))
 	for index, api := range apis {
 		fact, exists := catalog[routeKey(api.Method, api.Path)]

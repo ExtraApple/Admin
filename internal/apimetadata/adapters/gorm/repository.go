@@ -224,6 +224,14 @@ func (repository *Repository) Delete(ctx context.Context, id uint) error {
 	return repository.connection(ctx).Unscoped().Delete(&API{}, id).Error
 }
 
+func (repository *Repository) DeleteMany(ctx context.Context, ids []uint) error {
+	ids = uniqueIDs(ids)
+	if len(ids) == 0 {
+		return nil
+	}
+	return repository.connection(ctx).Unscoped().Where("id IN ?", ids).Delete(&API{}).Error
+}
+
 func toDomain(record API) domain.API {
 	return domain.API{ID: record.ID, Name: record.Name, Method: record.Method, Path: record.Path, Group: record.Group, PermissionCode: record.PermissionCode, Remark: record.Remark, Sort: record.Sort, Status: record.Status, NeedAuth: record.NeedAuth, NeedAudit: record.NeedAudit, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt, Deleted: record.DeletedAt.Valid}
 }

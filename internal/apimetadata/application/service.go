@@ -136,42 +136,64 @@ func (service *Service) GenerateMenuButton(ctx context.Context, apiID, parentID 
 	return service.coordinator.CreateButtonGuarded(ctx, apiID, parentID, name, sort, guard)
 }
 
-func (service *Service) SyncPermissions(ctx context.Context, expectedFingerprints ...string) ([]string, int, error) {
+func (service *Service) SyncPermissions(ctx context.Context, expectedFingerprints ...string) (PermSyncResult, error) {
 	expectedFingerprint := optionalAPIFingerprint(expectedFingerprints)
-	if service.coordinator == nil || service.core.transactions == nil {
-		return nil, 0, NewError(CodeInternalError, nil)
+	if service.routes == nil || service.coordinator == nil || service.core.transactions == nil {
+		return PermSyncResult{}, NewError(CodeInternalError, nil)
 	}
-	var created []string
-	var updated int
+	var result PermSyncResult
 	err := service.core.transactions.Run(ctx, func(transactionContext context.Context) error {
-		apis, _, err := service.core.repository.List(transactionContext, 0, -1, Filter{})
+		plan, err := service.collectPermSyncPlan(transactionContext)
 		if err != nil {
-			return NewError(CodeInternalError, err)
+			return err
 		}
 		const (
 			existedBefore uint8 = 1 << iota
+			existedActiveBefore
 			retainedAfter
 		)
-		codes := make([]string, 0, len(apis))
-		codeStates := make(map[string]uint8, len(apis))
-		for _, api := range apis {
-			if api.NeedAuth != 1 {
+		codes := make([]string, 0, len(plan.targets))
+		clearCodes := make([]string, 0, len(plan.clearItems))
+		ensureCodes := make([]string, 0, len(plan.targets))
+		codeStates := make(map[string]uint8, len(plan.targets))
+		clearSeen := make(map[string]struct{}, len(plan.clearItems))
+		ensureSeen := make(map[string]struct{}, len(plan.targets))
+		for _, target := range plan.targets {
+			if target.Clear {
+				oldCode := strings.TrimSpace(target.API.PermissionCode)
+				if oldCode == "" {
+					continue
+				}
+				if _, seen := codeStates[oldCode]; !seen {
+					codes = append(codes, oldCode)
+					codeStates[oldCode] = 0
+				}
+				if _, seen := clearSeen[oldCode]; !seen {
+					clearSeen[oldCode] = struct{}{}
+					clearCodes = append(clearCodes, oldCode)
+				}
 				continue
 			}
-			code := strings.TrimSpace(api.PermissionCode)
+			code := strings.TrimSpace(target.Code)
 			if code == "" {
-				code = DerivePermissionCode(api.Method, api.Path)
+				continue
 			}
 			if _, seen := codeStates[code]; !seen {
 				codes = append(codes, code)
 				codeStates[code] = 0
 			}
+			if _, seen := ensureSeen[code]; !seen {
+				ensureSeen[code] = struct{}{}
+				ensureCodes = append(ensureCodes, code)
+			}
 		}
-		attemptCreated := make([]string, 0, len(codes))
-		attemptUpdated := 0
-		err = service.coordinator.WithAPIPermissionSync(transactionContext, apis, func(preparedContext context.Context) error {
+		attempt := PermSyncResult{Created: make([]string, 0, len(ensureCodes)), Blocked: plan.blocked}
+		err = service.coordinator.WithAPIPermissionSync(transactionContext, plan.targets, func(preparedContext context.Context) error {
 			if err := service.verifyAPIFingerprint(preparedContext, expectedFingerprint, ImpactPreviewInput{Operation: ImpactSyncPermissions}); err != nil {
 				return err
+			}
+			if len(plan.targets) == 0 && len(plan.blocked) > 0 {
+				return NewError(CodeConflict, nil)
 			}
 			before, err := service.coordinator.ExistingPermissionCodes(preparedContext, codes, true)
 			if err != nil {
@@ -180,13 +202,31 @@ func (service *Service) SyncPermissions(ctx context.Context, expectedFingerprint
 			for _, code := range before {
 				codeStates[code] |= existedBefore
 			}
-			for _, api := range apis {
-				if api.NeedAuth != 1 {
+			if len(clearCodes) > 0 {
+				beforeActive, err := service.coordinator.ExistingPermissionCodes(preparedContext, clearCodes, false)
+				if err != nil {
+					return NewError(CodeInternalError, err)
+				}
+				for _, code := range beforeActive {
+					codeStates[code] |= existedActiveBefore
+				}
+			}
+			for _, target := range plan.targets {
+				if target.Clear {
+					empty := ""
+					if err := service.coordinator.ChangeAPIPermissionCode(preparedContext, target.API.ID, "", func(updateContext context.Context) error {
+						_, err := service.core.Update(updateContext, target.API.ID, UpdateInput{PermissionCode: &empty})
+						return err
+					}); err != nil {
+						return err
+					}
+					attempt.Cleared++
 					continue
 				}
+				api := target.API
 				code := strings.TrimSpace(api.PermissionCode)
 				if code == "" {
-					code = DerivePermissionCode(api.Method, api.Path)
+					code = target.Code
 					if err := service.coordinator.ChangeAPIPermissionCode(preparedContext, api.ID, code, func(updateContext context.Context) error {
 						_, err := service.core.Update(updateContext, api.ID, UpdateInput{PermissionCode: &code})
 						return err
@@ -194,7 +234,7 @@ func (service *Service) SyncPermissions(ctx context.Context, expectedFingerprint
 						return err
 					}
 					api.PermissionCode = code
-					attemptUpdated++
+					attempt.Updated++
 				}
 				if _, err := service.coordinator.EnsureAPIPermission(preparedContext, api); err != nil {
 					return err
@@ -207,9 +247,14 @@ func (service *Service) SyncPermissions(ctx context.Context, expectedFingerprint
 			for _, code := range after {
 				codeStates[code] |= retainedAfter
 			}
-			for _, code := range codes {
-				if codeStates[code] == retainedAfter {
-					attemptCreated = append(attemptCreated, code)
+			for _, code := range ensureCodes {
+				if (codeStates[code]&existedBefore) == 0 && (codeStates[code]&retainedAfter) != 0 {
+					attempt.Created = append(attempt.Created, code)
+				}
+			}
+			for _, code := range clearCodes {
+				if (codeStates[code]&existedActiveBefore) != 0 && (codeStates[code]&retainedAfter) == 0 {
+					attempt.Reclaimed = append(attempt.Reclaimed, code)
 				}
 			}
 			return nil
@@ -217,13 +262,13 @@ func (service *Service) SyncPermissions(ctx context.Context, expectedFingerprint
 		if err != nil {
 			return err
 		}
-		created, updated = attemptCreated, attemptUpdated
+		result = attempt
 		return nil
 	})
 	if err != nil {
-		return nil, 0, err
+		return PermSyncResult{}, err
 	}
-	return created, updated, nil
+	return result, nil
 }
 
 func DerivePermissionCode(method, path string) string {

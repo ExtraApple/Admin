@@ -12,6 +12,7 @@ import (
 type ImpactPreviewInput struct {
 	Operation      ImpactOperation
 	APIID          uint
+	APIIDs         []uint
 	Update         UpdateInput
 	Candidate      CreateInput
 	SyncFacts      []RouteFact
@@ -21,19 +22,24 @@ type ImpactPreviewInput struct {
 }
 
 type apiImpactTarget struct {
-	APIID          uint        `json:"api_id,omitempty"`
-	Name           string      `json:"name,omitempty"`
-	Method         string      `json:"method,omitempty"`
-	Path           string      `json:"path,omitempty"`
-	Group          string      `json:"group,omitempty"`
-	PermissionCode string      `json:"permission_code,omitempty"`
-	Status         *int        `json:"status,omitempty"`
-	NeedAuth       *int        `json:"need_auth,omitempty"`
-	NeedAudit      *int        `json:"need_audit,omitempty"`
-	Routes         []routeFact `json:"routes,omitempty"`
-	ParentID       uint        `json:"parent_id,omitempty"`
-	ButtonName     string      `json:"button_name,omitempty"`
-	ButtonSort     int         `json:"button_sort,omitempty"`
+	APIID          uint           `json:"api_id,omitempty"`
+	APIIDs         []uint         `json:"api_ids,omitempty"`
+	Name           string         `json:"name,omitempty"`
+	Method         string         `json:"method,omitempty"`
+	Path           string         `json:"path,omitempty"`
+	Group          string         `json:"group,omitempty"`
+	PermissionCode string         `json:"permission_code,omitempty"`
+	Status         *int           `json:"status,omitempty"`
+	NeedAuth       *int           `json:"need_auth,omitempty"`
+	NeedAudit      *int           `json:"need_audit,omitempty"`
+	Routes         []routeFact    `json:"routes,omitempty"`
+	AlignItems     []AlignAPIItem `json:"align_items,omitempty"`
+	PruneItems     []PruneAPIItem `json:"prune_items,omitempty"`
+	ClearItems     []ClearAPIItem `json:"clear_items,omitempty"`
+	BlockedItems   []BlockedAPI   `json:"blocked_items,omitempty"`
+	ParentID       uint           `json:"parent_id,omitempty"`
+	ButtonName     string         `json:"button_name,omitempty"`
+	ButtonSort     int            `json:"button_sort,omitempty"`
 }
 
 type routeFact struct {
@@ -48,10 +54,16 @@ type routeFact struct {
 	RouteState            string `json:"route_state"`
 }
 
+type apiMenuBindingFact struct {
+	APIID uint        `json:"api_id"`
+	Menus []BoundMenu `json:"menus"`
+}
+
 type apiImpactFacts struct {
-	APIs        []apiImpactAPIFact `json:"apis,omitempty"`
-	RouteKeys   []string           `json:"route_keys,omitempty"`
-	RouteStates []string           `json:"route_states,omitempty"`
+	APIs         []apiImpactAPIFact   `json:"apis,omitempty"`
+	RouteKeys    []string             `json:"route_keys,omitempty"`
+	RouteStates  []string             `json:"route_states,omitempty"`
+	MenuBindings []apiMenuBindingFact `json:"menu_bindings,omitempty"`
 }
 
 type apiImpactAPIFact struct {
@@ -91,6 +103,10 @@ func (service *Service) buildImpactPlan(ctx context.Context, input ImpactPreview
 		return service.buildAPISyncPlan(ctx, input.SyncFacts)
 	case ImpactSyncPermissions:
 		return service.buildPermissionSyncPlan(ctx)
+	case ImpactAlignAPIs:
+		return service.buildAPIAlignPlan(ctx, input.APIIDs)
+	case ImpactPruneMetadataOnly:
+		return service.buildMetadataPrunePlan(ctx)
 	case ImpactGenerateMenuButton:
 		return service.buildButtonPlan(ctx, input)
 	default:
@@ -202,17 +218,81 @@ func (service *Service) buildAPISyncPlan(ctx context.Context, facts []RouteFact)
 }
 
 func (service *Service) buildPermissionSyncPlan(ctx context.Context) (configimpact.Plan, error) {
-	apis, _, err := service.core.repository.List(ctx, 0, -1, Filter{})
+	plan, err := service.collectPermSyncPlan(ctx)
 	if err != nil {
-		return configimpact.Plan{}, NewError(CodeInternalError, err)
+		return configimpact.Plan{}, err
 	}
-	ids := make([]uint, 0, len(apis))
-	for _, api := range apis {
-		if api.NeedAuth == 1 {
-			ids = append(ids, api.ID)
-		}
+	return configimpact.NewPlan(
+		string(ImpactSyncPermissions),
+		apiImpactTarget{ClearItems: plan.clearItems, BlockedItems: plan.blocked},
+		apiImpactFacts{
+			APIs:         apiImpactAPIFacts(plan.allAPIs),
+			RouteStates:  routeCatalogStates(plan.facts, plan.allAPIs),
+			MenuBindings: menuBindingFacts(plan.bindings),
+		},
+		configimpact.Summary{
+			AffectedAPIIDs:       plan.affectedIDs,
+			SkippedCount:         len(plan.blocked),
+			AccessVersionChange:  len(plan.affectedIDs) > 0,
+			RequiresConfirmation: len(plan.affectedIDs) > 0,
+		},
+	)
+}
+
+func (service *Service) buildAPIAlignPlan(ctx context.Context, requestedIDs []uint) (configimpact.Plan, error) {
+	plan, err := service.collectAlignCandidates(ctx, requestedIDs)
+	if err != nil {
+		return configimpact.Plan{}, err
 	}
-	return configimpact.NewPlan(string(ImpactSyncPermissions), apiImpactTarget{}, apiImpactFacts{APIs: apiImpactAPIFacts(apis)}, configimpact.Summary{AffectedAPIIDs: ids, AccessVersionChange: len(ids) > 0, RequiresConfirmation: len(ids) > 0})
+	affectedIDs := make([]uint, 0, len(plan.targets))
+	for _, target := range plan.targets {
+		affectedIDs = append(affectedIDs, target.API.ID)
+	}
+	conflicts := 0
+	skipped := len(plan.blocked)
+	if plan.singleExplicit && len(plan.blocked) > 0 {
+		conflicts = len(plan.blocked)
+		skipped = 0
+	}
+	return configimpact.NewPlan(
+		string(ImpactAlignAPIs),
+		apiImpactTarget{APIIDs: plan.requestedIDs, AlignItems: plan.alignItems, BlockedItems: plan.blocked},
+		apiImpactFacts{
+			APIs:         apiImpactAPIFacts(plan.consideredAPIs),
+			RouteStates:  routeCatalogStates(plan.facts, plan.consideredAPIs),
+			MenuBindings: menuBindingFacts(plan.bindings),
+		},
+		configimpact.Summary{
+			AffectedAPIIDs:       affectedIDs,
+			AffectedMenuIDs:      plan.affectedMenuIDs,
+			SkippedCount:         skipped,
+			ConflictCount:        conflicts,
+			AccessVersionChange:  len(affectedIDs) > 0,
+			RequiresConfirmation: len(affectedIDs) > 0,
+		},
+	)
+}
+
+func (service *Service) buildMetadataPrunePlan(ctx context.Context) (configimpact.Plan, error) {
+	plan, err := service.collectPruneCandidates(ctx)
+	if err != nil {
+		return configimpact.Plan{}, err
+	}
+	return configimpact.NewPlan(
+		string(ImpactPruneMetadataOnly),
+		apiImpactTarget{PruneItems: plan.pruneItems, BlockedItems: plan.blocked},
+		apiImpactFacts{
+			APIs:         apiImpactAPIFacts(plan.metadataOnly),
+			RouteStates:  routeCatalogStates(plan.facts, plan.metadataOnly),
+			MenuBindings: menuBindingFacts(plan.bindings),
+		},
+		configimpact.Summary{
+			AffectedAPIIDs:       plan.executableIDs,
+			SkippedCount:         len(plan.blocked),
+			AccessVersionChange:  len(plan.executableIDs) > 0,
+			RequiresConfirmation: len(plan.executableIDs) > 0,
+		},
+	)
 }
 
 func (service *Service) buildButtonPlan(ctx context.Context, input ImpactPreviewInput) (configimpact.Plan, error) {

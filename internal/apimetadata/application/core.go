@@ -260,6 +260,10 @@ func (core *Core) Delete(ctx context.Context, id uint) error {
 	return core.DeleteWithGuard(ctx, id, nil)
 }
 
+func (core *Core) DeleteMany(ctx context.Context, ids []uint) error {
+	return core.repository.DeleteMany(ctx, ids)
+}
+
 func (core *Core) DeleteWithGuard(ctx context.Context, id uint, guard func(context.Context) error) error {
 	return core.transactions.Run(ctx, func(transactionContext context.Context) error {
 		if _, err := core.Lock(transactionContext, id); err != nil {

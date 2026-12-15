@@ -252,4 +252,105 @@ describe('API management page', () => {
     expect(sync?.body).toEqual({ expected_fingerprint: fingerprint });
     expect(container.textContent).toContain('服务器创建 2 条 API Metadata');
   });
+
+  it('shows catalog expectations on access_mismatch and aligns a single API after preview', async () => {
+    const mismatchApi = {
+      ...apiRecord,
+      need_auth: 1,
+      permission_code: 'stale.users.get',
+      expected_need_auth: 0,
+      expected_permission_code: '',
+    };
+    const alignedApi = { ...mismatchApi, need_auth: 0, permission_code: '', route_state: 'matched' as const };
+    let aligned = false;
+    routes['/api/admin/apis'] = () => envelope({ list: [aligned ? alignedApi : mismatchApi], total: 1, page: 1, size: 10 });
+    routes['/api/admin/apis/7'] = () => envelope(aligned ? alignedApi : mismatchApi);
+    routes['/api/admin/apis/impact-preview'] = () => envelope({
+      operation: 'align',
+      normalized_target: {
+        api_ids: [7],
+        align_items: [{
+          api_id: 7,
+          method: 'GET',
+          path: '/api/admin/users',
+          current_need_auth: 1,
+          expected_need_auth: 0,
+          current_permission_code: 'stale.users.get',
+          expected_permission_code: '',
+        }],
+      },
+      preview_fingerprint: fingerprint,
+      summary: { affected_api_ids: [7], affected_role_count: 1, affected_user_count: 1, access_version_change: true, requires_confirmation: true },
+    });
+    routes['/api/admin/apis/align'] = () => {
+      aligned = true;
+      return envelope({ aligned: [alignedApi], count: 1, reclaimed_permissions: ['stale.users.get'] });
+    };
+
+    await mount('/apis');
+    await click(button('List users'));
+    expect(container.textContent).toContain('Catalog 期望');
+    expect(container.textContent).toContain('公开接口');
+    expect(container.textContent).toContain('无（空）');
+
+    await click(button('按 Catalog 对齐'));
+    expect(calls.find(call => call.path === '/api/admin/apis/impact-preview')?.body).toEqual({ operation: 'align', candidate: { api_ids: [7] } });
+    expect(dialog()?.textContent).toContain('待按 Catalog 对齐（1 项）');
+    await click(button('确认提交'));
+    expect(calls.find(call => call.path === '/api/admin/apis/align')?.body).toEqual({ api_ids: [7], expected_fingerprint: fingerprint });
+  });
+
+  it('blocks single align submission when menu bindings exist and supports partial batch prune', async () => {
+    const boundApi = { ...apiRecord, expected_need_auth: 1, expected_permission_code: '' };
+    routes['/api/admin/apis'] = () => envelope({ list: [boundApi], total: 1, page: 1, size: 10 });
+    routes['/api/admin/apis/7'] = () => envelope(boundApi);
+    routes['/api/admin/apis/impact-preview'] = call => {
+      const body = call.body as { operation: string };
+      if (body.operation === 'align') {
+        return envelope({
+          operation: 'align',
+          normalized_target: {
+            api_ids: [7],
+            blocked_items: [{ api_id: 7, method: 'GET', path: '/api/admin/users', menus: [{ id: 10, name: 'Users Button' }] }],
+          },
+          preview_fingerprint: fingerprint,
+          summary: { affected_api_ids: [], affected_role_count: 0, affected_user_count: 0, access_version_change: false, requires_confirmation: false, conflict_count: 1 },
+        });
+      }
+      return envelope({
+        operation: 'prune-metadata-only',
+        normalized_target: {
+          prune_items: [{ api_id: 19, method: 'GET', path: '/api/legacy/old', permission_code: 'legacy.old' }],
+          blocked_items: [{ api_id: 20, method: 'POST', path: '/api/legacy/bound', menus: [{ id: 12, name: 'Legacy Menu' }] }],
+        },
+        preview_fingerprint: fingerprint,
+        summary: { affected_api_ids: [19], affected_role_count: 1, affected_user_count: 1, access_version_change: true, requires_confirmation: true, skipped_count: 1 },
+      });
+    };
+    routes['/api/admin/apis/prune-metadata-only'] = () => envelope({
+      deleted_ids: [19],
+      deleted_count: 1,
+      reclaimed_permissions: ['legacy.old'],
+      blocked: [{ api_id: 20, method: 'POST', path: '/api/legacy/bound', menus: [{ id: 12, name: 'Legacy Menu' }] }],
+    });
+
+    await mount('/apis');
+    await click(button('List users'));
+    await click(button('按 Catalog 对齐'));
+    expect(dialog()?.textContent).toContain('#10 Users Button');
+    const confirmAlign = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(item => item.textContent === '确认提交')!;
+    expect(confirmAlign.disabled).toBe(true);
+    await click(button('取消'));
+
+    await click(button('预览清理仅 Metadata'));
+    expect(dialog()?.textContent).toContain('待硬删除仅 Metadata 接口（1 项）');
+    expect(dialog()?.textContent).toContain('#12 Legacy Menu');
+    const confirmPrune = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(item => item.textContent === '确认提交')!;
+    expect(confirmPrune.disabled).toBe(false);
+    await click(confirmPrune);
+    expect(calls.find(call => call.path === '/api/admin/apis/prune-metadata-only')?.body).toEqual({ expected_fingerprint: fingerprint });
+    expect(container.textContent).toContain('硬删除 1 条仅 Metadata 接口');
+    expect(container.textContent).toContain('回收 1 个孤立权限');
+    expect(container.textContent).toContain('保留 1 条菜单绑定阻塞项');
+  });
 });

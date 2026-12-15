@@ -15,6 +15,7 @@ import (
 	"admin/internal/identity"
 	"admin/internal/navigation"
 	"admin/internal/organization"
+	"admin/internal/routecatalog"
 	"admin/testsupport/testutil"
 
 	"gorm.io/gorm"
@@ -26,6 +27,7 @@ type atomicSyncFixture struct {
 	db            *gorm.DB
 	composition   navigationComposition
 	authorization *authapplication.Service
+	routeSource   *catalogRouteSource
 }
 
 func newAtomicSyncFixture(t *testing.T) atomicSyncFixture {
@@ -42,9 +44,10 @@ func newAtomicSyncFixture(t *testing.T) atomicSyncFixture {
 	resources := Resources{DB: db}
 	users := newIdentityCore(resources)
 	authorization := newAuthorizationService(resources, users.directory, users.repository)
+	routeSource := &catalogRouteSource{}
 	return atomicSyncFixture{
-		db: db, authorization: authorization,
-		composition: newNavigationComposition(resources, authorization, nil, users.directory),
+		db: db, authorization: authorization, routeSource: routeSource,
+		composition: newNavigationComposition(resources, authorization, routeSource, users.directory),
 	}
 }
 
@@ -54,7 +57,7 @@ func atomicSyncCreate(t *testing.T, db *gorm.DB, records any) {
 		t.Fatalf("create atomic sync fixture %T: %v", records, err)
 	}
 }
-func syncPermissionsWithPreview(t *testing.T, fixture atomicSyncFixture) ([]string, int, error) {
+func syncPermissionsWithPreview(t *testing.T, fixture atomicSyncFixture) (apiapplication.PermSyncResult, error) {
 	t.Helper()
 	preview, err := fixture.composition.APIService.PreviewImpact(context.Background(), apiapplication.ImpactPreviewInput{Operation: apiapplication.ImpactSyncPermissions})
 	if err != nil {
@@ -87,16 +90,24 @@ func TestAPIPermissionSyncCommitsAccurateMixedResults(t *testing.T) {
 	if err := fixture.db.Model(&apigorm.API{}).Where("id = ?", 11).Update("need_auth", 0).Error; err != nil {
 		t.Fatalf("mark public API: %v", err)
 	}
+	fixture.routeSource.Set([]routecatalog.Descriptor{
+		{Method: "GET", Path: "/api/atomic/public", Access: routecatalog.Public},
+		{Method: "GET", Path: "/api/atomic/existing", Access: routecatalog.PermissionControlled, DefaultPermissionCode: "atomic.existing"},
+		{Method: "GET", Path: "/api/atomic/generated", Access: routecatalog.PermissionControlled},
+		{Method: "GET", Path: "/api/atomic/shared", Access: routecatalog.PermissionControlled, DefaultPermissionCode: "atomic.shared"},
+		{Method: "POST", Path: "/api/atomic/shared", Access: routecatalog.PermissionControlled, DefaultPermissionCode: "atomic.shared"},
+		{Method: "GET", Path: "/api/atomic/restored", Access: routecatalog.PermissionControlled, DefaultPermissionCode: "atomic.restored"},
+	})
 
-	created, updated, err := syncPermissionsWithPreview(t, fixture)
+	result, err := syncPermissionsWithPreview(t, fixture)
 	if err != nil {
 		t.Fatalf("SyncPermissions: %v", err)
 	}
 	// The generated code is created inside ChangeAPIPermissionCode, not its
 	// following EnsureAPIPermission. Shared explicit codes count only once;
 	// restoring an existing soft-deleted row does not count as creation.
-	if want := []string{"atomic.generated.get", "atomic.shared"}; !reflect.DeepEqual(created, want) || updated != 1 {
-		t.Fatalf("sync results = (%v, %d), want (%v, 1)", created, updated, want)
+	if want := []string{"atomic.generated.get", "atomic.shared"}; !reflect.DeepEqual(result.Created, want) || result.Updated != 1 {
+		t.Fatalf("sync results = (%v, %d), want (%v, 1)", result.Created, result.Updated, want)
 	}
 	facts := atomicSyncFacts(t, fixture.db)
 	wantAPIs := []atomicSyncAPIFact{
@@ -123,9 +134,9 @@ func TestAPIPermissionSyncCommitsAccurateMixedResults(t *testing.T) {
 		t.Fatalf("permission-only sync invented affected users: %#v", facts.Versions)
 	}
 
-	created, updated, err = syncPermissionsWithPreview(t, fixture)
-	if err != nil || len(created) != 0 || updated != 0 {
-		t.Fatalf("repeat sync = (%v, %d, %v), want no changes", created, updated, err)
+	result, err = syncPermissionsWithPreview(t, fixture)
+	if err != nil || len(result.Created) != 0 || result.Updated != 0 {
+		t.Fatalf("repeat sync = (%v, %d, %v), want no changes", result.Created, result.Updated, err)
 	}
 	if after := atomicSyncFacts(t, fixture.db); !reflect.DeepEqual(facts, after) {
 		t.Fatalf("repeat sync changed committed facts: before=%#v after=%#v", facts, after)
@@ -183,6 +194,12 @@ func newAtomicSyncGraphFixture(t *testing.T, sharedMenu, grantFirstCode bool) at
 		atomicSyncCreate(t, fixture.db, &authgorm.Permission{Model: gorm.Model{ID: 74}, Name: "First existing grant", Code: "atomic.first.get"})
 		atomicSyncCreate(t, fixture.db, &authgorm.RolePermission{RoleID: 41, PermissionID: 74})
 	}
+	fixture.routeSource.Set([]routecatalog.Descriptor{
+		{Method: "GET", Path: "/api/atomic/first", Access: routecatalog.PermissionControlled},
+		{Method: "GET", Path: "/api/atomic/second", Access: routecatalog.PermissionControlled},
+		{Method: "POST", Path: "/api/atomic/first-linked", Access: routecatalog.PermissionControlled, DefaultPermissionCode: "atomic.linked.first"},
+		{Method: "POST", Path: "/api/atomic/second-linked", Access: routecatalog.PermissionControlled, DefaultPermissionCode: "atomic.linked.second"},
+	})
 	return fixture
 }
 
@@ -200,9 +217,9 @@ func TestAPIPermissionSyncKeepsPerAPIInvalidationAndCountsFinalPermissions(t *te
 		t.Run(test.name, func(t *testing.T) {
 			fixture := newAtomicSyncGraphFixture(t, test.sharedMenu, test.grantFirst)
 			before := atomicSyncFacts(t, fixture.db)
-			created, updated, err := syncPermissionsWithPreview(t, fixture)
-			if err != nil || !reflect.DeepEqual(created, test.created) || updated != 2 {
-				t.Fatalf("sync = (%v, %d, %v), want (%v, 2, nil)", created, updated, err, test.created)
+			result, err := syncPermissionsWithPreview(t, fixture)
+			if err != nil || !reflect.DeepEqual(result.Created, test.created) || result.Updated != 2 {
+				t.Fatalf("sync = (%v, %d, %v), want (%v, 2, nil)", result.Created, result.Updated, err, test.created)
 			}
 			after := atomicSyncFacts(t, fixture.db)
 			wantVersions := []atomicSyncVersionFact{{UserID: 51, Version: 12}, {UserID: 52, Version: 3}, {UserID: 53, Version: 20}}
@@ -281,7 +298,7 @@ func TestAPIPermissionSyncRollsBackWholeRequestOnTerminalSecondChange(t *testing
 			if err := fixture.db.Exec(statement).Error; err != nil {
 				t.Fatalf("install failure trigger: %v", err)
 			}
-			created, updated, err := syncPermissionsWithPreview(t, fixture)
+			result, err := syncPermissionsWithPreview(t, fixture)
 			if err == nil {
 				t.Fatal("SyncPermissions succeeded despite terminal database failure")
 			}
@@ -295,8 +312,8 @@ func TestAPIPermissionSyncRollsBackWholeRequestOnTerminalSecondChange(t *testing
 			if !foundInjectedError {
 				t.Fatalf("sync failed before reaching the intended database position: %v", err)
 			}
-			if created != nil || updated != 0 {
-				t.Fatalf("failed request published partial statistics: created=%v updated=%d", created, updated)
+			if result.Created != nil || result.Updated != 0 || result.Cleared != 0 {
+				t.Fatalf("failed request published partial statistics: %#v", result)
 			}
 			if after := atomicSyncFacts(t, fixture.db); !reflect.DeepEqual(before, after) {
 				t.Fatalf("failed request persisted partial facts:\nbefore=%#v\nafter=%#v", before, after)

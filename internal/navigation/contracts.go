@@ -24,7 +24,7 @@ type Authorization interface {
 	LockPermission(context.Context, string) (PermissionRef, bool, error)
 	EnsurePermission(context.Context, PermissionSeed) (PermissionRef, bool, error)
 	MergePermissionRoles(context.Context, uint, uint) error
-	PermissionUsedByRoles(context.Context, uint) (bool, error)
+	PermRoleUsage(context.Context, uint) (PermRoleRef, error)
 	DeletePermission(context.Context, uint) error
 	LockAccessVersions(context.Context, []uint) error
 	IncrementAccessVersions(context.Context, []uint) error

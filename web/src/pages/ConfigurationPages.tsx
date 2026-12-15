@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { encodeApiListQuery, parseApiListQuery, parseMenuSelectionQuery, updateMenuSelectionQuery, type ApiListQueryState } from '@/lib/management-query';
-import type { ApiGroupOption, ApiMetadata, ApiPermissionSyncResult, ApiSyncResult, Menu, MenuSyncItem, MenuType, RouteState } from '@/lib/models';
+import type { ApiAlignResult, ApiGroupOption, ApiImpactTargetDetails, ApiMetadata, ApiPermissionSyncResult, ApiPruneResult, ApiSyncResult, ImpactPreview, Menu, MenuSyncItem, MenuType, RouteState } from '@/lib/models';
 import { managementMenuRoutes } from '@/lib/navigation';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -328,10 +328,50 @@ function apiFormValue(source: ApiMetadata): ApiFormValue {
 
 const routeStateNotes: Record<RouteState, string> = {
   matched: 'Metadata 与 Route Catalog 的认证要求和权限码一致。',
-  metadata_only: 'Route Catalog 中没有对应路由，只保留 Metadata 供人工核对；页面不会自动修复。',
+  metadata_only: 'Route Catalog 中没有对应路由，只保留 Metadata 供人工核对；可通过详情删除或批量清理无菜单绑定项。',
   catalog_only: 'Route Catalog 中存在路由但没有 Metadata；执行路由同步会新增记录。',
-  access_mismatch: 'NeedAuth 或权限码与 Route Catalog 期望不一致；只读字段不会被页面修改，请核对后执行权限同步或人工处理。',
+  access_mismatch: 'NeedAuth 或权限码与 Route Catalog 期望不一致；请对照下方 Catalog 期望值，使用「按 Catalog 对齐」或「权限同步」执行受控修复。',
 };
+
+function needAuthLabel(value: number): string {
+  return value === 1 ? '需要认证' : '公开接口';
+}
+
+function previewBlockedItems(preview: ImpactPreview | null) {
+  if (!preview || !preview.normalized_target || typeof preview.normalized_target !== 'object') return [];
+  return (preview.normalized_target as ApiImpactTargetDetails).blocked_items ?? [];
+}
+
+function alignBlockedReason(preview: ImpactPreview | null, single = false): string {
+  if (!preview) return '';
+  const executable = preview.summary.affected_api_ids?.length ?? 0;
+  const blocked = previewBlockedItems(preview);
+  if (single && blocked.length > 0) return '该接口存在菜单绑定，无法清空权限码。请先在菜单管理解除绑定后再对齐。';
+  if (executable === 0) {
+    if (blocked.length > 0) return '当前无可执行项：全部授权漂移接口均因菜单绑定被阻塞，请先到菜单管理解绑。';
+    return '当前没有需要按 Route Catalog 对齐的授权漂移接口。';
+  }
+  return '';
+}
+
+function pruneBlockedReason(preview: ImpactPreview | null): string {
+  if (!preview) return '';
+  const executable = preview.summary.affected_api_ids?.length ?? 0;
+  const blocked = previewBlockedItems(preview);
+  if (executable === 0) {
+    if (blocked.length > 0) return '当前无可执行项：全部仅 Metadata 接口均被菜单绑定阻塞，请先到菜单管理解绑。';
+    return '当前没有可清理的仅 Metadata 接口。';
+  }
+  return '';
+}
+
+function permSyncBlockedReason(preview: ImpactPreview | null): string {
+  if (!preview) return '';
+  const executable = preview.summary.affected_api_ids?.length ?? 0;
+  const blocked = previewBlockedItems(preview);
+  if (executable === 0 && blocked.length > 0) return '当前无可执行项：残留污染接口均因菜单绑定被阻塞，请先到菜单管理解绑。';
+  return '';
+}
 
 function ApiDetailPanel({ apiId, onChanged, onDeleted }: { apiId: number; onChanged: () => void; onDeleted: () => void }) {
   const card = useRef<HTMLDivElement>(null);
@@ -350,6 +390,10 @@ function ApiDetailPanel({ apiId, onChanged, onDeleted }: { apiId: number; onChan
   const buttonMutation = useImpactMutation<{ api_id: number; parent_id: number; name: string; sort: number }, Menu>(
     candidate => api.apis.preview({ operation: 'generate-menu-button', candidate }),
     (candidate, fingerprint) => api.apis.generateMenuButton(candidate.api_id, { parent_id: candidate.parent_id, name: candidate.name, sort: candidate.sort, expected_fingerprint: fingerprint }),
+  );
+  const alignMutation = useImpactMutation<{ api_ids: number[] }, ApiAlignResult>(
+    candidate => api.apis.preview({ operation: 'align', candidate }),
+    (candidate, fingerprint) => api.apis.align({ api_ids: candidate.api_ids, expected_fingerprint: fingerprint }),
   );
   useEffect(() => {
     if (!detail.data) return;
@@ -376,11 +420,17 @@ function ApiDetailPanel({ apiId, onChanged, onDeleted }: { apiId: number; onChan
     setButtonForm(null);
     onChanged();
   }, [buttonMutation.state.phase]);
+  useEffect(() => {
+    if (alignMutation.state.phase !== 'success') return;
+    detail.reload();
+    onChanged();
+    alignMutation.reset();
+  }, [alignMutation.state.phase]);
   if (detail.loading) return <Card className="mg-panel"><ResourceState loading error={null} reload={detail.reload} /></Card>;
   if (detail.error || !detail.data || !form) return <Card className="mg-panel"><ResourceState loading={false} error={detail.error} reload={detail.reload} /></Card>;
   const source = detail.data;
   const current = form;
-  const busy = [updateMutation.state.phase, deleteMutation.state.phase, buttonMutation.state.phase].some(phase => phase === 'previewing' || phase === 'submitting');
+  const busy = [updateMutation.state.phase, deleteMutation.state.phase, buttonMutation.state.phase, alignMutation.state.phase].some(phase => phase === 'previewing' || phase === 'submitting');
   const dirty = JSON.stringify(current) !== JSON.stringify(apiFormValue(source));
   const set = <K extends keyof ApiFormValue>(key: K, value: ApiFormValue[K]) => setForm({ ...current, [key]: value });
   const submitUpdate = () => {
@@ -394,8 +444,13 @@ function ApiDetailPanel({ apiId, onChanged, onDeleted }: { apiId: number; onChan
     <dl className="mg-detail-list">
       <li><strong>API ID</strong><code>{source.id}</code></li>
       <li><strong>Method / Path</strong><code>{source.method} {source.path}</code><small className="mg-hint">路由事实只读，来自 Route Catalog。</small></li>
-      <li><strong>NeedAuth</strong><span>{source.need_auth === 1 ? '需要认证' : '公开接口'}</span><small className="mg-hint">只读；访问策略变更必须经 Route Catalog 与部署。</small></li>
+      <li><strong>NeedAuth</strong><span>{needAuthLabel(source.need_auth)}</span><small className="mg-hint">只读；访问策略变更必须经 Route Catalog 与部署。</small></li>
       <li><strong>RouteState</strong>{routeStateTag(source.route_state)}<small className="mg-hint">{source.route_state ? routeStateNotes[source.route_state] : '未计算'}</small></li>
+      {source.route_state === 'access_mismatch' && source.expected_need_auth !== undefined && <li>
+        <strong>Catalog 期望</strong>
+        <span>NeedAuth：{needAuthLabel(source.expected_need_auth)}（当前：{needAuthLabel(source.need_auth)}） · 权限码：{source.expected_permission_code || '无（空）'}（当前：{source.permission_code || '无（空）'}）</span>
+        <small className="mg-hint">只读诊断对照；点击下方「按 Catalog 对齐」可先预览并原子对齐。</small>
+      </li>}
     </dl>
     <fieldset disabled={busy} className="mg-fieldset"><legend className="sr-only">接口元数据</legend><div className="mg-form-grid">
       <label>名称<Input value={form.name} maxLength={100} onChange={event => set('name', event.target.value)} /></label>
@@ -406,9 +461,10 @@ function ApiDetailPanel({ apiId, onChanged, onDeleted }: { apiId: number; onChan
       <label>状态<select value={form.status} onChange={event => set('status', Number(event.target.value))}><option value={1}>已启用</option><option value={0}>已停用</option></select></label>
       <label>审计<select value={form.need_audit} onChange={event => set('need_audit', Number(event.target.value))}><option value={1}>需要审计</option><option value={0}>无需审计</option></select></label>
     </div></fieldset>
-    <ErrorNotice error={updateMutation.state.error} />{validationMessage && <div className="mg-error" role="alert"><p>{validationMessage}</p></div>}
+    <ErrorNotice error={updateMutation.state.error || alignMutation.state.error} />{validationMessage && <div className="mg-error" role="alert"><p>{validationMessage}</p></div>}
     <div className="mg-edit-footer"><Button variant="outline" disabled={busy} onClick={() => setForm(apiFormValue(source))}>还原草稿</Button><Button disabled={busy || !dirty} onClick={submitUpdate}>预览并保存</Button></div>
     <div className="mg-detail-actions">
+      {source.route_state === 'access_mismatch' && <Button disabled={busy} onClick={() => void alignMutation.prepare({ api_ids: [source.id] })}>按 Catalog 对齐</Button>}
       <Button variant="outline" disabled={busy} onClick={() => void deleteMutation.prepare({ api_id: source.id })}>预览删除</Button>
       <Button variant="outline" disabled={busy} onClick={() => setButtonForm(buttonForm ? null : { parent_id: 0, name: source.name, sort: 0 })}>生成按钮菜单</Button>
     </div>
@@ -416,6 +472,7 @@ function ApiDetailPanel({ apiId, onChanged, onDeleted }: { apiId: number; onChan
     <ImpactPreviewDialog open={updateMutation.state.phase === 'awaiting_confirmation' || updateMutation.state.phase === 'submitting'} onOpenChange={open => { if (!open) updateMutation.reset(); }} preview={updateMutation.state.preview} title="确认保存接口元数据" onConfirm={() => void updateMutation.confirm()} busy={updateMutation.state.phase === 'submitting'} />
     <ImpactPreviewDialog open={deleteMutation.state.phase === 'awaiting_confirmation' || deleteMutation.state.phase === 'submitting'} onOpenChange={open => { if (!open) deleteMutation.reset(); }} preview={deleteMutation.state.preview} title="确认删除接口 Metadata" onConfirm={() => void deleteMutation.confirm()} busy={deleteMutation.state.phase === 'submitting'} />
     <ImpactPreviewDialog open={buttonMutation.state.phase === 'awaiting_confirmation' || buttonMutation.state.phase === 'submitting'} onOpenChange={open => { if (!open) buttonMutation.reset(); }} preview={buttonMutation.state.preview} title="确认生成按钮菜单" onConfirm={() => void buttonMutation.confirm()} busy={buttonMutation.state.phase === 'submitting'} />
+    <ImpactPreviewDialog open={alignMutation.state.phase === 'awaiting_confirmation' || alignMutation.state.phase === 'submitting'} onOpenChange={open => { if (!open) alignMutation.reset(); }} preview={alignMutation.state.preview} title="确认按 Route Catalog 对齐接口" onConfirm={() => void alignMutation.confirm()} busy={alignMutation.state.phase === 'submitting'} blockedReason={alignBlockedReason(alignMutation.state.preview, true)} />
   </Card>;
 }
 
@@ -444,6 +501,14 @@ function ApiSyncPanel({ onChanged }: { onChanged: () => void }) {
     candidate => api.apis.preview({ operation: 'sync-permissions', candidate }),
     (_candidate, fingerprint) => api.apis.syncPermissions({ expected_fingerprint: fingerprint }),
   );
+  const alignMutation = useImpactMutation<Record<string, never>, ApiAlignResult>(
+    candidate => api.apis.preview({ operation: 'align', candidate }),
+    (_candidate, fingerprint) => api.apis.align({ expected_fingerprint: fingerprint }),
+  );
+  const pruneMutation = useImpactMutation<Record<string, never>, ApiPruneResult>(
+    candidate => api.apis.preview({ operation: 'prune-metadata-only', candidate }),
+    (_candidate, fingerprint) => api.apis.pruneMetadataOnly({ expected_fingerprint: fingerprint }),
+  );
   useEffect(() => {
     if (syncMutation.state.phase !== 'success') return;
     setMessage(`路由同步完成：服务器创建 ${syncMutation.state.result?.count ?? 0} 条 API Metadata。`);
@@ -452,17 +517,55 @@ function ApiSyncPanel({ onChanged }: { onChanged: () => void }) {
   }, [syncMutation.state.phase]);
   useEffect(() => {
     if (permissionMutation.state.phase !== 'success') return;
-    setMessage(`权限同步完成：创建 ${permissionMutation.state.result?.created_count ?? 0} 个权限，更新 ${permissionMutation.state.result?.updated_api ?? 0} 条 API。`);
+    const res = permissionMutation.state.result;
+    const parts = [
+      `创建 ${res?.created_count ?? 0} 个权限`,
+      `补齐 ${res?.updated_api ?? 0} 条 API`,
+    ];
+    if (res?.cleared_api) parts.push(`清空 ${res.cleared_api} 条历史污染权限码`);
+    if (res?.reclaimed_permissions?.length) parts.push(`回收 ${res.reclaimed_permissions.length} 个孤立权限`);
+    if (res?.blocked?.length) parts.push(`跳过 ${res.blocked.length} 条菜单绑定阻塞项`);
+    setMessage(`权限同步完成：${parts.join('，')}。`);
     permissionMutation.reset();
     onChanged();
   }, [permissionMutation.state.phase]);
-  const busy = [syncMutation.state.phase, permissionMutation.state.phase].some(phase => phase === 'previewing' || phase === 'submitting');
+  useEffect(() => {
+    if (alignMutation.state.phase !== 'success') return;
+    const res = alignMutation.state.result;
+    const parts = [`对齐 ${res?.count ?? 0} 条接口`];
+    if (res?.reclaimed_permissions?.length) parts.push(`回收 ${res.reclaimed_permissions.length} 个孤立权限`);
+    if (res?.blocked?.length) parts.push(`跳过 ${res.blocked.length} 条菜单绑定阻塞项`);
+    setMessage(`批量对齐完成：${parts.join('，')}。`);
+    alignMutation.reset();
+    onChanged();
+  }, [alignMutation.state.phase]);
+  useEffect(() => {
+    if (pruneMutation.state.phase !== 'success') return;
+    const res = pruneMutation.state.result;
+    const parts = [`硬删除 ${res?.deleted_count ?? 0} 条仅 Metadata 接口`];
+    if (res?.reclaimed_permissions?.length) parts.push(`回收 ${res.reclaimed_permissions.length} 个孤立权限`);
+    if (res?.blocked?.length) parts.push(`保留 ${res.blocked.length} 条菜单绑定阻塞项`);
+    setMessage(`废弃清理完成：${parts.join('，')}。`);
+    pruneMutation.reset();
+    onChanged();
+  }, [pruneMutation.state.phase]);
+  const busy = [syncMutation.state.phase, permissionMutation.state.phase, alignMutation.state.phase, pruneMutation.state.phase].some(phase => phase === 'previewing' || phase === 'submitting');
   return <Card className="mg-panel">
-    <div className="mg-card-head"><div><h2>Route Catalog 同步</h2><p className="mg-hint">预览与提交都由服务器读取同一 Route Catalog；页面不提交路由事实。</p></div><div className="mg-detail-actions"><Button variant="outline" disabled={busy} onClick={() => { setMessage(''); void syncMutation.prepare({}); }}>预览路由同步</Button><Button variant="outline" disabled={busy} onClick={() => { setMessage(''); void permissionMutation.prepare({}); }}>预览权限同步</Button></div></div>
+    <div className="mg-card-head">
+      <div><h2>Route Catalog 同步与漂移治理</h2><p className="mg-hint">预览与提交都由服务器读取同一 Route Catalog；页面不提交路由事实。</p></div>
+      <div className="mg-detail-actions">
+        <Button variant="outline" disabled={busy} onClick={() => { setMessage(''); void syncMutation.prepare({}); }}>预览路由同步</Button>
+        <Button variant="outline" disabled={busy} onClick={() => { setMessage(''); void permissionMutation.prepare({}); }}>预览权限同步</Button>
+        <Button variant="outline" disabled={busy} onClick={() => { setMessage(''); void alignMutation.prepare({}); }}>预览批量对齐</Button>
+        <Button variant="outline" disabled={busy} onClick={() => { setMessage(''); void pruneMutation.prepare({}); }}>预览清理仅 Metadata</Button>
+      </div>
+    </div>
     {message && <p className="mg-success" role="status">{message}</p>}
-    <ErrorNotice error={syncMutation.state.error || permissionMutation.state.error} />
+    <ErrorNotice error={syncMutation.state.error || permissionMutation.state.error || alignMutation.state.error || pruneMutation.state.error} />
     <ImpactPreviewDialog open={syncMutation.state.phase === 'awaiting_confirmation' || syncMutation.state.phase === 'submitting'} onOpenChange={open => { if (!open) syncMutation.reset(); }} preview={syncMutation.state.preview} title="确认同步 API 路由" onConfirm={() => void syncMutation.confirm()} busy={syncMutation.state.phase === 'submitting'} />
-    <ImpactPreviewDialog open={permissionMutation.state.phase === 'awaiting_confirmation' || permissionMutation.state.phase === 'submitting'} onOpenChange={open => { if (!open) permissionMutation.reset(); }} preview={permissionMutation.state.preview} title="确认同步 API 权限" onConfirm={() => void permissionMutation.confirm()} busy={permissionMutation.state.phase === 'submitting'} />
+    <ImpactPreviewDialog open={permissionMutation.state.phase === 'awaiting_confirmation' || permissionMutation.state.phase === 'submitting'} onOpenChange={open => { if (!open) permissionMutation.reset(); }} preview={permissionMutation.state.preview} title="确认同步 API 权限" onConfirm={() => void permissionMutation.confirm()} busy={permissionMutation.state.phase === 'submitting'} blockedReason={permSyncBlockedReason(permissionMutation.state.preview)} />
+    <ImpactPreviewDialog open={alignMutation.state.phase === 'awaiting_confirmation' || alignMutation.state.phase === 'submitting'} onOpenChange={open => { if (!open) alignMutation.reset(); }} preview={alignMutation.state.preview} title="确认批量按 Route Catalog 对齐" onConfirm={() => void alignMutation.confirm()} busy={alignMutation.state.phase === 'submitting'} blockedReason={alignBlockedReason(alignMutation.state.preview, false)} />
+    <ImpactPreviewDialog open={pruneMutation.state.phase === 'awaiting_confirmation' || pruneMutation.state.phase === 'submitting'} onOpenChange={open => { if (!open) pruneMutation.reset(); }} preview={pruneMutation.state.preview} title="确认批量清理仅 Metadata 接口" onConfirm={() => void pruneMutation.confirm()} busy={pruneMutation.state.phase === 'submitting'} blockedReason={pruneBlockedReason(pruneMutation.state.preview)} />
   </Card>;
 }
 

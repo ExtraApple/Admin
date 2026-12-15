@@ -83,8 +83,25 @@ type APIRecord struct {
 // APIPermissionSyncTarget preserves the API sync's original business order and
 // resolved code while Navigation prepares the whole request's lock targets.
 type APIPermissionSyncTarget struct {
-	API  APIRecord
-	Code string
+	API   APIRecord
+	Code  string
+	Clear bool
+}
+
+type APIAlignTarget struct {
+	API            APIRecord
+	NeedAuth       int
+	PermissionCode string
+}
+
+type MenuRef struct {
+	ID   uint
+	Name string
+}
+
+type PermRoleRef struct {
+	AnyRole      bool
+	NonProtected bool
 }
 
 type RoleMenuAssignment struct {

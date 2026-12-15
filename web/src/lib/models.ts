@@ -33,7 +33,7 @@ export interface AuditLogQueryState {
 export type MenuType = 1 | 2 | 3;
 export type RouteState = 'matched' | 'metadata_only' | 'catalog_only' | 'access_mismatch';
 export type MenuImpactOperation = 'create' | 'update' | 'delete' | 'bind-apis' | 'clear-apis' | 'sync';
-export type ApiImpactOperation = 'update' | 'delete' | 'sync' | 'sync-permissions' | 'generate-menu-button';
+export type ApiImpactOperation = 'update' | 'delete' | 'sync' | 'sync-permissions' | 'align' | 'prune-metadata-only' | 'generate-menu-button';
 export type ManagementConflictCode = 'NAV_CONFLICT' | 'API_META_CONFLICT';
 export interface ImpactSummary {
   affected_menu_ids?: number[];
@@ -75,6 +75,49 @@ export interface ApiMetadata {
   need_auth: number;
   need_audit: number;
   route_state?: RouteState;
+  expected_need_auth?: number;
+  expected_permission_code?: string;
+}
+export interface BoundMenu {
+  id: number;
+  name: string;
+}
+export interface BlockedApiItem {
+  api_id: number;
+  name?: string;
+  method: string;
+  path: string;
+  menus: BoundMenu[];
+}
+export interface ClearApiItem {
+  api_id: number;
+  name?: string;
+  method: string;
+  path: string;
+  permission_code: string;
+}
+export interface AlignApiItem {
+  api_id: number;
+  name?: string;
+  method: string;
+  path: string;
+  current_need_auth: number;
+  expected_need_auth: number;
+  current_permission_code: string;
+  expected_permission_code: string;
+}
+export interface PruneApiItem {
+  api_id: number;
+  name?: string;
+  method: string;
+  path: string;
+  permission_code?: string;
+}
+export interface ApiImpactTargetDetails {
+  align_items?: AlignApiItem[];
+  prune_items?: PruneApiItem[];
+  clear_items?: ClearApiItem[];
+  blocked_items?: BlockedApiItem[];
 }
 export interface ApiMetadataPage extends Page<ApiMetadata> {}
 export interface MenuApi {
@@ -146,10 +189,29 @@ export interface ApiPermissionSyncResult {
   created: string[];
   created_count: number;
   updated_api: number;
+  cleared_api?: number;
+  reclaimed_permissions?: string[];
+  blocked?: BlockedApiItem[];
 }
 export interface ApiSyncResult {
   created: ApiMetadata[];
   count: number;
+}
+export interface ApiAlignRequest {
+  api_ids?: number[];
+  expected_fingerprint: string;
+}
+export interface ApiAlignResult {
+  aligned: ApiMetadata[];
+  count: number;
+  reclaimed_permissions?: string[];
+  blocked?: BlockedApiItem[];
+}
+export interface ApiPruneResult {
+  deleted_ids: number[];
+  deleted_count: number;
+  reclaimed_permissions?: string[];
+  blocked?: BlockedApiItem[];
 }
 export interface GenerateMenuButtonInput {
   parent_id: number;

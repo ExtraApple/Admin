@@ -467,10 +467,35 @@ func (repository *Repository) MergePermissionRoles(ctx context.Context, fromPerm
 	return db.Where("permission_id = ?", fromPermissionID).Delete(&RolePermission{}).Error
 }
 
-func (repository *Repository) PermissionUsedByRoles(ctx context.Context, permissionID uint) (bool, error) {
+type PermRoleRef struct {
+	AnyRole      bool
+	NonProtected bool
+}
+
+func (repository *Repository) PermRoleUsage(ctx context.Context, permissionID uint) (PermRoleRef, error) {
 	var references []RolePermission
-	err := repository.connection(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("permission_id = ?", permissionID).Order("role_id asc").Find(&references).Error
-	return len(references) > 0, err
+	if err := repository.connection(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("permission_id = ?", permissionID).Order("role_id asc").Find(&references).Error; err != nil {
+		return PermRoleRef{}, err
+	}
+	if len(references) == 0 {
+		return PermRoleRef{}, nil
+	}
+	roleIDs := make([]uint, 0, len(references))
+	for _, ref := range references {
+		roleIDs = append(roleIDs, ref.RoleID)
+	}
+	var roles []Role
+	if err := repository.connection(ctx).Where("id IN ?", uniqueIDs(roleIDs)).Find(&roles).Error; err != nil {
+		return PermRoleRef{}, err
+	}
+	usage := PermRoleRef{AnyRole: true}
+	for _, role := range roles {
+		if !domain.IsProtectedRole(role.Code) {
+			usage.NonProtected = true
+			break
+		}
+	}
+	return usage, nil
 }
 
 func (repository *Repository) DeleteNavPermission(ctx context.Context, permissionID uint) error {

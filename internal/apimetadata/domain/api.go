@@ -12,10 +12,12 @@ type API struct {
 	Remark         string
 	Sort           int
 	Status         int
-	NeedAuth       int
-	NeedAudit      int
-	RouteState     string
-	CreatedAt      time.Time
+	NeedAuth               int
+	NeedAudit              int
+	RouteState             string
+	ExpectedNeedAuth       *int
+	ExpectedPermissionCode *string
+	CreatedAt              time.Time
 	UpdatedAt      time.Time
 	Deleted        bool
 }
