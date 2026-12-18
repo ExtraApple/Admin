@@ -320,6 +320,33 @@ describe('rendered profile self-service', () => {
     expect(container.querySelector('#profile-password-editor')).toBeNull();
   });
 
+  it('blocks new passwords containing the username or whitespace while keeping legacy old passwords unconstrained', async () => {
+    await mount(); await click('修改密码');
+
+    fillPasswords('Operator123!', 'legacy operator pass');
+    await click('修改密码并退出');
+    expect(writes()).toHaveLength(0);
+    expect(container.querySelector('#profile-new_password')?.getAttribute('aria-invalid')).toBe('true');
+    expect(container.querySelector('#profile-new_password-errors')?.textContent).toContain('用户名');
+
+    fillPasswords('New Pass1!', 'legacy operator pass');
+    await click('修改密码并退出');
+    expect(writes()).toHaveLength(0);
+    expect(container.querySelector('#profile-new_password')?.getAttribute('aria-invalid')).toBe('true');
+    expect(container.querySelector('#profile-new_password-errors')?.textContent).toContain('空白');
+
+    const legacyOldPassword = `operator legacy pass ${'x'.repeat(72)}`;
+    fillPasswords('ValidPass9!', legacyOldPassword);
+    await click('修改密码并退出');
+    expect(writes()).toHaveLength(1);
+    expect(JSON.parse(writes()[0][1]!.body as string)).toEqual({
+      old_password: legacyOldPassword,
+      new_password: 'ValidPass9!',
+      confirm_password: 'ValidPass9!',
+    });
+    expect(logout).toHaveBeenCalledExactlyOnceWith('password-changed');
+  });
+
   it('retains passwords during a valid-access notice but clears them on suspension and never restores them', async () => {
     await mount(); await click('修改密码'); fillPasswords();
     act(() => publish({ notice: '续期暂不可用，Access 仍有效。' }));

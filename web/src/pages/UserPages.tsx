@@ -99,7 +99,7 @@ export function UserCreate() {
       setValidationError('昵称不能全为空白，且不能超过 100 个字符。');
       return;
     }
-    const passwordIssue = validateNewPassword(password);
+    const passwordIssue = validateNewPassword(password, username);
     if (passwordIssue) {
       setValidationError(passwordIssue);
       return;
@@ -134,8 +134,8 @@ export function UserCreate() {
             <label>邮箱<Input type="email" value={email} required maxLength={100} autoComplete="off" placeholder="name@example.com" onChange={event => setEmail(event.target.value)} /></label>
             <label>昵称<Input value={nickname} maxLength={100} placeholder="可选" onChange={event => setNickname(event.target.value)} /></label>
             <label>状态<select value={status} onChange={event => setStatus(Number(event.target.value))}><option value={1}>启用</option><option value={0}>停用</option></select></label>
-            <label>初始密码<Input type="password" value={password} required minLength={6} autoComplete="new-password" onChange={event => setPassword(event.target.value)} /></label>
-            <label>确认密码<Input type="password" value={confirmPassword} required minLength={6} autoComplete="new-password" onChange={event => setConfirmPassword(event.target.value)} /></label>
+            <label>初始密码<Input type="password" value={password} required minLength={8} autoComplete="new-password" onChange={event => setPassword(event.target.value)} /></label>
+            <label>确认密码<Input type="password" value={confirmPassword} required minLength={8} autoComplete="new-password" onChange={event => setConfirmPassword(event.target.value)} /></label>
           </div>
           <p className="mg-hint">{passwordRequirementsText}</p>
           <p className="mg-hint">新建账号不会自动发送验证邮件，初始邮箱为未验证状态；角色与组织归属需创建后在详情页按权限分别分配。</p>

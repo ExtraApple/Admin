@@ -90,7 +90,7 @@ function AuthenticationForm({ registration }: { registration: boolean }) {
     event.preventDefault();
     if (busy || remaining || !captchaState.captcha || captchaState.loading) return;
     if (registration) {
-      const message = validateNewPassword(values.password);
+      const message = validateNewPassword(values.password, values.username);
       setPasswordError(message);
       if (message) { setError(null); document.getElementById('password')?.focus(); return; }
     }
@@ -105,7 +105,7 @@ function AuthenticationForm({ registration }: { registration: boolean }) {
     } finally { setBusy(false); }
   }
   function input(name: 'username' | 'password' | 'nickname' | 'email', label: string, required = true) {
-    return <div className="field"><Label htmlFor={name}>{label}{required ? ' *' : ''}</Label><div className={name === 'password' ? 'password-field' : undefined}><Input id={name} name={name} value={values[name]} onChange={event => { setValues(value => ({ ...value, [name]: event.target.value })); if (registration && name === 'password') setPasswordError(null); }} type={name === 'password' ? showPassword ? 'text' : 'password' : name === 'email' ? 'email' : 'text'} required={required} autoComplete={name === 'password' ? registration ? 'new-password' : 'current-password' : name === 'username' ? 'username' : name === 'email' ? 'email' : 'nickname'} disabled={busy} aria-invalid={!!fields[name]} aria-describedby={fields[name] ? `${name}-errors` : name === 'password' && registration ? 'password-help' : undefined} />{name === 'password' && <Button variant="ghost" size="icon" aria-label={showPassword ? '隐藏密码' : '显示密码'} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</Button>}</div><FieldErrors name={name} fields={fields} /></div>;
+    return <div className="field"><Label htmlFor={name}>{label}{required ? ' *' : ''}</Label><div className={name === 'password' ? 'password-field' : undefined}><Input id={name} name={name} value={values[name]} onChange={event => { setValues(value => ({ ...value, [name]: event.target.value })); if (registration && (name === 'password' || name === 'username')) setPasswordError(null); }} type={name === 'password' ? showPassword ? 'text' : 'password' : name === 'email' ? 'email' : 'text'} required={required} autoComplete={name === 'password' ? registration ? 'new-password' : 'current-password' : name === 'username' ? 'username' : name === 'email' ? 'email' : 'nickname'} disabled={busy} aria-invalid={!!fields[name]} aria-describedby={fields[name] ? `${name}-errors` : name === 'password' && registration ? 'password-help' : undefined} />{name === 'password' && <Button variant="ghost" size="icon" aria-label={showPassword ? '隐藏密码' : '显示密码'} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</Button>}</div><FieldErrors name={name} fields={fields} /></div>;
   }
   return <AuthFrame>
     {registered ? <>

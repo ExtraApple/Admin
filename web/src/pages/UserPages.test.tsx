@@ -353,6 +353,52 @@ describe('UserCreate and create button gating', () => {
     }]);
     expect(router.state.location.pathname).toBe('/users/55');
   });
+
+  it('blocks short, whitespace, and username-containing passwords locally before submitting POST /api/admin/users', async () => {
+    setSessionContext({ ...baseContext, permissions: [...baseContext.permissions, 'admin.users.post'] });
+    const calls: { url: string; method: string }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method || 'GET' });
+      throw new Error(`Unexpected ${init?.method || 'GET'} ${url}`);
+    }));
+
+    await mountUsers('/users/new');
+    const inputs = container.querySelectorAll<HTMLInputElement>('input');
+    const submit = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+    expect(inputs[3].minLength).toBe(8);
+    expect(inputs[4].minLength).toBe(8);
+
+    await act(async () => {
+      setInputValue(inputs[0], 'AliceOps');
+      setInputValue(inputs[1], 'alice.ops@example.com');
+      setInputValue(inputs[2], '新成员');
+      setInputValue(inputs[3], 'Aa1!界界界');
+      setInputValue(inputs[4], 'Aa1!界界界');
+    });
+    await act(async () => { submit.click(); });
+    await flush();
+    expect(calls).toHaveLength(0);
+    expect(container.textContent).toContain('密码至少需要 8 个字符');
+
+    await act(async () => {
+      setInputValue(inputs[3], 'Valid Pass1!');
+      setInputValue(inputs[4], 'Valid Pass1!');
+    });
+    await act(async () => { submit.click(); });
+    await flush();
+    expect(calls).toHaveLength(0);
+    expect(container.textContent).toContain('密码不能包含空白字符或控制字符');
+
+    await act(async () => {
+      setInputValue(inputs[3], 'Myaliceops1!');
+      setInputValue(inputs[4], 'Myaliceops1!');
+    });
+    await act(async () => { submit.click(); });
+    await flush();
+    expect(calls).toHaveLength(0);
+    expect(container.textContent).toContain('密码不能包含用户名');
+  });
 });
 
 describe('DeletedUsersList and recycle bin flows', () => {

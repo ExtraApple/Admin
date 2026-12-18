@@ -198,7 +198,7 @@ export function useProfileEditor(userID: number, sessionID: string) {
       if (!emailCurrentPassword) validation.current_password = ['请输入当前密码。'];
     } else if (kind === 'password') {
       if (!passwords.old_password) validation.old_password = ['请输入旧密码。'];
-      const policyError = validateNewPassword(passwords.new_password);
+      const policyError = validateNewPassword(passwords.new_password, user.username);
       if (policyError) validation.new_password = [policyError];
       else if (passwords.new_password === passwords.old_password) validation.new_password = ['新密码不能与旧密码相同。'];
       if (passwords.confirm_password !== passwords.new_password) validation.confirm_password = ['两次输入的密码不一致。'];

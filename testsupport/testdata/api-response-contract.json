@@ -34,7 +34,7 @@
           { "field": "confirm_password", "error_code": "IDENTITY_PASSWORD_CONFIRMATION_INVALID", "message": "password confirmation does not match" },
           { "field": "password", "error_code": "IDENTITY_PASSWORD_INVALID", "message": "password does not meet the security requirements" }
         ],
-        "fieldMessages": { "confirm_password": ["两次输入的密码不一致。"], "password": ["密码至少 6 位，且包含大写、小写、数字、特殊字符中的至少三类。"] },
+        "fieldMessages": { "confirm_password": ["两次输入的密码不一致。"], "password": ["密码至少 8 位且不超过 72 字节，需包含大写、小写、数字、特殊字符中的至少三类，且不能包含空白、控制字符或用户名。"] },
         "safeData": null, "retryAfterSeconds": 0
       }
     },
@@ -97,7 +97,7 @@
           { "field": "password", "error_code": "FUTURE_PASSWORD_RULE", "message": "Password cannot contain the account name." },
           { "field": "password", "error_code": "IDENTITY_PASSWORD_INVALID", "message": "password does not meet the security requirements" }
         ],
-        "fieldMessages": { "password": ["Password cannot contain the account name.", "密码至少 6 位，且包含大写、小写、数字、特殊字符中的至少三类。"] },
+        "fieldMessages": { "password": ["Password cannot contain the account name.", "密码至少 8 位且不超过 72 字节，需包含大写、小写、数字、特殊字符中的至少三类，且不能包含空白、控制字符或用户名。"] },
         "safeData": null, "retryAfterSeconds": 0
       }
     },

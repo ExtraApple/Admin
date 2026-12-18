@@ -23,7 +23,7 @@ export const errorTranslations: Readonly<Record<string, string>> = {
   IDENTITY_VALIDATION_INVALID: '请检查标注的字段。',
   IDENTITY_CONFLICT: '资料与现有记录冲突，请核对后重试。',
   IDENTITY_INTERNAL_ERROR: '用户操作未完成，请稍后重试。',
-  IDENTITY_PASSWORD_INVALID: '密码至少 6 位，且包含大写、小写、数字、特殊字符中的至少三类。',
+  IDENTITY_PASSWORD_INVALID: '密码至少 8 位且不超过 72 字节，需包含大写、小写、数字、特殊字符中的至少三类，且不能包含空白、控制字符或用户名。',
   IDENTITY_PASSWORD_CONFIRMATION_INVALID: '两次输入的密码不一致。',
   IDENTITY_PASSWORD_REUSE: '新密码不能与旧密码相同。',
   IDENTITY_OLD_PASSWORD_INVALID: '原密码不正确。',
