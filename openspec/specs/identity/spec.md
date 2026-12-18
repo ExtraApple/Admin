@@ -144,5 +144,4 @@ HTTP 用户资料响应由 `user-management` 规格的「当前用户资料」�
 #### Scenario: 验证失败安全边界
 - **WHEN** token 无效、过期、已使用、SMTP 失败或请求被节流
 - **THEN** HTTP 响应、审计和运行日志 SHALL NOT 回显邮箱、token、token 摘要、SMTP 凭据、服务器地址或原始错误
-- **THEN** HTTP 响应、审计日志和运行日志 SHALL 不包含邮箱凭据或原始 SMTP 错误
 

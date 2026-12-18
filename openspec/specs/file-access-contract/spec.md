@@ -1,7 +1,9 @@
 # file-access-contract Specification
 
 ## Purpose
-TBD - created by archiving change remove-unwired-ports. Update Purpose after archive.
+
+定义普通托管文件（`purpose = managed_file`）的路由级访问授权契约与对象归属／数据范围隔离边界，以及消息图片临时文件记录（`purpose = message_image`）在绑定与读取时的可见性边界。
+
 ## Requirements
 ### Requirement: 文件访问授权来源
 

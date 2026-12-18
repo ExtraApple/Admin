@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义业务 JSON 响应的统一四字段信封、HTTP 失败分类、安全错误详情、原生成功协议例外，以及后端与前端分阶段发布门禁。
+定义业务 JSON 响应的统一四字段信封、HTTP 失败分类、安全错误详情、原生成功协议例外，以及前后端统一响应消费与单信封契约。
 
 ## Requirements
 
@@ -83,7 +83,7 @@
 - **AND** 通用 HTTP 协议和恢复错误 SHALL 使用 `HTTP_*`
 
 #### Scenario: 保留现有上传和文件错误码
-- **WHEN** 系统迁移 Upload Security 或 Files 错误响应
+- **WHEN** Upload Security 或 Files 模块返回错误响应
 - **THEN** `REQUEST_INVALID`、`AVATAR_FIELD_NOT_WRITABLE`、`UPLOAD_*`、`FILE_*`、`IMAGE_*`、`STORAGE_*`、`PERSISTENCE_FAILED` 和 `INTERNAL_ERROR` 等既有公开值 SHALL 保持不变
 - **AND** 其他所有者 SHALL NOT 重新声明这些值
 
@@ -157,26 +157,8 @@ HTTP 422 字段校验失败 SHALL 通过白名单结构返回可本地化详情�
 - **THEN** 系统 SHALL 记录服务端错误并终止响应
 - **AND** 系统 SHALL NOT 向已经提交的内容追加 JSON 信封
 
-### Requirement: 前后端分阶段实施和统一发布
-后端和前端 SHALL 共享同一响应契约，并 SHALL 在一次正式发布切换中移除旧响应模式；实施和验收可以分阶段进行。
-
-#### Scenario: 没有 web 时实施后端
-- **WHEN** 根目录 `web/` 尚不存在
-- **THEN** 系统 SHALL 允许实施 Backend Part
-- **AND** 系统 SHALL 允许执行 Backend Acceptance
-- **AND** 系统 SHALL 阻塞 Frontend Part、Frontend Acceptance 和 Integration Acceptance
-
-#### Scenario: 后端验收通过但前端未完成
-- **WHEN** Backend Part 已通过 Backend Acceptance
-- **AND** Frontend Part 或 Integration Acceptance 尚未通过
-- **THEN** 系统 SHALL 将状态记录为 `backend-accepted / release-blocked`
-- **AND** 系统 SHALL NOT 将 Change 标记为完成或归档
-- **AND** 系统 SHALL NOT 将新响应契约作为独立生产发布物部署
-
-#### Scenario: 前端实施前置条件
-- **WHEN** 开始 Frontend Part
-- **THEN** 根目录 `web/` SHALL 已存在
-- **AND** 前端框架、包管理器、集中 API Client、错误本地化接缝和原生响应入口 SHALL 已确认
+### Requirement: 前后端统一响应消费与单信封契约
+后端和前端 SHALL 共享同一四字段业务 JSON 响应契约与原生响应例外；系统 SHALL 仅维护单一响应协议，不得保留双信封、版本 Header、旧字段别名或直接序列化内部错误的兼容旁路。
 
 #### Scenario: 前端消费成功响应
 - **WHEN** 前端 API Client 收到成功信封
@@ -193,23 +175,7 @@ HTTP 422 字段校验失败 SHALL 通过白名单结构返回可本地化详情�
 - **THEN** Client SHALL 通过显式原生响应路径处理
 - **AND** Client SHALL NOT 把成功字节流或 OpenAPI 文档当作四字段信封解析
 
-#### Scenario: Backend Acceptance
-- **WHEN** 后端完成统一响应、错误分类、Route Catalog、OpenAPI、日志恢复和后端契约测试
-- **THEN** 系统 SHALL 验证后端运行时响应、OpenAPI、日志和安全边界
-- **AND** Backend Acceptance SHALL NOT 代替前端或联合验收
-
-#### Scenario: Frontend Acceptance
-- **WHEN** 前端完成 API Client、错误本地化、字段错误展示和原生响应处理
-- **THEN** 系统 SHALL 验证前端单元测试、类型检查和构建
-- **AND** Frontend Acceptance SHALL NOT 代替真实后端联合验收
-
-#### Scenario: Integration Acceptance
-- **WHEN** Backend Acceptance 和 Frontend Acceptance 均已通过
-- **AND** 真实后端与真实 `web/` 已启动
-- **THEN** 系统 SHALL 使用浏览器验证登录、锁定、权限、字段校验、空集合、文件、头像、OpenAPI 和未知错误码 fallback
-- **AND** 只有 Integration Acceptance 通过后，Change 才具备完成和统一发布条件
-
-#### Scenario: 完成迁移
-- **WHEN** Backend Acceptance、Frontend Acceptance 和 Integration Acceptance 全部通过
-- **THEN** 系统 SHALL 删除旧响应 DTO、旧辅助函数和直接序列化内部错误的路径
-- **AND** 系统 SHALL NOT 保留双信封、版本 Header、旧字段别名或兼容端点
+#### Scenario: 保持单一响应协议
+- **WHEN** 业务接口返回成功或错误响应
+- **THEN** 系统 SHALL 仅使用统一的四字段业务 JSON 信封及声明的原生响应协议
+- **AND** 系统 SHALL NOT 保留双信封、版本 Header、旧字段别名、直接序列化内部错误的路径或兼容端点

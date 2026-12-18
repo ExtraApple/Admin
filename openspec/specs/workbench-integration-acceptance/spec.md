@@ -59,13 +59,13 @@
 
 ### Requirement: WebSocket and resource integration
 
-消息模块没有前端页面，验收 SHALL 通过浏览器脚本验证 WebSocket ticket、升级、未授权、重连和消息刷新，不新增前端页面。头像与下载资源 SHALL 验证真实 MinIO 读取和错误处理。
+消息模块前端工作台入口（`/messages`、`/messages/:id`、`/announcements*`、`/message-categories` 与顶栏 `MessageBellPopover`）及 WebSocket 实时刷新链路 SHALL 纳入前后端集成验收，覆盖 WebSocket ticket、升级、未授权拒绝、断线重连和收件箱／铃铛状态刷新。头像与下载资源 SHALL 验证真实 MinIO 读取和错误处理。
 
 #### Scenario: WebSocket lifecycle
 
-- **WHEN** 已认证用户申请 ticket 并升级 WebSocket
+- **WHEN** 已认证用户通过消息工作台入口或浏览器验证流程申请 ticket 并升级 WebSocket
 - **THEN** ticket 一次性、绑定用户，非法 ticket 被拒绝
-- **AND** 断线后可按游标重连，刷新事件可到达
+- **AND** 断线后可按游标重连，刷新事件可到达并驱动消息页面及顶栏 `MessageBellPopover` 刷新
 - **AND** 未授权连接不建立协议升级
 
 ### Requirement: Accessibility, performance, and evidence

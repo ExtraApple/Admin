@@ -1,3 +1,9 @@
+# Trellis Mode A Notice:
+# openspec/changes/ workflow is retired; .trellis/tasks/ is the sole task workflow.
+# Behavior updates are edited directly in openspec/specs/ and validated via
+# `openspec validate --specs --no-interactive`.
+# This file is retained as read-only architecture context and spec format reference.
+
 schema: spec-driven
 
 context: |
@@ -7,7 +13,7 @@ context: |
   组合根与路由：internal/app 是唯一薄组合根、Gin 业务路由注册点（internal/app/http.go）及迁移/Seed 编排入口，禁止直写业务表。Route Descriptor 是业务 HTTP 入口与 OpenAPI（/docs、/docs/openapi.json）的唯一声明，禁止绕过 Route Catalog 直接注册业务路由。
   认证与契约：公开/会话控制接口含 /api/captcha、/api/register、/api/login、/api/refresh、/api/user/logout 等；已认证用户接口位于 /api/user；管理接口位于 /api/admin，静态 Access Level 为最低认证要求，并结合 API Metadata 与权限码做动态校验。所有业务 JSON 响应统一遵守 {code, error_code, msg, data} 契约；前端经 web/src/lib/api.ts 调用，采用内存 Access Token + HttpOnly Refresh Cookie 会话协议。
   编码约束：生产函数、方法及接口方法命名上限 24 字符（由 testsupport/architecture_boundary_test.go AST 门禁校验）；GORM 存在性/Seed 查询优先用 Limit(1).Find 避免无关 record not found 日志。
-  文档与术语：领域术语以 CONTEXT.md 为准；openspec/specs/ 是当前系统可观察行为的事实来源；openspec/changes/ 仅用于本地变更草稿与归档（已加入 .gitignore，不入公开仓库）；长期取舍记入 docs/adr/；实现导航与运维手册维护在 docs/。
+  文档与术语：领域术语以 CONTEXT.md 为准；openspec/specs/ 是当前系统可观察行为的事实来源；任务与变更工作流统一采用 Trellis Mode A（.trellis/tasks/），openspec/changes/ 已停用；长期取舍记入 docs/adr/；实现导航与运维手册维护在 docs/。
 
 rules:
   proposal:

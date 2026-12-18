@@ -2,7 +2,7 @@
 
 ## Purpose
 
-日志模块定义应用运行日志和计划中的审计日志边界。运行日志用于帮助定位服务行为，审计日志用于记录安全相关的业务操作。
+日志模块定义应用运行日志、API 与业务操作审计日志（含 5 类审计查询接口与冷热归档）以及敏感数据脱敏边界。运行日志用于帮助定位服务与后台任务行为，审计日志用于记录安全相关的业务操作。
 
 ## Requirements
 
@@ -163,7 +163,7 @@
 - **AND** Adapter 异常 SHALL 只记录受控日志，不阻塞 DLQ Recorder ACK 或触发 AMQP 重试
 
 ### Requirement: 敏感请求和审计数据脱敏
-系统 SHALL 不在普通请求日志、审计日志、错误响应或交付证据中保存 Authorization、Cookie、Set-Cookie、原始 Access／Refresh Token、可重建凭据的签发材料、WebSocket ticket、消息正文、图片内容、外链 URL、对象存储路径或基础设施原始错误。新增会话协议 SHALL 复用既有受控记录与脱敏边界，不扩大运行日志白名单，不重写历史审计记录。
+系统 SHALL 不在普通请求日志、审计日志、错误响应或交付证据中保存 Authorization、Cookie、Set-Cookie、原始 Access／Refresh Token、可重建凭据的签发材料、WebSocket ticket、消息正文、图片内容、外链 URL、对象存储路径或基础设施原始错误。会话控制协议 SHALL 复用统一受控记录与脱敏边界，不扩大运行日志白名单，不重写历史审计记录。
 
 #### Scenario: 敏感 HTTP 请求
 - **WHEN** 请求包含 Authorization、Cookie、ticket、消息正文、图片或外链参数
@@ -177,8 +177,8 @@
 
 #### Scenario: 既有审计语义不扩大
 - **WHEN** 会话控制成功、被拒绝或发生真实基础设施故障
-- **THEN** 系统 SHALL 继续使用现有异步 Audit 与受控安全信息，不为本 Change 创建独立观测系统
-- **AND** 新会话 key SHALL NOT 使用原始 JWT，脱敏变更 SHALL NOT 触发历史审计数据迁移
+- **THEN** 系统 SHALL 继续复用统一异步 Audit 链路与受控安全信息，不单独引入独立观测系统
+- **AND** 会话 key SHALL NOT 使用原始 JWT，脱敏规则演进 SHALL NOT 触发历史审计数据迁移
 
 ### Requirement: 内部消息操作审计
 系统 SHALL 将内部消息关键业务操作、权限拒绝及 RabbitMQ/Outbox/DLQ 处置写入现有 Audit Log 或受控运行日志，并仅保存稳定安全元数据。

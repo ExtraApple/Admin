@@ -66,12 +66,12 @@ Route Catalog SHALL 在 Gin 注册前收集和校验全部 Route Descriptor、�
 - **AND** 系统 SHALL NOT 出现遗漏、重复或绕过 Catalog 注册的业务路由
 
 ### Requirement: 静态访问等级确定最低认证要求
-Route Descriptor SHALL 仅使用 Public、Authenticated 或 PermissionControlled 声明路由的最低访问等级。Public 只表示不经过统一 Bearer 身份中间件，不代表绕过 Handler 明确持有的 Cookie 会话或请求来源检查；系统 SHALL NOT 新增第四种访问等级。
+Route Descriptor SHALL 仅使用 Public、Authenticated 或 PermissionControlled 声明路由的最低访问等级。Public 只表示不经过统一 Bearer 身份中间件，不代表绕过 Handler 明确持有的 Cookie 会话、一次性 WebSocket ticket 或请求来源检查；系统 SHALL NOT 新增第四种访问等级。
 
 #### Scenario: 访问 Public 路由
 - **WHEN** 客户端访问标记为 Public 的路由
 - **THEN** 系统 SHALL 允许匿名请求进入对应 Handler
-- **AND** Cookie 会话控制 Handler SHALL 继续执行自身的凭据与请求防护契约
+- **AND** Cookie 会话控制与 WebSocket 升级 Handler SHALL 继续执行自身的凭据与请求防护契约
 
 #### Scenario: 访问 Authenticated 路由
 - **WHEN** 客户端访问标记为 Authenticated 的路由
@@ -90,8 +90,8 @@ Route Descriptor SHALL 仅使用 Public、Authenticated 或 PermissionControlled
 
 #### Scenario: 业务路由声明最低访问等级
 - **WHEN** App 收集现有业务 Route Descriptor
-- **THEN** `/api/captcha`、`/api/register`、`/api/login`、`/api/refresh`、Cookie 控制入口 `POST /api/user/logout`、公开字典和公开头像 SHALL 声明为 `Public`
-- **AND** 除上述精确退出入口外，`/api/user/**` SHALL 声明为 `Authenticated`
+- **THEN** `/api/captcha`、`/api/register`、`/api/login`、`/api/refresh`、Cookie 控制入口 `POST /api/user/logout`、一次性 ticket 鉴权的 WebSocket 升级入口 `GET /api/user/messages/ws`、公开字典和公开头像 SHALL 声明为 `Public`
+- **AND** 除上述 `POST /api/user/logout` 与 `GET /api/user/messages/ws` 精确入口外，`/api/user/**` SHALL 声明为 `Authenticated`
 - **AND** `/api/admin/**` SHALL 声明为 `PermissionControlled`
 - **AND** `/ping`、`/docs` 和 `/docs/openapi.json` SHALL 作为 App 技术路由注册，不由 API Metadata 创建
 
@@ -106,7 +106,7 @@ Route Descriptor SHALL 仅使用 Public、Authenticated 或 PermissionControlled
 - **WHEN** 客户端访问 `/api/*` 路由
 - **THEN** Audit SHALL 按 `logging` 主规格继续异步记录请求
 - **AND** `need_audit` SHALL NOT 改变静态访问等级或把受保护路由降级为匿名
-- **AND** 本 Change SHALL NOT 新增按 `need_audit` 抑制审计的行为
+- **AND** 系统 SHALL NOT 按 `need_audit` 抑制正常审计记录
 
 ### Requirement: 数据库元数据不得动态改变代码路由
 API Metadata SHALL 只能配置已声明路由的运行时策略，不能创建、替换或提升代码路由的匿名访问能力。
@@ -130,7 +130,7 @@ Route Catalog SHALL 拥有代码静态路由事实，API Metadata SHALL 拥有�
 #### Scenario: 读取运行时策略
 - **WHEN** PermissionControlled 路由执行动态策略校验
 - **THEN** 系统 SHALL 使用 API Metadata 的 `status`、`need_auth` 和 `permission_code`
-- **AND** `need_audit` SHALL 保持本 Change 前的运行时语义
+- **AND** `need_audit` SHALL 仅作为审计元数据语义，SHALL NOT 改变静态访问等级或抑制按 `logging` 主规格的审计记录
 
 #### Scenario: 同步创建 API 元数据
 - **WHEN** Route Catalog 中的路由在 API Metadata 中不存在
@@ -190,7 +190,7 @@ Route Catalog SHALL 确保业务 JSON 错误响应使用统一信封，并允许
 
 #### Scenario: 原生 WebSocket upgrade
 - **WHEN** Catalog 声明 `GET /api/user/messages/ws`
-- **THEN** 该路由 SHALL 为 Authenticated、声明无请求体和 101 NoBody 成功响应，并标记原生 `websocket` 协议
+- **THEN** 该路由 SHALL 为 Public（由 Handler 原子消费一次性 ticket 鉴权，不接受匿名连接）、声明无请求体和 101 NoBody 成功响应，并标记原生 `websocket` 协议
 - **AND** 升级前错误 SHALL 使用统一四字段错误信封
 
 #### Scenario: RabbitMQ 就绪
@@ -200,7 +200,7 @@ Route Catalog SHALL 确保业务 JSON 错误响应使用统一信封，并允许
 
 #### Scenario: 消息 WebSocket 入口完整声明
 - **WHEN** Messaging 提供 `GET /api/user/messages/ws` 升级入口
-- **THEN** Route Descriptor SHALL 声明 Authenticated Access Level、Handler、API 名称、分组及原生 WebSocket OpenAPI 描述
+- **THEN** Route Descriptor SHALL 声明 Public Access Level（由 Handler 原子消费一次性 ticket 鉴权，不接受匿名连接）、Handler、API 名称、分组及原生 WebSocket OpenAPI 描述
 - **AND** Descriptor SHALL 声明升级前四字段错误和升级成功不使用业务 JSON 信封
 
 #### Scenario: WebSocket 入口由 App 注册
@@ -245,7 +245,6 @@ Gin、OpenAPI、同步和种子数据 SHALL 继续消费同一已校验 Route Ca
 - **AND** 系统 SHALL NOT 静默忽略该元数据或猜测补全路径专用描述
 
 #### Scenario: 既有 API 配置保持
-- **WHEN** 同步含 Cookie 会话控制契约的新 Snapshot
+- **WHEN** 同步含 Cookie 会话控制契约的 Route Catalog Snapshot
 - **THEN** 系统 SHALL 保留管理员已配置的 Metadata 字段与现有投影边界
-- **AND** 系统 SHALL NOT 为本 Change 回填历史 Public 路由的 NeedAuth、增加 Permission Code 或重写其他路由权限
-
+- **AND** 系统 SHALL NOT 因同步自动回填历史 Public 路由的 NeedAuth、增加 Permission Code 或重写其他路由权限

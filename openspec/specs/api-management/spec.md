@@ -369,7 +369,7 @@ API 管理维护后台接口元数据，用于接口分组、启停、权限码�
 系统 SHALL 将消息、WebSocket ticket/upgrade、死信管理和邮箱验证接口纳入 Route Catalog Snapshot、API Metadata 和统一错误契约。
 
 #### Scenario: WebSocket 原生协议文档
-- **WHEN** Route Catalog 声明已认证的 WebSocket upgrade 入口
+- **WHEN** Route Catalog 声明采用 `Public` 访问等级并通过一次性 ticket 鉴权的 WebSocket upgrade 入口
 - **THEN** OpenAPI operation SHALL 标记 `x-native-protocol: websocket`
 - **AND** 请求 SHALL 声明无 body，101 Switching Protocols SHALL 声明无 JSON body，升级前错误 SHALL 使用统一四字段错误信封
 

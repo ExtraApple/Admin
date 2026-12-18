@@ -399,7 +399,7 @@
 #### Scenario: 客户端请求初始化上下文
 - **WHEN** 已认证用户调用 `GET /api/user/context`
 - **THEN** 系统返回脱敏用户信息
-- **AND** 系统返回 JWT 上下文中的角色码和权限码
+- **AND** 系统通过实时授权快照（`authorization.Snapshot`）返回该用户当前有效的角色码和权限码
 - **AND** 系统返回该用户可访问的启用菜单树
 
 ### Requirement: 管理员用户列表

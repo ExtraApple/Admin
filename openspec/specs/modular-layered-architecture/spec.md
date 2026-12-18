@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义业务模块边界、模块内分层、跨模块 Contract、组合根、资源 Scope 和旧结构退出约束。
+定义业务模块边界、模块内分层、跨模块 Contract、组合根、资源 Scope 和已退役目录禁回流约束。
 ## Requirements
 ### Requirement: 固定业务模块边界
 系统 SHALL 将业务代码组织在固定的 `internal` 一级模块中，并为每项业务数据和用例指定唯一所有者。
@@ -203,24 +203,13 @@ Authorization SHALL 解析数据范围，拥有数据的业务模块 SHALL 将�
 - **WHEN** Authorization 返回任意资源 Scope
 - **THEN** Scope SHALL NOT 包含 SQL、GORM Scope 或数据库字段名
 
-### Requirement: 渐进迁移只有一条正式调用路径
-系统 SHALL 通过有删除节点的兼容 Adapter 逐模块迁移，并在迁移完成后删除旧技术目录和旁路入口。
+### Requirement: 单一正式模块路径与已退役技术目录禁回流
+系统 SHALL 仅通过 `internal/` 下的正式业务模块及 `internal/app` 组合根承载运行路径，不得恢复已退役的顶层按技术分层目录或引入旁路兼容入口。
 
-#### Scenario: 模块处于迁移期
-- **WHEN** 新 App 仍需调用尚未迁移的旧实现
-- **THEN** App SHALL 通过名称明确的 legacy Adapter 调用旧实现
-- **AND** 新 Domain 和 Application SHALL NOT 调用该 Adapter
-- **AND** 不得新增旧入口调用点
-
-#### Scenario: 模块完成切换
-- **WHEN** 一个模块的兼容测试和回归测试通过
-- **THEN** App SHALL 只装配该模块的新实现
-- **AND** 系统 SHALL 删除该模块对应的旧正式入口
-
-#### Scenario: 全部模块完成迁移
-- **WHEN** 本 Change 的模块迁移任务全部完成
-- **THEN** 系统 SHALL 不再保留全局业务 `handler`、`service`、`dto`、`model` 和 `router` 目录
-- **AND** 系统 SHALL 不再保留 `legacyglobal` 或本 Change 引入的兼容 Adapter
+#### Scenario: 禁止恢复已退役顶层技术目录
+- **WHEN** 架构边界测试检查仓库顶层目录与生产代码导入路径
+- **THEN** 系统 SHALL NOT 保留或重新引入顶层 `handler`、`service`、`dto`、`model`、`router`、`middleware`、`global` 或 `utils` 业务目录
+- **AND** 系统 SHALL NOT 引入绕过正式业务模块与组合根的遗留兼容 Adapter 或旁路入口
 
 ### Requirement: Messaging 核心层隔离异步基础设施
 系统 SHALL 将 RabbitMQ、Redis、GORM 和 WebSocket 细节限制在 Messaging Adapter、Platform Adapter 或 App 组合根。
