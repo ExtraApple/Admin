@@ -7,12 +7,12 @@
 ## Requirements
 
 ### Requirement: 用户注册
-系统 SHALL 允许用户在通过验证码和既有密码策略校验后公开注册账号。所有新设密码入口 SHALL 复用共享密码策略，在执行 bcrypt Hash 前限制密码为最多 72 个 UTF-8 字节；系统 SHALL NOT 截断密码或更换密码算法。注册 DTO、接口说明和客户端提示 SHALL 与该边界一致，SHALL NOT 将 255 个字符描述为均可接受的新密码。
+系统 SHALL 允许用户在通过验证码和共享新设密码策略校验后公开注册账号。所有新设密码入口 SHALL 复用共享密码策略，在执行 bcrypt Hash 前要求有效 UTF-8、至少 8 个 Unicode 字符（按码点计数）、最多 72 个 UTF-8 字节、包含大写/小写/数字/标点或符号四类 Unicode 字符中的至少 3 类、不含任何 Unicode 控制字符或空白字符（不自动 trim、不做 NFKC 归一化），且在目标用户名去首尾空白非空时不得忽略大小写包含该用户名；系统 SHALL NOT 截断密码或更换密码算法，新密码哈希默认使用 bcrypt `cost = 12`。注册 DTO（`binding:"required,min=8"`，不设 `max`）、接口说明和客户端提示 SHALL 与该边界一致，SHALL NOT 将 255 个字符描述为均可接受的新密码。
 
 #### Scenario: 注册成功
-- **WHEN** 请求向 `POST /api/register` 提交唯一用户名、唯一邮箱、有效密码和有效验证码
+- **WHEN** 请求向 `POST /api/register` 提交唯一用户名、唯一邮箱、符合共享新设密码策略的密码和有效验证码
 - **THEN** 系统 SHALL 创建一个角色为 `user`、状态为 `1` 的用户
-- **AND** 系统 SHALL 使用 bcrypt 存储密码
+- **AND** 系统 SHALL 使用默认 `cost = 12` 的 bcrypt 存储密码
 - **AND** 响应 SHALL 返回不包含密码的脱敏用户信息
 
 #### Scenario: 用户名或邮箱已存在
@@ -20,18 +20,17 @@
 - **THEN** 系统 SHALL 拒绝注册并返回 HTTP 409 和 `IDENTITY_CONFLICT`
 - **AND** 系统 SHALL NOT 在已可判定的冲突场景执行 bcrypt Hash，或将唯一约束冲突返回为 HTTP 500
 
-#### Scenario: 注册密码超过字节上限
-- **WHEN** 注册请求通过既有前置校验，而新密码超过 72 个 UTF-8 字节，包括字符数未超过旧 DTO 上限的多字节密码
-- **THEN** 共享密码策略 SHALL 返回 HTTP 422 和 `IDENTITY_VALIDATION_INVALID`
-- **AND** 响应 SHALL 保留既有 `password / IDENTITY_PASSWORD_INVALID` 字段错误结构
-- **AND** 系统 SHALL NOT 调用 bcrypt Hash、创建用户或将该输入错误返回为 HTTP 500
-- **AND** DTO SHALL NOT 以旧最大字符数校验提前将此超限业务错误改为 HTTP 400
+#### Scenario: 注册密码违反共享业务策略
+- **WHEN** 注册请求通过结构校验（或经应用层直接调用），而新密码不足 8 个 Unicode 字符、超过 72 个 UTF-8 字节（包括字符数较少的多字节密码）、包含 Unicode 空白或控制字符、字符类别少于 3 类，或忽略大小写包含目标用户名
+- **THEN** 共享密码策略 SHALL 在 bcrypt Hash 前返回 HTTP 422 和 `IDENTITY_VALIDATION_INVALID`
+- **AND** 响应 SHALL 保留既有 `password / IDENTITY_PASSWORD_INVALID` 字段错误结构（`message: "password does not meet the security requirements"`）
+- **AND** 系统 SHALL NOT 截断、自动 trim 或 NFKC 归一化密码，SHALL NOT 调用 bcrypt Hash、创建用户或将该输入错误返回为 HTTP 500
+- **AND** DTO SHALL NOT 设置 `max` 校验提前将超 72 字节的业务错误改为 HTTP 400
 
 #### Scenario: 保留注册校验分层
-- **WHEN** 注册请求缺少必填字段、未达到既有最小字符长度，或不满足既有密码复杂度规则
-- **THEN** 系统 SHALL 保留结构性缺字段及最小字符长度校验的既有 HTTP 400 分层
-- **AND** 共享业务密码复杂度失败 SHALL 保留既有 HTTP 422 字段错误
-- **AND** 系统 SHALL NOT 改变既有最小长度、复杂度、验证码或唯一性要求
+- **WHEN** 注册请求缺少必填字段或密码少于 8 个 Unicode 字符
+- **THEN** 系统 SHALL 保留结构性缺字段及最小字符长度校验的 HTTP 400 和 `HTTP_REQUEST_INVALID` 分层
+- **AND** 共享业务密码策略失败 SHALL 保留 HTTP 422 字段错误分层，既有验证码和用户名/邮箱唯一性要求保持不变
 
 ### Requirement: 当前用户资料
 系统 SHALL 允许已认证用户读取和修改自己的非敏感资料字段，但头像 SHALL 只能通过专用头像接口修改。本人邮箱换绑 SHALL 复用既有 `PUT /api/user/info` 请求字段、当前密码校验和邮箱验证协议，并由个人资料邮箱编辑器接入；已验证邮箱的候选 SHALL 保留待验证语义，未验证邮箱 SHALL 保留直接替换并发送验证的语义。
@@ -313,33 +312,35 @@
 - **AND** 接口 SHALL NOT 返回用户资料、验证元数据或任何非图片内容
 
 ### Requirement: 修改密码
-系统 SHALL 允许已认证用户在验证旧密码后通过 `PUT /api/user/password` 修改密码。新密码 SHALL 通过与注册共用的密码策略并最多为 72 个 UTF-8 字节；新密码与确认密码 DTO、接口说明和客户端提示 SHALL 与该边界一致，SHALL NOT 继续宣称 255 个字符均可新设。该限制 SHALL NOT 收紧登录密码或旧密码的验证范围。
+系统 SHALL 允许已认证用户在验证旧密码后通过 `PUT /api/user/password` 修改密码。新密码 SHALL 通过与注册、管理员创建用户共用的密码策略：有效 UTF-8、至少 8 个 Unicode 字符（按码点计数）、最多 72 个 UTF-8 字节、包含大写/小写/数字/标点或符号四类 Unicode 字符中的至少 3 类、不含任何 Unicode 控制字符或空白字符（不自动 trim、不做 NFKC 归一化），且在当前用户名去首尾空白非空时不得忽略大小写包含该用户名；新密码与确认密码 DTO（`binding:"required,min=8"`，不设 `max`）、接口说明和客户端提示 SHALL 与该边界一致，SHALL NOT 继续宣称 255 个字符均可新设。
+
+改密应用层校验 SHALL 严格保持既有顺序与故障分层：先校验新密码与确认密码一致（`confirm_password / IDENTITY_PASSWORD_CONFIRMATION_INVALID`）→ 无状态新密码格式策略（`password / IDENTITY_PASSWORD_INVALID`）→ 新旧密码复用检查（`new_password / IDENTITY_PASSWORD_REUSE`，在读取用户数据库记录之前返回 422）→ 查询当前用户 → 校验旧密码（`old_password / IDENTITY_OLD_PASSWORD_INVALID`）→ 校验新密码不包含当前用户名（`password / IDENTITY_PASSWORD_INVALID`）→ 使用默认 `cost = 12` 的 bcrypt 计算新密码哈希 → 在同一事务内原子更新密码并提升授权版本。该限制 SHALL NOT 收紧登录密码、旧密码（`old_password`）或换绑邮箱 `current_password` 的验证范围，存量 `cost = 10` 哈希与历史旧密码 SHALL 继续兼容。
 
 #### Scenario: 修改密码成功
 - **WHEN** 旧密码正确
 - **AND** 新密码和确认密码一致
 - **AND** 新密码与旧密码不同
-- **AND** 新密码满足密码复杂度规则和 72 个 UTF-8 字节上限
-- **THEN** 系统 SHALL 存储新的 bcrypt 密码哈希
-- **AND** 系统 SHALL 使该用户旧 token 失效
+- **AND** 新密码满足共享密码策略（至少 8 个 Unicode 字符、最多 72 个 UTF-8 字节、至少 3 类字符、不含空白或控制字符且忽略大小写不包含当前用户名）
+- **THEN** 系统 SHALL 使用默认 `cost = 12` 的 bcrypt 存储新的密码哈希
+- **AND** 系统 SHALL 在同一事务中使该用户旧 token 失效
 - **AND** 系统 SHALL 沿用既有成功信封返回 HTTP 200
 
-#### Scenario: 修改密码失败
-- **WHEN** 任一密码条件不满足
-- **THEN** 系统 SHALL 拒绝修改密码
+#### Scenario: 读库前按顺序拦截确认、格式与复用错误
+- **WHEN** 改密请求在应用层触发确认密码不一致、无状态新密码格式策略失败或新旧密码相同
+- **THEN** 系统 SHALL 在读取用户数据库记录之前按“确认一致 → 无状态格式策略 → 复用检查”顺序返回对应 HTTP 422 字段错误
+- **AND** 系统 SHALL NOT 因提前查询数据库而将上述业务校验错误误报为内部读取失败
 
-#### Scenario: 新密码超过字节上限
-- **WHEN** 请求满足既有结构性校验，且新密码与确认密码一致并超过 72 个 UTF-8 字节
+#### Scenario: 新密码违反共享业务策略或包含当前用户名
+- **WHEN** 请求满足结构性校验（或经应用层直接调用），且新密码与确认密码一致，但新密码不足 8 个 Unicode 字符、超过 72 个 UTF-8 字节、包含空白或控制字符、字符类别少于 3 类，或在旧密码校验通过后命中忽略大小写包含当前用户名
 - **THEN** 共享密码策略 SHALL 在 bcrypt Hash 前返回 HTTP 422 和 `IDENTITY_VALIDATION_INVALID`
-- **AND** 响应 SHALL 包含既有 `password / IDENTITY_PASSWORD_INVALID` 字段错误，供客户端定位密码输入
-- **AND** 系统 SHALL NOT 截断密码、执行密码写入或授权版本提升，也 SHALL NOT 返回 Hash 导致的 HTTP 500
-- **AND** 新密码及确认密码 DTO SHALL NOT 以旧最大字符数规则将此业务错误提前转为 HTTP 400
+- **AND** 响应 SHALL 包含既有 `password / IDENTITY_PASSWORD_INVALID` 字段错误（`message: "password does not meet the security requirements"`），供客户端定位密码输入
+- **AND** 系统 SHALL NOT 截断、自动 trim 或 NFKC 归一化密码，SHALL NOT 执行密码写入或授权版本提升，也 SHALL NOT 返回 Hash 导致的 HTTP 500
+- **AND** 新密码及确认密码 DTO SHALL NOT 设置 `max` 规则将超 72 字节业务错误提前转为 HTTP 400
 
-#### Scenario: 保留改密校验与旧密码兼容
-- **WHEN** 请求缺少必填密码字段、未达到既有新密码或确认密码最小字符长度、复杂度不足、确认不一致、新旧相同或旧密码不正确
-- **THEN** 系统 SHALL 保留既有最小长度、复杂度、新旧不同、确认一致及旧密码验证要求
-- **AND** 结构性缺字段及最小字符长度失败 SHALL 保留既有 HTTP 400 分层，业务失败 SHALL 保留既有 HTTP 422 字段错误
-- **AND** 登录和旧密码验证 SHALL NOT 因新设密码上限而增加 72 字节拒绝条件
+#### Scenario: 改密结构性校验与旧密码兼容
+- **WHEN** 请求缺少必填密码字段或新密码、确认密码少于 8 个 Unicode 字符
+- **THEN** 系统 SHALL 保留结构校验的 HTTP 400 和 `HTTP_REQUEST_INVALID` 分层
+- **AND** 登录、改密 `old_password` 与邮箱换绑 `current_password` 校验 SHALL 保持只读 `Compare` 向后兼容，SHALL NOT 对存量 `cost = 10` 哈希或不足 8 字符、含空白、含用户名、超过 72 字节的历史密码施加新设密码限制
 
 ### Requirement: 头像上传规则读取
 系统 SHALL 提供 `GET /api/user/avatar-upload-policy`，静态访问等级为 Authenticated，允许已认证用户只读获取实际上传大小规则；系统 SHALL NOT 为该端点增加 Permission Code、配置项、Redis key、数据库或存储模型。
@@ -444,11 +445,11 @@
 - **THEN** 系统返回未找到错误，不返回其他用户的归属或授权版本
 
 ### Requirement: 管理员创建用户
-系统 SHALL 提供受 `admin.users.post` 权限码保护的 `POST /api/admin/users` 接口，允许具有 `all` 数据范围的管理员直接创建用户身份，不依赖公开注册验证码，也不触发验证邮件发送。该接口 SHALL 只创建用户身份本身，SHALL NOT 写入角色或组织归属，旧兼容列 `users.role` SHALL 固定写入 `"user"` 且不可由请求指定。新设密码 SHALL 复用与公开注册、修改密码一致的共享密码策略（至少 6 个 Unicode 字符、最多 72 个 UTF-8 字节、包含大写/小写/数字/特殊字符中的至少三类）。
+系统 SHALL 提供受 `admin.users.post` 权限码保护的 `POST /api/admin/users` 接口，允许具有 `all` 数据范围的管理员直接创建用户身份，不依赖公开注册验证码，也不触发验证邮件发送。该接口 SHALL 只创建用户身份本身，SHALL NOT 写入角色或组织归属，旧兼容列 `users.role` SHALL 固定写入 `"user"` 且不可由请求指定。新设密码 SHALL 复用与公开注册、修改密码一致的共享密码策略（有效 UTF-8、至少 8 个 Unicode 字符、最多 72 个 UTF-8 字节、包含大写/小写/数字/标点或符号四类 Unicode 字符中的至少 3 类、不含任何 Unicode 控制字符或空白字符、不自动 trim 或 NFKC 归一化，且忽略大小写不得包含目标用户名；DTO 不设 `max`），并使用默认 `cost = 12` 的 bcrypt 存储密码哈希。
 
 #### Scenario: 全量数据范围管理员创建用户成功
 - **WHEN** 具有 `admin.users.post` 权限且当前数据范围为 `all` 的管理员向 `POST /api/admin/users` 提交唯一用户名（3–100 字符）、唯一合法邮箱（最多 100 字符）、符合共享密码策略的密码，以及可选昵称（最多 100 字符）和状态（`0` 或 `1`，省略时默认 `1`）
-- **THEN** 系统 SHALL 使用 bcrypt 存储密码哈希，创建固定 `role = "user"` 且 `email_verified_at = NULL`（未验证）的用户记录，并在同一事务中确保该用户具有有效初始授权版本
+- **THEN** 系统 SHALL 使用默认 `cost = 12` 的 bcrypt 存储密码哈希，创建固定 `role = "user"` 且 `email_verified_at = NULL`（未验证）的用户记录，并在同一事务中确保该用户具有有效初始授权版本
 - **AND** 系统 SHALL NOT 触发 SMTP 验证邮件发送
 - **AND** 系统 SHALL 返回 HTTP 200 及与 `GET /api/admin/users/:id` 一致的脱敏 `AdminUser` 结构（包含 `id`、默认头像 `/api/avatars/default`、空 `roles[]`、空 `organizations[]`、`has_unmanaged_organizations: false` 和 `access_version`），且永远不包含密码哈希
 
@@ -463,10 +464,10 @@
 - **AND** 系统 SHALL NOT 创建重复用户或把唯一约束冲突返回为 HTTP 500
 
 #### Scenario: 请求结构或密码策略不合法
-- **WHEN** 请求缺少必填字段、用户名长度不在 3–100、密码不足 6 字符、邮箱格式或长度不合法、昵称超长或状态不是 `0`/`1`
+- **WHEN** 请求缺少必填字段、用户名长度不在 3–100、密码不足 8 个 Unicode 字符、邮箱格式或长度不合法、昵称超长或状态不是 `0`/`1`
 - **THEN** 系统 SHALL 按既有结构校验分层返回 HTTP 400 和 `HTTP_REQUEST_INVALID`
-- **WHEN** 请求通过结构校验，但密码不满足复杂度规则或超过 72 个 UTF-8 字节，或用户名/非空昵称为全空白
-- **THEN** 系统 SHALL 返回 HTTP 422 和 `IDENTITY_VALIDATION_INVALID`（密码错误携带 `password / IDENTITY_PASSWORD_INVALID` 字段错误）
+- **WHEN** 请求通过结构校验（或经应用层直接调用），但密码不足 8 个 Unicode 字符、超过 72 个 UTF-8 字节、包含 Unicode 控制字符或空白字符、字符类别少于 3 类或忽略大小写包含目标用户名，或用户名/非空昵称为全空白
+- **THEN** 系统 SHALL 返回 HTTP 422 和 `IDENTITY_VALIDATION_INVALID`（密码错误携带 `password / IDENTITY_PASSWORD_INVALID` 字段错误，`message: "password does not meet the security requirements"`）
 - **AND** 系统 SHALL NOT 调用 bcrypt Hash 或创建用户
 
 ### Requirement: 逐人修改角色归属

@@ -141,16 +141,33 @@
 - **AND** 系统 SHALL NOT 提供长期记住我承诺或把关闭浏览器当作可靠的强制退出
 
 ### Requirement: 密码复杂度
-系统 SHALL 在注册和修改密码时校验密码复杂度。
+系统 SHALL 在公开注册（`POST /api/register`）、修改密码（`PUT /api/user/password`）、管理员创建用户（`POST /api/admin/users`）以及数据库中尚无启用超级管理员时通过 `SeedAdminUser` 创建或恢复配置超级管理员的入口复用共享新设密码策略。新设密码 SHALL 满足以下全部要求：有效 UTF-8 编码、至少 8 个 Unicode 字符（按码点计数）、UTF-8 编码后不超过 72 字节（在 bcrypt Hash 之前校验，SHALL NOT 截断密码、切换算法或在 HTTP DTO 上设置 `max` 校验）、包含大写字母、小写字母、数字、标点或符号四类 Unicode 字符中的至少 3 类、不包含任何 Unicode 控制字符或空白字符（SHALL NOT 自动 trim 或执行 NFKC 归一化），且在目标用户名去首尾空白非空时不得等于或包含该用户名（忽略大小写）。
 
-#### Scenario: 密码满足规则
-- **WHEN** 密码长度不少于 6 位
-- **AND** 密码包含大写字母、小写字母、数字、特殊符号中的至少 3 类
-- **THEN** 系统允许继续后续流程
+系统 SHALL 使用默认成本 `cost = 12` 的 bcrypt 存储新设密码哈希。登录（`POST /api/login`）、改密旧密码校验及邮箱换绑 `current_password` 校验 SHALL 保持只读 `Compare` 向后兼容：SHALL NOT 施加新设密码规则、SHALL 继续兼容存量 `cost = 10` 哈希与历史密码，且登录路径 SHALL NOT 顺带写库执行静默重哈希。
 
-#### Scenario: 密码不满足规则
-- **WHEN** 密码长度少于 6 位，或字符类型少于 3 类
-- **THEN** 系统拒绝请求并返回校验错误
+#### Scenario: 新设密码满足共享策略
+- **WHEN** 新设密码为有效 UTF-8、长度不少于 8 个 Unicode 字符且 UTF-8 编码不超过 72 字节
+- **AND** 密码包含大写字母、小写字母、数字、标点或符号四类 Unicode 字符中的至少 3 类，不包含任何 Unicode 控制字符或空白字符，且不区分大小写地不包含目标用户名
+- **THEN** 系统 SHALL 允许继续后续流程，并使用默认 `cost = 12` 的 bcrypt 存储密码哈希
+
+#### Scenario: 新设密码不满足共享业务策略
+- **WHEN** 新设密码在应用层不足 8 个 Unicode 字符、超过 72 个 UTF-8 字节、包含空白或控制字符、字符类别少于 3 类，或忽略大小写包含目标用户名
+- **THEN** 系统 SHALL 在调用 bcrypt Hash 前拒绝请求，返回 HTTP 422、`IDENTITY_VALIDATION_INVALID` 及 `{field: "password", error_code: "IDENTITY_PASSWORD_INVALID", message: "password does not meet the security requirements"}`
+- **AND** 系统 SHALL NOT 通过截断、自动 trim 或 NFKC 归一化使非法输入通过校验；HTTP DTO 缺失密码字段或不足 8 个 Unicode 字符的结构性校验 SHALL 保留 HTTP 400 和 `HTTP_REQUEST_INVALID` 分层（不设 DTO `max`）
+
+#### Scenario: 无启用超管时 SeedAdminUser 校验并升级哈希成本
+- **WHEN** 数据库中尚无启用状态的超级管理员，系统执行 `SeedAdminUser` 创建或恢复配置超级管理员，而 `ADMIN_PASSWORD` 违反共享新设密码策略（含不足 8 字符、超过 72 UTF-8 字节、含空白或控制字符、不足 3 类字符或忽略大小写包含 `admin.username`）
+- **THEN** 系统 SHALL 拒绝本次初始化或恢复并返回错误，SHALL NOT 写入或更新用户数据
+- **AND** 当 `ADMIN_PASSWORD` 满足共享策略时，系统 SHALL 使用默认 `cost = 12` 的 bcrypt 哈希落库
+
+#### Scenario: 已有启用超管时 SeedAdminUser 跳过校验
+- **WHEN** 数据库中已存在启用状态的超级管理员，系统启动执行 `SeedAdminUser`
+- **THEN** 系统 SHALL 提前跳过且不校验 `ADMIN_PASSWORD`，SHALL NOT 影响存量部署重启或重写已有密码
+
+#### Scenario: 登录与旧密码校验保持向后兼容
+- **WHEN** 存量账号使用 `cost = 10` 的历史 bcrypt 哈希，或历史密码不足 8 个字符、包含空白、包含用户名或超过 72 字节，通过 `POST /api/login` 登录、在 `PUT /api/user/password` 验证 `old_password` 或在 `PUT /api/user/info` 验证 `current_password`
+- **THEN** 系统 SHALL 通过只读 bcrypt `Compare` 正常比对凭据，SHALL NOT 施加新设密码长度、字节、空白、复杂度或用户名包含限制
+- **AND** 登录成功 SHALL NOT 触发静默重哈希写库
 
 ### Requirement: Token 实时失效
 系统 SHALL 使用 Authorization 持有的用户授权版本使权限和用户状态变更后的旧 Token 失效，并通过稳定认证错误契约拒绝无效会话。Access 和 Refresh 还 SHALL 匹配活动登录会话，不得仅凭 JWT `exp` 决定可用性；正常 Refresh 轮换 SHALL NOT 单独使同一会话尚未到期的其他 Access 失效。

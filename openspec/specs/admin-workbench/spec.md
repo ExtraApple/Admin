@@ -535,11 +535,12 @@
 - **THEN** 原浮层 SHALL 收起且不触发未选择的用户操作
 
 ### Requirement: 用户管理新增页面
-工作台 SHALL 在用户管理模块提供受 `admin.users.post` 权限控制的独立新建用户页面（`/users/new`），对接 `POST /api/admin/users` 完成纯用户身份创建；既有用户删除交互与入口 SHALL 保持不变。
+工作台 SHALL 在用户管理模块提供受 `admin.users.post` 权限控制的独立新建用户页面（`/users/new`），对接 `POST /api/admin/users` 完成纯用户身份创建，并复用与公开注册、个人资料改密一致的共享前端新密码规则（至少 8 个 Unicode 字符、最多 72 个 UTF-8 字节、四类 Unicode 字符至少 3 类、不含空白或控制字符、忽略大小写不得包含目标用户名；不截断、不自动 trim、不做 NFKC 归一化）；既有用户删除交互与入口 SHALL 保持不变。
 
 #### Scenario: 管理员新建用户
-- **WHEN** 具有 `admin.users.post` 权限的管理员从用户列表进入 `/users/new` 并提交用户名、邮箱、符合规则的密码（及一致的确认密码）、可选昵称与启用状态（默认 `1`）
-- **THEN** 页面 SHALL 在本地校验两次密码一致后调用 `POST /api/admin/users`，不发送多余的角色或组织字段
+- **WHEN** 具有 `admin.users.post` 权限的管理员从用户列表进入 `/users/new` 并提交用户名、邮箱、符合共享规则的密码（及一致的确认密码）、可选昵称与启用状态（默认 `1`）
+- **THEN** 页面 SHALL 在本地完成共享新密码预检（含对照目标用户名校验）与两次密码一致校验后调用 `POST /api/admin/users`，不发送多余的角色或组织字段
+- **AND** 当密码不足 8 个 Unicode 字符、超过 72 个 UTF-8 字节、包含空白或控制字符、不足 3 类字符或忽略大小写包含目标用户名时，页面 SHALL 在提交前本地拦截并展示对应中文提示，不发起写请求
 - **AND** 创建成功后，具备 `admin.users.id.get` 权限时 SHALL 跳转到新建用户详情页并展示成功提示以便继续分配角色与组织，否则返回 `/users`
 - **AND** 当服务端返回字段错误（如 `password / IDENTITY_PASSWORD_INVALID`）、冲突（`409 IDENTITY_CONFLICT`）或非全量范围拒绝（`403 IDENTITY_PERMISSION_DENIED`）时，页面 SHALL 停留当前页保留草稿并展示集中本地化错误
 
@@ -933,17 +934,18 @@
 - **AND** 验证状态 SHALL 同时使用文字、语义颜色和可访问名称
 
 ### Requirement: 共享新密码前端规则与敏感输入
-改密表单 SHALL 保留现有复杂度、新旧密码不同和确认一致校验，并对新密码实施最多 72 个 UTF-8 字节的共享设密规则；公开注册的密码校验和提示 SHALL 同步该规则。页面 SHALL NOT 截断密码、更换密码算法，亦 SHALL NOT 将该新密码限制施加到登录或旧密码验证。密码 SHALL 只在当前编辑内存中存在。
+公开注册（`/register`）、个人资料改密（`/profile`）与管理员新建用户（`/users/new`）SHALL 复用同一共享前端新密码规则：至少 8 个 Unicode 字符（按码点计数）、最多 72 个 UTF-8 字节、包含大写字母、小写字母、数字、标点或符号四类 Unicode 字符中的至少 3 类、不包含任何 Unicode 控制字符或空白字符，且在目标用户名去首尾空白非空时忽略大小写不得包含该用户名；改密表单同时 SHALL 保留新旧密码不同和确认一致校验。页面 SHALL NOT 截断密码、自动 trim 空白使其通过、执行全角/NFKC 归一化或更换密码算法，亦 SHALL NOT 将该新密码限制施加到登录、改密旧密码或邮箱换绑当前密码验证。密码 SHALL 只在当前编辑内存中存在，并保持既有改密后 Cookie 退出衔接与敏感草稿清理语义。
 
 #### Scenario: 改密校验及普通失败保留输入
-- **WHEN** 新密码不满足现有复杂度、与旧密码相同、确认不一致或超过 72 个 UTF-8 字节
-- **THEN** 页面 SHALL 显示对应字段错误并阻止无效提交；符合既有其他规则且恰为 72 个 UTF-8 字节的新密码 SHALL 通过字节上限校验
+- **WHEN** 新密码不足 8 个 Unicode 字符、超过 72 个 UTF-8 字节、包含空白或控制字符、字符类别少于 3 类、忽略大小写包含当前用户名、与旧密码相同或与确认密码不一致
+- **THEN** 页面 SHALL 按具体原因显示对应中文字段错误并阻止无效提交；符合其他规则且恰为 8 个 Unicode 字符或恰为 72 个 UTF-8 字节的新密码 SHALL 通过对应边界校验
+- **AND** 旧密码即使不足 8 个字符、包含空白、包含用户名或超过 72 字节，前端 SHALL NOT 施加新密码规则拦截
 - **AND** 普通字段校验失败或服务端明确未成功的普通错误 SHALL 保留当前密码输入供修正，SHALL NOT 假报成功或立即清空
 
-#### Scenario: 注册多字节密码与服务端字段错误
-- **WHEN** 访客在公开注册输入字符数满足既有要求但 UTF-8 编码超过 72 字节的密码
-- **THEN** 注册界面 SHALL 以共享字节规则阻止提交并显示明确的 72 字节上限提示，SHALL NOT 仅以字符数判断通过或截断后提交
-- **AND** 若注册或改密服务端返回 `422 / IDENTITY_VALIDATION_INVALID` 及现有密码字段错误，界面 SHALL 将其定位到对应密码字段；结构性缺字段或最小字符数的既有 400 校验分层 SHALL 保留
+#### Scenario: 注册与新建用户共享校验及服务端字段错误分层
+- **WHEN** 访客在 `/register` 或管理员在 `/users/new` 输入不足 8 个 Unicode 字符、UTF-8 编码超过 72 字节、包含空白或控制字符、不足 3 类字符或忽略大小写包含目标用户名的密码
+- **THEN** 界面 SHALL 以共享规则在本地阻止提交并显示明确中文提示，SHALL NOT 仅以字节数/码元数误判、截断、自动 trim 或 NFKC 归一化后提交
+- **AND** 若 `/register`、`/profile` 或 `/users/new` 收到服务端返回的 `422 / IDENTITY_VALIDATION_INVALID` 及 `password / IDENTITY_PASSWORD_INVALID` 字段错误，界面 SHALL 展示同步后的本地化文案并定位到对应密码字段；结构性缺字段或不足 8 个 Unicode 字符的 `400 / HTTP_REQUEST_INVALID` 校验分层 SHALL 保留
 
 #### Scenario: 敏感输入不被保存到外部状态
 - **WHEN** 用户取消密码编辑、确认切换、实际离开个人资料、会话挂起或身份失效

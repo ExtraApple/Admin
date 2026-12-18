@@ -13,7 +13,7 @@
   - Accepts only `{code, error_code, msg, data}` with HTTP status matching `code`, `error_code === ""`, `msg === "success"`.
   - No compatibility shims for legacy envelopes, field aliases, or English-message branching.
   - Binary downloads use `api.blob`, avatars use `api.image`, raw OpenAPI uses `api.raw`. Same-origin paths only; public auth/avatar/doc paths must NOT attach Bearer tokens.
-- **Error mapping**: map stable `errorCode` to Chinese UI copy in `web/src/lib/errors.ts`; map 422 `data.fields[]` by JSON field name (supporting multiple errors per field). Never display raw error objects, internal causes, stacks, passwords, tokens, or rejected secret values.
+- **Error mapping**: map stable `errorCode` to Chinese UI copy in `web/src/lib/errors.ts` (and keep `testsupport/testdata/api-response-contract.json` verbatim in sync whenever shared localized error text changes, as both `web/src/lib/api.test.ts` and Go `internal/platform/httpresponse/response_test.go` assert it); map 422 `data.fields[]` by JSON field name (supporting multiple errors per field). Never display raw error objects, internal causes, stacks, passwords, tokens, or rejected secret values.
 - **Session security** (`web/src/lib/session.tsx`):
   - Access Token stays in memory only; Refresh Token is HttpOnly Cookie (`X-Admin-Request: 1`, plus unpredictable `X-Refresh-Attempt-ID` for `/api/refresh`).
   - `localStorage` (`admin-workbench.auth.*`) coordinates non-credential events only — never persist tokens, user profiles, or permission lists.

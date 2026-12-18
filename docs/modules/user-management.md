@@ -45,7 +45,7 @@ Swagger UI 的 `identity` 标签包含：
 
 - `GET /api/user/info` 和 `GET /api/user/context` 提供当前用户资料与授权上下文；`PUT /api/user/info` 的昵称写入只提交 `nickname`，邮箱换绑只提交 `{email, current_password}`。昵称要求非空、非全空白、最多 100 个 Unicode 字符，保留原始首尾空白和大小写；用户 ID、用户名、角色和启用状态只读，邮箱由独立邮箱编辑器按换绑协议提交。
 - `GET /api/user/avatar-upload-policy` 需要有效 Access，返回 `data.max_bytes` 正整数和 `Cache-Control: no-store`。该值来自当前实际生效的 `file_upload.avatar_max_size_mb`，不返回配置细节；规则读取失败时客户端不能猜测默认上限。头像仍通过 `POST /api/user/avatar` 显式上传，`DELETE /api/user/avatar` 恢复默认。
-- `PUT /api/user/password` 的新密码在 bcrypt 前执行至少 6 个 Unicode 字符、UTF-8 不超过 72 字节和至少 3 类字符校验；注册复用同一新设密码规则。密码写入与授权版本提升同一事务，成功不签发新 Token，前端随后复用现有 Cookie Logout。
+- `PUT /api/user/password` 的新密码在 bcrypt（默认 `cost = 12`）前执行共享新设密码策略：至少 8 个 Unicode 字符（按码点计数）、UTF-8 不超过 72 字节、四类 Unicode 字符至少 3 类、不含任何空白或控制字符（不自动 trim、不做 NFKC 归一化）且忽略大小写不得包含目标用户名；公开注册（`POST /api/register`）、管理员创建用户（`POST /api/admin/users`）与无启用超管时的 `SeedAdminUser` 均复用同一规则（登录、改密旧密码与换绑邮箱 `current_password` 保持只读兼容且兼容存量 `cost = 10` 哈希）。改密写入与授权版本提升在同一事务完成，成功不签发新 Token，前端随后复用现有 Cookie Logout。
 - 前端密码输入只在页面内存中存在；取消、确认切换、真正离开、会话挂起／失效和身份变化都会清除敏感草稿。邮箱当前密码和验证 token 同样在会话挂起或失效时清空；Access 仍有效的临时续期失败保留草稿，同 SID 手动恢复不回填密码或 token；昵称、邮箱候选与待保存头像预览按未保存修改规则保留。
 
 ## 邮箱换绑与验证

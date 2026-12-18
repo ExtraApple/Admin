@@ -102,8 +102,8 @@ RabbitMQ 事件只包含事件 ID、事件名称/版本、消息副本、组织�
 
 Seed 依据 `users -> user_roles -> roles.code = admin` 判断超级管理员：
 
-- 已有启用的超级管理员时不重置密码。
-- 没有启用超级管理员时，使用 `admin` 配置和 `ADMIN_PASSWORD` 创建或恢复。
+- 已有启用的超级管理员时直接跳过 Seed 密码校验，不重置密码，不影响存量部署重启。
+- 没有启用超级管理员时，使用 `admin` 配置和 `ADMIN_PASSWORD` 创建或恢复；此时 `ADMIN_PASSWORD` 必须满足共享新设密码策略（至少 8 个 Unicode 字符、不超过 72 UTF-8 字节、四类字符至少 3 类、不含空白与控制字符、忽略大小写不包含 `admin.username`，详见[登录安全策略](login-security.md#密码规则)），不合规将直接拒绝启动且不写库，合规则以默认 `cost = 12` 的 bcrypt 落库。
 - 配置用户名已被普通用户占用时拒绝启动，避免隐式提权。
 
 ## 部署注意事项
