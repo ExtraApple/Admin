@@ -3,14 +3,17 @@ package application_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	identitygorm "admin/internal/identity/adapters/gorm"
 	jwtadapter "admin/internal/identity/adapters/jwt"
+	passwordadapter "admin/internal/identity/adapters/password"
 	"admin/internal/identity/application"
 	"admin/internal/identity/domain"
-	identitygorm "admin/internal/identity/adapters/gorm"
 	"admin/testsupport/testutil"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type captchaFake struct {
@@ -206,10 +209,12 @@ func (countingAttemptFake) Clear(context.Context, string) error { return nil }
 
 type recordingUserRepository struct {
 	userRepositoryFake
-	created domain.User
+	created     domain.User
+	createCalls int
 }
 
 func (fake *recordingUserRepository) Create(_ context.Context, user *domain.User) error {
+	fake.createCalls++
 	user.ID = 99
 	fake.created = *user
 	return nil
@@ -293,14 +298,86 @@ func TestLoginCredentialFailuresAreIndistinguishableThroughLockout(t *testing.T)
 }
 
 func TestPasswordValidationCarriesSafeFieldError(t *testing.T) {
-	service := application.NewService(&recordingUserRepository{}, &captchaFake{verified: true}, passwordFake{}, &loginAttemptFake{}, newSessionFake(), authorizationFake{}, &tokenFake{})
-	_, err := service.Register(context.Background(), application.RegisterRequest{Username: "alice", Password: "weak", CaptchaID: "id", CaptchaCode: "123456"})
-	if code, _ := application.CodeOf(err); code != application.CodeValidationInvalid {
-		t.Fatalf("validation code = %q, want %q", code, application.CodeValidationInvalid)
+	oversized := "Aa1!" + strings.Repeat("界", 23)
+	for _, tc := range []struct {
+		name     string
+		username string
+		password string
+	}{
+		{"too short ascii", "alice", "weak"},
+		{"seven multibyte runes", "alice", "Aa1!界界界"},
+		{"ascii whitespace", "alice", "Aa1! xyzz"},
+		{"unicode whitespace", "alice", "Aa1!\u30001234"},
+		{"control character", "alice", "Aa1!\t1234"},
+		{"contains username case-insensitive", "alice", "AlicePass1!"},
+		{"exceeds 72 utf8 bytes", "alice", oversized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repository := &recordingUserRepository{}
+			hasher := &countingPasswordHasher{}
+			service := application.NewService(repository, &captchaFake{verified: true}, hasher, &loginAttemptFake{}, newSessionFake(), authorizationFake{}, &tokenFake{})
+			_, err := service.Register(context.Background(), application.RegisterRequest{Username: tc.username, Password: tc.password, Email: "alice@example.test", CaptchaID: "id", CaptchaCode: "123456"})
+			if code, _ := application.CodeOf(err); code != application.CodeValidationInvalid {
+				t.Fatalf("Register(%s) validation code = %q, want %q", tc.name, code, application.CodeValidationInvalid)
+			}
+			details, ok := application.DetailsOf(err)
+			if !ok || len(details.Fields) != 1 || details.Fields[0].Field != "password" || details.Fields[0].ErrorCode != "IDENTITY_PASSWORD_INVALID" {
+				t.Fatalf("Register(%s) validation details = %#v", tc.name, details)
+			}
+			if hasher.calls != 0 || repository.createCalls != 0 {
+				t.Fatalf("Register(%s) reached hash/create: hasher.calls=%d createCalls=%d", tc.name, hasher.calls, repository.createCalls)
+			}
+		})
 	}
-	details, ok := application.DetailsOf(err)
-	if !ok || len(details.Fields) != 1 || details.Fields[0].Field != "password" || details.Fields[0].ErrorCode != "IDENTITY_PASSWORD_INVALID" {
-		t.Fatalf("validation details = %#v", details)
+
+	t.Run("accepts eight multibyte runes", func(t *testing.T) {
+		repository := &recordingUserRepository{}
+		hasher := &countingPasswordHasher{}
+		service := application.NewService(repository, &captchaFake{verified: true}, hasher, &loginAttemptFake{}, newSessionFake(), authorizationFake{}, &tokenFake{})
+		user, err := service.Register(context.Background(), application.RegisterRequest{Username: "alice", Password: "Aa1!界界界界", Email: "alice8@example.test", CaptchaID: "id", CaptchaCode: "123456"})
+		if err != nil {
+			t.Fatalf("Register(8 multibyte runes) error = %v", err)
+		}
+		if user.ID != 99 || hasher.calls != 1 || repository.createCalls != 1 {
+			t.Fatalf("Register(8 multibyte runes) user=%#v hasher.calls=%d createCalls=%d", user, hasher.calls, repository.createCalls)
+		}
+	})
+}
+
+func TestLoginAcceptsLegacyPasswordsAndCost10HashWithoutMutatingRepository(t *testing.T) {
+	over72 := "legacy-" + strings.Repeat("x", 70)
+	for _, tc := range []struct {
+		name        string
+		username    string
+		password    string
+		hashInput   string
+		cost        int
+	}{
+		{"short legacy cost 10", "alice", "abc12", "abc12", 10},
+		{"whitespace legacy", "alice", "legacy pass", "legacy pass", bcrypt.MinCost},
+		{"contains username legacy", "alice", "alice123", "alice123", bcrypt.MinCost},
+		{"over 72 bytes legacy", "alice", over72, over72[:72], bcrypt.MinCost},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rawHash, err := bcrypt.GenerateFromPassword([]byte(tc.hashInput), tc.cost)
+			if err != nil {
+				t.Fatal(err)
+			}
+			storedHash := string(rawHash)
+			repository := &recordingUserRepository{
+				userRepositoryFake: userRepositoryFake{
+					user: domain.User{ID: 42, Username: tc.username, Password: storedHash, Status: 1},
+				},
+			}
+			service := application.NewService(repository, &captchaFake{verified: true}, passwordadapter.Bcrypt{}, &loginAttemptFake{}, newSessionFake(), authorizationFake{}, &tokenFake{})
+			result, err := service.Login(context.Background(), application.LoginRequest{Username: tc.username, Password: tc.password, CaptchaID: "id", CaptchaCode: "123456"})
+			if err != nil {
+				t.Fatalf("Login(%s) error = %v", tc.name, err)
+			}
+			if result.AccessToken == "" || result.RefreshToken == "" || repository.createCalls != 0 || repository.user.Password != storedHash {
+				t.Fatalf("Login(%s) result=%#v createCalls=%d hashMutated=%v", tc.name, result, repository.createCalls, repository.user.Password != storedHash)
+			}
+		})
 	}
 }
 

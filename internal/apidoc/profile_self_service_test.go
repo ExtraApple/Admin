@@ -37,13 +37,14 @@ func TestProfileSelfServiceDocumentProjectsIdentityCatalog(t *testing.T) {
 	}{
 		{"/api/register", "post", []string{"password"}},
 		{"/api/user/password", "put", []string{"new_password", "confirm_password"}},
+		{"/api/admin/users", "post", []string{"password"}},
 	} {
 		operation := paths[endpoint.path].(map[string]any)[endpoint.method].(map[string]any)
 		request := operation["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
 		fields := request["properties"].(map[string]any)
 		for _, name := range endpoint.fields {
 			field := fields[name].(map[string]any)
-			if field["minLength"] != 6 {
+			if field["minLength"] != 8 {
 				t.Fatalf("%s %s lost structural minimum: %#v", endpoint.path, name, field)
 			}
 			if _, hasCharacterMaximum := field["maxLength"]; hasCharacterMaximum {

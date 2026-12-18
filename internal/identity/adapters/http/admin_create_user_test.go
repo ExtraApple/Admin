@@ -36,8 +36,18 @@ func (access *createUserTestAccess) ManagementUserScope(context.Context, uint) (
 
 type createUserTestHasher struct{}
 
-func (createUserTestHasher) Compare(string, string) error  { return nil }
-func (createUserTestHasher) Hash(string) (string, error)   { return "hashed-secret", nil }
+func (createUserTestHasher) Compare(string, string) error { return nil }
+func (createUserTestHasher) Hash(string) (string, error)  { return "hashed-secret", nil }
+
+type countingCreateUserHasher struct {
+	calls int
+}
+
+func (*countingCreateUserHasher) Compare(string, string) error { return nil }
+func (hasher *countingCreateUserHasher) Hash(string) (string, error) {
+	hasher.calls++
+	return "hashed-secret", nil
+}
 
 func TestAdminCreateUserRouteDescriptorContract(t *testing.T) {
 	routes := httpadapter.Routes(nil, nil, nil, nil, nil, 5, httpadapter.BrowserSessionConfig{Origin: "https://admin.example.test", Secure: true})
@@ -87,11 +97,13 @@ func TestAdminCreateUserHTTPResponses(t *testing.T) {
 	})
 
 	t.Run("structural validation returns 400", func(t *testing.T) {
-		users := application.NewUserService(&createUserTestRepo{}, createUserTestHasher{}, profileTransactions{}, &createUserTestAccess{all: true})
+		hasher := &countingCreateUserHasher{}
+		users := application.NewUserService(&createUserTestRepo{}, hasher, profileTransactions{}, &createUserTestAccess{all: true})
 		for _, body := range []string{
 			`{"username":"ab","email":"valid@example.test","password":"Password1!"}`,
 			`{"username":"valid","email":"not-an-email","password":"Password1!"}`,
-			`{"username":"valid","email":"valid@example.test","password":"Aa1!"}`,
+			`{"username":"valid","email":"valid@example.test","password":"Aa1!xyz"}`,
+			`{"username":"valid","email":"valid@example.test","password":"Aa1!界界界"}`,
 			`{"username":"valid","email":"valid@example.test","password":"Password1!","status":2}`,
 		} {
 			recorder := serveProfileRequest(t, users, http.MethodPost, "/api/admin/users", body)
@@ -99,14 +111,53 @@ func TestAdminCreateUserHTTPResponses(t *testing.T) {
 				t.Fatalf("body %s status = %d, want 400, body = %s", body, recorder.Code, recorder.Body.String())
 			}
 		}
+		if hasher.calls != 0 {
+			t.Fatalf("hasher.calls = %d, want 0 on structural 400", hasher.calls)
+		}
 	})
 
-	t.Run("oversized password returns 422 field error", func(t *testing.T) {
-		users := application.NewUserService(&createUserTestRepo{}, createUserTestHasher{}, profileTransactions{}, &createUserTestAccess{all: true})
+	t.Run("password policy violations return 422 field error", func(t *testing.T) {
+		hasher := &countingCreateUserHasher{}
+		users := application.NewUserService(&createUserTestRepo{}, hasher, profileTransactions{}, &createUserTestAccess{all: true})
 		oversized := "Aa1!" + strings.Repeat("密", 23)
-		recorder := serveProfileRequest(t, users, http.MethodPost, "/api/admin/users", `{"username":"valid_user","email":"valid@example.test","password":"`+oversized+`"}`)
-		if recorder.Code != http.StatusUnprocessableEntity || !strings.Contains(recorder.Body.String(), "IDENTITY_PASSWORD_INVALID") {
-			t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+		for _, tc := range []struct {
+			name     string
+			password string
+		}{
+			{"oversized", oversized},
+			{"whitespace", "Aa1! xyz"},
+			{"control char", "Aa1!\t1234"},
+			{"contains username", "Valid_User1!"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				payload, err := json.Marshal(map[string]string{
+					"username": "valid_user",
+					"email":    "valid@example.test",
+					"password": tc.password,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				recorder := serveProfileRequest(t, users, http.MethodPost, "/api/admin/users", string(payload))
+				var envelope struct {
+					ErrorCode string `json:"error_code"`
+					Data      struct {
+						Fields []struct {
+							Field     string `json:"field"`
+							ErrorCode string `json:"error_code"`
+						} `json:"fields"`
+					} `json:"data"`
+				}
+				if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+					t.Fatal(err)
+				}
+				if recorder.Code != http.StatusUnprocessableEntity || envelope.ErrorCode != "IDENTITY_VALIDATION_INVALID" || len(envelope.Data.Fields) != 1 || envelope.Data.Fields[0].Field != "password" || envelope.Data.Fields[0].ErrorCode != "IDENTITY_PASSWORD_INVALID" {
+					t.Fatalf("case %s: status = %d, body = %s", tc.name, recorder.Code, recorder.Body.String())
+				}
+			})
+		}
+		if hasher.calls != 0 {
+			t.Fatalf("hasher.calls = %d, want 0 on 422 policy failure", hasher.calls)
 		}
 	})
 

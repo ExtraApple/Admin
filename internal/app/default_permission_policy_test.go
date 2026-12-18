@@ -22,7 +22,7 @@ import (
 func TestNewInstallsAPIMetadataPermissionPolicyByDefault(t *testing.T) {
 	conf := testAppConfig()
 	conf.Admin.Username = "seed_admin"
-	conf.Admin.Password = "seed_password"
+	conf.Admin.Password = "Str0ng#Seed2026"
 	conf.Admin.Email = "seed@example.com"
 	conf.Admin.Nickname = "Seed Admin"
 	db := testutil.OpenIsolatedSQLite(t)

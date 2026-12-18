@@ -11,7 +11,7 @@ import (
 // RegisterRequest is the public registration request contract.
 type RegisterRequest struct {
 	Username    string `json:"username" binding:"required,min=3,max=100"`
-	Password    string `json:"password" binding:"required,min=6"`
+	Password    string `json:"password" binding:"required,min=8"`
 	Email       string `json:"email" binding:"required,email"`
 	Nickname    string `json:"nickname"`
 	CaptchaID   string `json:"captcha_id" binding:"required"`
@@ -103,9 +103,9 @@ func (request UpdateSelfRequest) HasAvatarField() bool { return request.avatarPr
 
 type ChangePasswordRequest struct {
 	OldPassword string `json:"old_password" binding:"required"`
-	NewPassword string `json:"new_password" binding:"required,min=6"`
+	NewPassword string `json:"new_password" binding:"required,min=8"`
 
-	ConfirmPassword string `json:"confirm_password" binding:"required,min=6"`
+	ConfirmPassword string `json:"confirm_password" binding:"required,min=8"`
 }
 
 type EmailVerificationRequest struct {
@@ -129,7 +129,7 @@ type AdminUpdateUserRequest struct {
 
 type AdminCreateUserRequest struct {
 	Username string `json:"username" binding:"required,min=3,max=100"`
-	Password string `json:"password" binding:"required,min=6"`
+	Password string `json:"password" binding:"required,min=8"`
 	Email    string `json:"email" binding:"required,email,max=100"`
 	Nickname string `json:"nickname" binding:"max=100"`
 	Status   *int   `json:"status" binding:"omitempty,oneof=0 1"`

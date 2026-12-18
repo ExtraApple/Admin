@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"time"
-	"unicode"
 
 	"admin/internal/identity/domain"
 )
@@ -125,7 +124,7 @@ func (service *Service) Register(ctx context.Context, request RegisterRequest) (
 	if !service.captcha.Verify(ctx, request.CaptchaID, request.CaptchaCode) {
 		return domain.User{}, ErrCaptchaInvalid
 	}
-	if err := validatePassword(request.Password); err != nil {
+	if err := validatePassword(request.Password, request.Username); err != nil {
 		return domain.User{}, err
 	}
 	exists, err := service.users.ExistsIdentityConflict(ctx, request.Username, request.Email)
@@ -357,31 +356,20 @@ func retryAfterSeconds(duration time.Duration) int {
 	return seconds
 }
 
-func validatePassword(password string) error {
-	if len(password) < 6 || len(password) > 72 {
-		return NewValidationError([]FieldError{{Field: "password", ErrorCode: "IDENTITY_PASSWORD_INVALID", Message: "password does not meet the security requirements"}}, nil)
+func passwordInvalidError() error {
+	return NewValidationError([]FieldError{{Field: "password", ErrorCode: "IDENTITY_PASSWORD_INVALID", Message: "password does not meet the security requirements"}}, nil)
+}
+
+func validatePasswordFormat(password string) error {
+	if !domain.ValidPasswordFormat(password) {
+		return passwordInvalidError()
 	}
-	var upper, lower, digit, special bool
-	for _, char := range password {
-		switch {
-		case unicode.IsUpper(char):
-			upper = true
-		case unicode.IsLower(char):
-			lower = true
-		case unicode.IsDigit(char):
-			digit = true
-		case unicode.IsPunct(char) || unicode.IsSymbol(char):
-			special = true
-		}
-	}
-	count := 0
-	for _, present := range []bool{upper, lower, digit, special} {
-		if present {
-			count++
-		}
-	}
-	if count < 3 {
-		return NewValidationError([]FieldError{{Field: "password", ErrorCode: "IDENTITY_PASSWORD_INVALID", Message: "password does not meet the security requirements"}}, nil)
+	return nil
+}
+
+func validatePassword(password, username string) error {
+	if !domain.ValidPassword(password, username) {
+		return passwordInvalidError()
 	}
 	return nil
 }

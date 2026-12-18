@@ -301,9 +301,11 @@ func TestProfilePasswordValidationLayersAndOrder(t *testing.T) {
 		field, code                       string
 	}{
 		{"required", "OldPass123!", "", "", 400, "", ""},
-		{"minimum", "OldPass123!", "Aa1!", "Aa1!", 400, "", ""},
-		{"unicode-minimum", "OldPass123!", "A1!界", "A1!界", 400, "", ""},
-		{"complexity", "OldPass123!", "abcdef", "abcdef", 422, "password", "IDENTITY_PASSWORD_INVALID"},
+		{"minimum", "OldPass123!", "Aa1!xyz", "Aa1!xyz", 400, "", ""},
+		{"unicode-minimum", "OldPass123!", "Aa1!界界界", "Aa1!界界界", 400, "", ""},
+		{"complexity", "OldPass123!", "abcdefgh", "abcdefgh", 422, "password", "IDENTITY_PASSWORD_INVALID"},
+		{"whitespace", "OldPass123!", "Aa1! xyz", "Aa1! xyz", 422, "password", "IDENTITY_PASSWORD_INVALID"},
+		{"control-char", "OldPass123!", "Aa1!\t1234", "Aa1!\t1234", 422, "password", "IDENTITY_PASSWORD_INVALID"},
 		{"confirmation-before-policy", "OldPass123!", oversized, "different-password", 422, "confirm_password", "IDENTITY_PASSWORD_CONFIRMATION_INVALID"},
 		{"policy-before-reuse", oversized, oversized, oversized, 422, "password", "IDENTITY_PASSWORD_INVALID"},
 		{"reuse-before-read", "SamePass123!", "SamePass123!", "SamePass123!", 422, "new_password", "IDENTITY_PASSWORD_REUSE"},
@@ -332,6 +334,111 @@ func TestProfilePasswordValidationLayersAndOrder(t *testing.T) {
 			}
 			if test.field != "" && (len(envelope.Data.Fields) != 1 || envelope.Data.Fields[0].Field != test.field || envelope.Data.Fields[0].ErrorCode != test.code) {
 				t.Fatalf("validation priority = %s", response.Body)
+			}
+		})
+	}
+}
+
+func TestProfileChangePasswordRejectsUsernameAfterOldPasswordCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		oldPass   string
+		wantField string
+		wantCode  string
+	}{
+		{"valid old password rejects username in new password", "old pass", "password", "IDENTITY_PASSWORD_INVALID"},
+		{"invalid old password wins over username in new password", "wrong-old", "old_password", "IDENTITY_OLD_PASSWORD_INVALID"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			passwords := &profilePasswords{Bcrypt: passwordadapter.Bcrypt{Cost: 4}}
+			oldHash, err := passwords.Bcrypt.Hash("old pass")
+			if err != nil {
+				t.Fatal(err)
+			}
+			repository := &profileRepository{user: domain.User{ID: 7, Username: "alice", Password: oldHash, Status: 1}}
+			access := &profileAccess{}
+			users := application.NewUserService(repository, passwords, profileTransactions{}, access)
+			body, err := json.Marshal(map[string]string{
+				"old_password":     tc.oldPass,
+				"new_password":     "AlicePass1!",
+				"confirm_password": "AlicePass1!",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			response := serveProfileRequest(t, users, http.MethodPut, "/api/user/password", string(body))
+			var envelope struct {
+				ErrorCode string `json:"error_code"`
+				Data      struct {
+					Fields []struct {
+						Field     string `json:"field"`
+						ErrorCode string `json:"error_code"`
+					} `json:"fields"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != 422 || envelope.ErrorCode != "IDENTITY_VALIDATION_INVALID" || len(envelope.Data.Fields) != 1 || envelope.Data.Fields[0].Field != tc.wantField || envelope.Data.Fields[0].ErrorCode != tc.wantCode {
+				t.Fatalf("response = %d %s, want 422 %s/%s", response.Code, response.Body, tc.wantField, tc.wantCode)
+			}
+			if passwords.hashCalls != 0 || repository.passwordWrites != 0 || access.increments != 0 || repository.user.Password != oldHash {
+				t.Fatalf("unexpected mutation: hashCalls=%d writes=%d increments=%d", passwords.hashCalls, repository.passwordWrites, access.increments)
+			}
+		})
+	}
+}
+
+func TestProfileRegisterPasswordPolicyLayers(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		username      string
+		password      string
+		wantStatus    int
+		wantErrorCode string
+		wantFieldCode string
+	}{
+		{"seven ascii chars structural 400", "alice", "Aa1!xyz", http.StatusBadRequest, "HTTP_REQUEST_INVALID", ""},
+		{"seven multibyte runes structural 400", "alice", "Aa1!界界界", http.StatusBadRequest, "HTTP_REQUEST_INVALID", ""},
+		{"whitespace rejected 422", "alice", "Aa1! xyz", http.StatusUnprocessableEntity, "IDENTITY_VALIDATION_INVALID", "IDENTITY_PASSWORD_INVALID"},
+		{"control char rejected 422", "alice", "Aa1!\t1234", http.StatusUnprocessableEntity, "IDENTITY_VALIDATION_INVALID", "IDENTITY_PASSWORD_INVALID"},
+		{"username substring rejected 422", "alice", "AlicePass1!", http.StatusUnprocessableEntity, "IDENTITY_VALIDATION_INVALID", "IDENTITY_PASSWORD_INVALID"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			passwords := &profilePasswords{Bcrypt: passwordadapter.Bcrypt{Cost: 4}}
+			repository := &profileRepository{}
+			service := application.NewService(repository, profileCaptcha{}, passwords, nil, nil, nil, nil)
+			body, err := json.Marshal(map[string]string{
+				"username":     tc.username,
+				"email":        "alice@example.test",
+				"password":     tc.password,
+				"captcha_id":   "captcha",
+				"captcha_code": "123456",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			response := serveProfileServices(t, service, nil, http.MethodPost, "/api/register", string(body))
+			var envelope struct {
+				ErrorCode string `json:"error_code"`
+				Data      struct {
+					Fields []struct {
+						Field     string `json:"field"`
+						ErrorCode string `json:"error_code"`
+					} `json:"fields"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != tc.wantStatus || envelope.ErrorCode != tc.wantErrorCode {
+				t.Fatalf("response = %d %s, want %d %s", response.Code, response.Body, tc.wantStatus, tc.wantErrorCode)
+			}
+			if tc.wantFieldCode != "" && (len(envelope.Data.Fields) != 1 || envelope.Data.Fields[0].Field != "password" || envelope.Data.Fields[0].ErrorCode != tc.wantFieldCode) {
+				t.Fatalf("fields = %s, want password/%s", response.Body, tc.wantFieldCode)
+			}
+			if passwords.hashCalls != 0 || repository.creates != 0 {
+				t.Fatalf("register failure reached mutation: hashCalls=%d creates=%d", passwords.hashCalls, repository.creates)
 			}
 		})
 	}

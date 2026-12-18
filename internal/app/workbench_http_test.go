@@ -41,7 +41,7 @@ func newWorkbenchHTTPFixture(t *testing.T) *workbenchHTTPFixture {
 	fixture := &workbenchHTTPFixture{db: db, operatorID: 1, permissions: []string{"admin.users.get", "admin.users.id.get", "admin.roles.id.get", "admin.users.id.roles.put", "admin.users.id.organizations.put", "admin.organizations.tree.get", "admin.roles.id.menus.get"}}
 	conf := testAppConfig()
 	conf.Admin.Username = "workbench-admin"
-	conf.Admin.Password = "workbench-fixture-password"
+	conf.Admin.Password = "Str0ng#Bench2026"
 	conf.Admin.Email = "workbench-admin@example.test"
 	conf.APIDocs.Enabled = true
 	minioClient, err := minio.New("127.0.0.1:9000", &minio.Options{Creds: credentials.NewStaticV4("test", "test", ""), Secure: false})

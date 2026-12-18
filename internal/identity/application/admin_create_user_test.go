@@ -15,12 +15,13 @@ import (
 )
 
 type countingPasswordHasher struct {
-	calls int
-	hash  string
-	err   error
+	calls      int
+	hash       string
+	err        error
+	compareErr error
 }
 
-func (hasher *countingPasswordHasher) Compare(string, string) error { return nil }
+func (hasher *countingPasswordHasher) Compare(string, string) error { return hasher.compareErr }
 func (hasher *countingPasswordHasher) Hash(string) (string, error) {
 	hasher.calls++
 	if hasher.err != nil {
@@ -218,7 +219,7 @@ func TestUserServiceCreateByAdminEnforcesSharedPasswordAndBlankValidation(t *tes
 	service := application.NewUserService(repository, hasher, &transactionFake{}, &accessManagementFake{})
 
 	oversized := "Aa1!" + strings.Repeat("密", 23) // 4 + 69 = 73 UTF-8 bytes, 27 chars
-	for _, password := range []string{"abcdef", oversized} {
+	for _, password := range []string{"abcdef", "Aa1!界界界", "Aa1! xyzz", "Aa1!\t1234", "Valid_User1!", oversized} {
 		_, err := service.CreateByAdmin(context.Background(), 1, application.AdminCreateUserRequest{
 			Username: "valid_user",
 			Password: password,
@@ -232,6 +233,15 @@ func TestUserServiceCreateByAdminEnforcesSharedPasswordAndBlankValidation(t *tes
 	}
 	if hasher.calls != 0 {
 		t.Fatalf("hasher.calls = %d, want 0 on password validation failure", hasher.calls)
+	}
+
+	created, err := service.CreateByAdmin(context.Background(), 1, application.AdminCreateUserRequest{
+		Username: "valid_user",
+		Password: "Aa1!界界界界",
+		Email:    "valid-unicode@example.test",
+	})
+	if err != nil || created.ID == 0 || hasher.calls != 1 {
+		t.Fatalf("CreateByAdmin(8 multibyte runes) created=%#v err=%v hasher.calls=%d", created, err, hasher.calls)
 	}
 
 	for _, req := range []application.AdminCreateUserRequest{

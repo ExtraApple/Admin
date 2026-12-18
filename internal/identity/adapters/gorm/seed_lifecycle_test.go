@@ -3,14 +3,17 @@ package gormadapter_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	authgorm "admin/internal/authorization/adapters/gorm"
 	identitygorm "admin/internal/identity/adapters/gorm"
+	identitypassword "admin/internal/identity/adapters/password"
 	platformconfig "admin/internal/platform/config"
 	"admin/testsupport/testutil"
 
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -174,5 +177,196 @@ func TestSeedAdminDoesNotRestoreAnonymizedTombstone(t *testing.T) {
 	}
 	if !after.DeletedAt.Valid || after.AnonymizedAt == nil || after.Password != user.Password {
 		t.Fatalf("SeedAdminUser mutated anonymized tombstone: %#v", after)
+	}
+}
+
+func invalidSeedPasswordCases() []struct {
+	name     string
+	password string
+} {
+	return []struct {
+		name     string
+		password string
+	}{
+		{name: "weak 2-category", password: "abcdefgh12"},
+		{name: "short 7 ASCII", password: "Aa1!567"},
+		{name: "short 7 multibyte", password: "Aa1!界界界"},
+		{name: "whitespace", password: "Aa1! 5678"},
+		{name: "control char", password: "Aa1!\t5678"},
+		{name: "contains username case-insensitive", password: "My_SEED-LIFECYCLE_1!"},
+		{name: "oversized 73 bytes", password: "Aa1!" + strings.Repeat("b", 69)},
+	}
+}
+
+func TestSeedAdminCreateRejectsInvalidPasswordWithoutWrites(t *testing.T) {
+	for _, tc := range invalidSeedPasswordCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			db := testutil.OpenIsolatedSQLite(t)
+			if err := db.AutoMigrate(&identitygorm.UserModel{}, &authgorm.Role{}, &authgorm.UserRole{}, &authgorm.UserAccessVersion{}); err != nil {
+				t.Fatal(err)
+			}
+			role := authgorm.Role{Name: "Administrator", Code: "admin", Status: 1}
+			if err := db.Create(&role).Error; err != nil {
+				t.Fatal(err)
+			}
+			conf := &platformconfig.Config{}
+			conf.Admin.Username = "seed-lifecycle"
+			conf.Admin.Password = tc.password
+			conf.Admin.Email = "seed-lifecycle@example.com"
+
+			if err := db.Transaction(func(tx *gorm.DB) error {
+				return identitygorm.SeedAdminUser(tx, conf)
+			}); err == nil {
+				t.Fatalf("SeedAdminUser accepted invalid password %q", tc.password)
+			}
+
+			var userCount, roleLinkCount int64
+			if err := db.Unscoped().Model(&identitygorm.UserModel{}).Count(&userCount).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Model(&authgorm.UserRole{}).Count(&roleLinkCount).Error; err != nil {
+				t.Fatal(err)
+			}
+			if userCount != 0 || roleLinkCount != 0 {
+				t.Fatalf("invalid seed password wrote rows: users=%d user_roles=%d", userCount, roleLinkCount)
+			}
+		})
+	}
+}
+
+func TestSeedAdminRestoreRejectsInvalidPasswordWithoutMutation(t *testing.T) {
+	for _, tc := range invalidSeedPasswordCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			db, conf, user, _ := seedLifecycleFixture(t)
+			if err := db.Model(&user).UpdateColumn("status", 0).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Delete(&user).Error; err != nil {
+				t.Fatal(err)
+			}
+			conf.Admin.Password = tc.password
+
+			if err := db.Transaction(func(tx *gorm.DB) error {
+				return identitygorm.SeedAdminUser(tx, conf)
+			}); err == nil {
+				t.Fatalf("SeedAdminUser restored soft-deleted admin with invalid password %q", tc.password)
+			}
+
+			var after identitygorm.UserModel
+			if err := db.Unscoped().First(&after, user.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if after.Status != 0 || !after.DeletedAt.Valid || after.Password != user.Password {
+				t.Fatalf("rejected restoration mutated user: %#v", after)
+			}
+			version, err := authgorm.NewAccessVersions(db).Current(context.Background(), user.ID)
+			if err != nil || version != 7 {
+				t.Fatalf("retained authorization version = %d, %v", version, err)
+			}
+		})
+	}
+}
+
+func TestSeedAdminPersistsCost12HashOnCreateAndRestore(t *testing.T) {
+	t.Run("create", func(t *testing.T) {
+		db := testutil.OpenIsolatedSQLite(t)
+		if err := db.AutoMigrate(&identitygorm.UserModel{}, &authgorm.Role{}, &authgorm.UserRole{}, &authgorm.UserAccessVersion{}); err != nil {
+			t.Fatal(err)
+		}
+		role := authgorm.Role{Name: "Administrator", Code: "admin", Status: 1}
+		if err := db.Create(&role).Error; err != nil {
+			t.Fatal(err)
+		}
+		conf := &platformconfig.Config{}
+		conf.Admin.Username = "seed-create"
+		conf.Admin.Password = "Str0ng#Create26"
+		conf.Admin.Email = "seed-create@example.com"
+
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			return identitygorm.SeedAdminUser(tx, conf)
+		}); err != nil {
+			t.Fatalf("SeedAdminUser create error = %v", err)
+		}
+
+		var created identitygorm.UserModel
+		if err := db.Where("username = ?", conf.Admin.Username).First(&created).Error; err != nil {
+			t.Fatal(err)
+		}
+		cost, err := bcrypt.Cost([]byte(created.Password))
+		if err != nil {
+			t.Fatalf("bcrypt.Cost() error = %v", err)
+		}
+		if cost != identitypassword.DefaultCost {
+			t.Fatalf("created admin bcrypt cost = %d, want %d", cost, identitypassword.DefaultCost)
+		}
+		if err := bcrypt.CompareHashAndPassword([]byte(created.Password), []byte(conf.Admin.Password)); err != nil {
+			t.Fatalf("created admin password hash mismatch: %v", err)
+		}
+		var links int64
+		if err := db.Model(&authgorm.UserRole{}).Where("user_id = ? AND role_id = ?", created.ID, role.ID).Count(&links).Error; err != nil || links != 1 {
+			t.Fatalf("created admin role links = %d, err = %v", links, err)
+		}
+	})
+
+	t.Run("restore", func(t *testing.T) {
+		db, conf, user, _ := seedLifecycleFixture(t)
+		if err := db.Model(&user).UpdateColumn("status", 0).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Delete(&user).Error; err != nil {
+			t.Fatal(err)
+		}
+		conf.Admin.Password = "Str0ng#Restor26"
+
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			return identitygorm.SeedAdminUser(tx, conf)
+		}); err != nil {
+			t.Fatalf("SeedAdminUser restore error = %v", err)
+		}
+
+		var restored identitygorm.UserModel
+		if err := db.First(&restored, user.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if restored.Status != 1 || restored.DeletedAt.Valid {
+			t.Fatalf("restored admin not active: %#v", restored)
+		}
+		cost, err := bcrypt.Cost([]byte(restored.Password))
+		if err != nil {
+			t.Fatalf("bcrypt.Cost() error = %v", err)
+		}
+		if cost != identitypassword.DefaultCost {
+			t.Fatalf("restored admin bcrypt cost = %d, want %d", cost, identitypassword.DefaultCost)
+		}
+		if err := bcrypt.CompareHashAndPassword([]byte(restored.Password), []byte(conf.Admin.Password)); err != nil {
+			t.Fatalf("restored admin password hash mismatch: %v", err)
+		}
+	})
+}
+
+func TestSeedAdminSkipsWeakPasswordWhenActiveAdminExists(t *testing.T) {
+	for _, weak := range []string{"weak", "seed-lifecycle", "Aa1! 5678", "Aa1!" + strings.Repeat("b", 69)} {
+		t.Run(weak, func(t *testing.T) {
+			db, conf, user, _ := seedLifecycleFixture(t)
+			conf.Admin.Password = weak
+
+			if err := db.Transaction(func(tx *gorm.DB) error {
+				return identitygorm.SeedAdminUser(tx, conf)
+			}); err != nil {
+				t.Fatalf("SeedAdminUser failed despite existing active admin: %v", err)
+			}
+
+			var after identitygorm.UserModel
+			if err := db.First(&after, user.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if after.Password != user.Password || after.Status != 1 {
+				t.Fatalf("existing active admin modified: %#v", after)
+			}
+			version, err := authgorm.NewAccessVersions(db).Current(context.Background(), user.ID)
+			if err != nil || version != 7 {
+				t.Fatalf("active admin version = %d, %v", version, err)
+			}
+		})
 	}
 }

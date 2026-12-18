@@ -183,7 +183,7 @@ func (service *UserService) ChangePassword(ctx context.Context, userID uint, req
 	if request.NewPassword != request.ConfirmPassword {
 		return NewValidationError([]FieldError{{Field: "confirm_password", ErrorCode: "IDENTITY_PASSWORD_CONFIRMATION_INVALID", Message: "password confirmation does not match"}}, nil)
 	}
-	if err := validatePassword(request.NewPassword); err != nil {
+	if err := validatePasswordFormat(request.NewPassword); err != nil {
 		return err
 	}
 	if request.OldPassword == request.NewPassword {
@@ -195,6 +195,9 @@ func (service *UserService) ChangePassword(ctx context.Context, userID uint, req
 	}
 	if err := service.passwords.Compare(user.Password, request.OldPassword); err != nil {
 		return NewValidationError([]FieldError{{Field: "old_password", ErrorCode: "IDENTITY_OLD_PASSWORD_INVALID", Message: "old password is invalid"}}, nil)
+	}
+	if domain.PasswordHasUsername(request.NewPassword, user.Username) {
+		return passwordInvalidError()
 	}
 	hashed, err := service.passwords.Hash(request.NewPassword)
 	if err != nil {
@@ -235,7 +238,7 @@ func (service *UserService) CreateByAdmin(ctx context.Context, operatorID uint, 
 		}
 		status = *request.Status
 	}
-	if err := validatePassword(request.Password); err != nil {
+	if err := validatePassword(request.Password, request.Username); err != nil {
 		return AdminUser{}, err
 	}
 	hashed, err := service.passwords.Hash(request.Password)

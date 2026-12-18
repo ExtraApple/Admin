@@ -3,9 +3,10 @@ package gormadapter
 import (
 	"errors"
 
+	identitypassword "admin/internal/identity/adapters/password"
+	"admin/internal/identity/domain"
 	platformconfig "admin/internal/platform/config"
 
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -43,6 +44,9 @@ func SeedAdminUser(tx *gorm.DB, conf *platformconfig.Config) error {
 	if conf.Admin.Email == "" {
 		return errors.New("admin email is empty")
 	}
+	if !domain.ValidPassword(conf.Admin.Password, conf.Admin.Username) {
+		return errors.New("admin password does not meet the security requirements")
+	}
 
 	var user UserModel
 	result := tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).Where("username = ? AND anonymized_at IS NULL", conf.Admin.Username).Order("id asc").Limit(1).Find(&user)
@@ -66,11 +70,11 @@ func SeedAdminUser(tx *gorm.DB, conf *platformconfig.Config) error {
 		}
 		return restoreSeedAdminUser(tx, user, conf.Admin.Password)
 	}
-	hashed, err := bcrypt.GenerateFromPassword([]byte(conf.Admin.Password), bcrypt.DefaultCost)
+	hashed, err := identitypassword.Bcrypt{}.Hash(conf.Admin.Password)
 	if err != nil {
 		return err
 	}
-	user = UserModel{Username: conf.Admin.Username, Password: string(hashed), Email: conf.Admin.Email, Nickname: conf.Admin.Nickname, Role: "user", Status: 1}
+	user = UserModel{Username: conf.Admin.Username, Password: hashed, Email: conf.Admin.Email, Nickname: conf.Admin.Nickname, Role: "user", Status: 1}
 	if err := tx.Create(&user).Error; err != nil {
 		return err
 	}
@@ -78,11 +82,11 @@ func SeedAdminUser(tx *gorm.DB, conf *platformconfig.Config) error {
 }
 
 func restoreSeedAdminUser(tx *gorm.DB, user UserModel, password string) error {
-	hashed, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hashed, err := identitypassword.Bcrypt{}.Hash(password)
 	if err != nil {
 		return err
 	}
-	return tx.Unscoped().Model(&UserModel{}).Where("id = ? AND anonymized_at IS NULL", user.ID).Updates(map[string]any{"password": string(hashed), "status": 1, "deleted_at": nil}).Error
+	return tx.Unscoped().Model(&UserModel{}).Where("id = ? AND anonymized_at IS NULL", user.ID).Updates(map[string]any{"password": hashed, "status": 1, "deleted_at": nil}).Error
 }
 
 func hasActiveSuperAdmin(tx *gorm.DB, roleID uint) (bool, error) {
