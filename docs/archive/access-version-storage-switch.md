@@ -1,5 +1,7 @@
 # 授权版本存储停机切换历史记录
 
+> **只读历史归档（见 [`docs/archive/README.md`](README.md)）**：本文件原位于 `docs/runbooks/`，仅作为已完成停机切换的只读历史记录留存，不作为现行运维手册或事实来源。现行行为请查阅 [`openspec/specs/access-version-storage/spec.md`](../../openspec/specs/access-version-storage/spec.md) 与 [ADR 0004](../adr/0004-authorization-owns-access-version-storage.md)。
+
 ## 状态
 
 **已完成并退役，最后更新于 2026-07-31。**
@@ -68,19 +70,6 @@
 
 ## 历史证据
 
-原始记录保留在：
+本迁移已完成退出；当时形成的三小时资格验收、退出前最终一致性扫描、退出版本验证、旧列备份与 DDL 删列复核、删列后全量验证及过渡代码清理等过程记录，曾保存在本地 `openspec/changes/` 工作区中。本地 `openspec/changes/` 工作流现已退役且被 `.gitignore` 排除、不纳入 Git 公开仓库。
 
-```text
-openspec/changes/migrate-access-version-storage/evidence/
-```
-
-关键索引：
-
-- `qualification/qualification-20260730T121335Z/`：三小时资格验收；
-- `2026-07-30-final-consistency-scan.md`：退出前最终一致性扫描；
-- `2026-07-31-exit-version-validation/`：退出版本验证；
-- `2026-07-31-legacy-column-drop/`：旧列备份、DDL 和结构复核；
-- `2026-07-31-post-drop-validation/`：删列后全量验证；
-- `2026-07-31-transition-retirement/`：过渡代码和迁移状态清理。
-
-凭据、JWT、Redis、MySQL 和对象存储密钥均不应写入证据目录。
+现行授权版本存储契约与架构决策请统一查阅 [`openspec/specs/access-version-storage/spec.md`](../../openspec/specs/access-version-storage/spec.md) 与 [ADR 0004](../adr/0004-authorization-owns-access-version-storage.md)。

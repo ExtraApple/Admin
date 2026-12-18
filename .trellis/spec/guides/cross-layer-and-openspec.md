@@ -1,6 +1,6 @@
 # Cross-Layer Closure & OpenSpec Mode A Guide
 
-> Bridges Trellis execution (`.trellis/`) with this repo's observable behavior specifications (`openspec/specs/`), domain glossary (`CONTEXT.md`), and cross-module invariants (grounded in `deafcea`, `docs/agents/domain.md`).
+> Bridges Trellis execution (`.trellis/`) with this repo's observable behavior specifications (`openspec/specs/`), domain glossary (`CONTEXT.md`), and cross-module invariants (grounded in `deafcea`, `docs/README.md`).
 
 ## 1. Two "Specs" — Strict Responsibility Split (Mode A)
 
@@ -15,6 +15,7 @@
 - Trellis (`.trellis/tasks/`) is the **sole task & execution workflow**.
 - Do NOT trigger `openspec-propose`, `openspec-apply-change`, `openspec-verify-change`, `openspec-archive-change`, `openspec-continue-change`, or `openspec-ff-change` (and do not create new `openspec/changes/` directories).
 - Keep using the CLI command `openspec validate --specs --no-interactive` whenever `openspec/specs/` is edited.
+- **`docs/archive/**` is read-only historical archive**: NEVER treat files under `docs/archive/` as current source of truth or cite them for active behavior. Active guides live in `docs/README.md`, `docs/module-navigation.md`, `docs/modules/` (9 core summaries; `messaging`/`files`/`audit` are covered by `docs/runbooks/` + `openspec/specs/`), and `docs/runbooks/`.
 
 ## 2. Reading `openspec/specs/` in Trellis Tasks (Context Hygiene)
 
@@ -32,4 +33,4 @@ Before marking any API, RBAC, Menu, or Workbench feature complete, verify every 
 3. **Permission & Menu Bindings**: check `menu_apis` conflict guards when clearing `permission_code` (`""`), Navigation Coordinator atomic sync, and authorization-version invalidation.
 4. **High-Impact Preview Guards**: verify `menu-api-impact-preview` fingerprint constraints on high-impact writes (permission/status changes, deletes, sync, catalog alignment, deprecated batch cleanup, button generation).
 5. **Frontend Contract Alignment**: update `web/src/lib/models.ts`, `web/src/lib/api.ts`, `web/src/lib/errors.ts`, affected pages, and `*.test.tsx`.
-6. **Behavior Spec Sync (Before Commit)**: if observable behavior changed, update `openspec/specs/<cap>/spec.md` directly and run `openspec validate --specs --no-interactive`.
+6. **Behavior Spec & Active Docs Sync (Before Commit)**: if observable behavior changed, update `openspec/specs/<cap>/spec.md` directly and run `openspec validate --specs --no-interactive`; if env vars, middleware topology, module boundaries, or user-facing routes changed, sync the matching `docs/runbooks/`, `docs/modules/`, or `docs/module-navigation.md` entry in the same task (and re-export `docs/assets/architecture/module-composition.{svg,png}` if module topology changed).

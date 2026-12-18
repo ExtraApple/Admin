@@ -18,7 +18,7 @@
 | 后端 | `http://127.0.0.1:18080` | 临时目录构建的 `admin-email.exe` |
 | 前端 | `http://localhost:15173` | Vite `7.3.6`，`ADMIN_API_TARGET=http://127.0.0.1:18080` |
 
-临时配置与日志位于 `C:\Users\Rog\AppData\Local\Temp\email-acceptance-2026-11-09`，不进入仓库。
+临时配置与日志位于 `<TEMP_DIR>/email-acceptance-2026-11-09`，不进入仓库。
 
 ## 自动化门禁
 
