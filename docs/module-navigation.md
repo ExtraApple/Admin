@@ -7,7 +7,7 @@
 ## 启动与装配
 
 1. `main.go` 只调用 `app.BuildFromPath`、`Application.Run` 和 `Application.Close`。
-2. `internal/app/build.go` 读取配置并通过 `internal/platform` 创建 MySQL、Redis、MinIO 和 Zap。
+2. `internal/app/build.go` 读取配置并通过 `internal/platform` 创建 MySQL、Redis、MinIO、RabbitMQ 和 Zap。
 3. `internal/app/app.go` 构造各模块、收集 Route Descriptor、建立 Route Catalog，并启动迁移、Seed、HTTP 与后台任务。
 4. `internal/app/http.go` 是唯一业务 Gin 路由注册点；`internal/app/migrate.go` 和 `internal/app/seed.go` 分别是唯一迁移与 Seed 编排入口。
 
@@ -15,7 +15,7 @@
 
 | 模块 | 所有权 | 建议起点 |
 | --- | --- | --- |
-| `internal/identity` | 用户、验证码、登录、JWT、Refresh Token、黑名单、用户资料与头像 | `application/service.go`、`adapters/http/routes.go` |
+| `internal/identity` | 用户、验证码、登录、JWT、Refresh Token、独立登录会话（Cookie/SID）、用户资料与头像 | `application/service.go`、`adapters/http/routes.go` |
 | `internal/authorization` | 角色、权限、数据范围、访问快照、授权版本与授权总览/风险读模型 | `application/service.go`、`application/overview_service.go`、`domain/policy.go` |
 | `internal/navigation` | 菜单、角色菜单、菜单 API 绑定和可见菜单树 | `service.go`、`routes.go` |
 | `internal/apimetadata` | API 元数据、运行时访问策略和 API 同步 | `application/core.go`、`adapters/http/routes.go` |
@@ -27,7 +27,7 @@
 | `internal/uploadsecurity` | 文件内容检测、重编码、摘要和安全策略 | `stage.go`、`content.go` |
 | `internal/routecatalog` | 静态路由事实、Descriptor 校验和只读快照 | `catalog.go` |
 | `internal/apidoc` | 基于 Route Catalog 与 API Metadata 的 OpenAPI 文档 | `service.go` |
-| `internal/platform` | 配置、日志、数据库、缓存、对象存储和事务运行器 | 对应基础设施子目录 |
+| `internal/platform` | 配置、日志、数据库与事务运行器、缓存、对象存储、RabbitMQ（`rabbitmq`）、统一 HTTP 响应（`httpresponse`）与配置影响辅助（`configimpact`） | 对应基础设施子目录 |
 | `internal/app` | 唯一薄组合根、Gin 注册、迁移/Seed 阶段顺序编排与后台任务挂载（不直写业务表） | `build.go`、`app.go`、`migrate.go`、`seed.go` |
 | `web/` | React 工作台、内存会话、集中响应 Client 与权限导航 | `src/App.tsx`、`src/lib/api.ts`、`src/lib/session.tsx`、`src/pages/ManagementPages.tsx` |
 | `testsupport/` | 全仓测试基建：架构边界与命名长度 AST 门禁、隔离 SQLite 辅助、前后端共享响应契约夹具与真实中间件门禁 | `architecture_boundary_test.go`、`testutil/README.md`、`testdata/api-response-contract.json` |

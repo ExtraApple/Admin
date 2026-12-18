@@ -20,7 +20,7 @@ api_docs:
   enabled: true
   title: "Admin API"
   version: "1.0.0"
-  description: "Admin 后台管理系统 OpenAPI 文档"
+  description: "Admin 后台管理系统 OpenAPI 文档，由 Route Catalog 和 API 元数据自动生成。"
 ```
 
 生产环境是否开放文档由部署策略决定；关闭后不会注册 `/docs` 和 `/docs/openapi.json`。
@@ -46,7 +46,7 @@ API 文档、API 元数据同步、权限同步和启动 Seed 消费同一份 Ro
 - multipart 文件字段或二进制响应类型。
 - Cookie 安全方案、必需请求 Header、响应 Header（包括 `Set-Cookie` 与 `Cache-Control`），以及真实 400／401／403／409／500 错误。
 
-Route Catalog 会在启动注册前拒绝重复或不完整的描述，并校验 Cookie／Header 元数据；APIDoc 只投影 Catalog 事实，不按路径另建认证规则。`POST /api/user/logout` 精确声明 Public 是取消 Bearer 前置要求，不是匿名任意撤销；Identity Handler 仍强制 Cookie／Origin／JSON Header 控制。其他 `/api/user/**` 仍 Authenticated。Metadata／Seed 同步保留管理员配置和历史，不批量回填历史 Public `need_auth`，不引入新权限策略。
+Route Catalog 会在启动注册前拒绝重复或不完整的描述，并校验 Cookie／Header 元数据；APIDoc 只投影 Catalog 事实，不按路径另建认证规则。`/api/user/**` 下有两处精确声明为 `Public` 的例外：`POST /api/user/logout` 是取消 Bearer 前置要求（仍由 Identity Handler 强制 Cookie／Origin／JSON Header 控制，不是匿名任意撤销）；`GET /api/user/messages/ws` 因浏览器 WebSocket 握手无法附带 Bearer Header，由 Messaging Handler 原子消费一次性 `ticket` 查询参数鉴权。其余 `/api/user/**` 仍声明为 `Authenticated`。Metadata／Seed 同步保留管理员配置和历史，不自动回填历史 Public `need_auth`，也不引入新权限策略；若出现目录与元数据授权漂移或残留无菜单绑定的废弃元数据，可通过受影响预览 fingerprint 保护的显式治理接口按目录期望值原子对齐（`POST /api/admin/apis/align`）或批量硬删除废弃元数据并回收孤立权限（`POST /api/admin/apis/prune-metadata-only`）。
 
 ## 使用建议
 

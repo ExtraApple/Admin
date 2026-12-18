@@ -4,18 +4,22 @@
 
 ## 组件与队列
 
-App 启用 RabbitMQ 配置后由组合根声明 Topic Exchange、Quorum Queue、Publisher Confirm 和后台 Consumer。WebSocket Consumer 名称为 `websocket`。
+App 启用 RabbitMQ 配置后，通过 `internal/messaging/adapters/rabbitmq/topology.go` 声明 Topic／Direct Exchange 与 Quorum Queue、启用 Publisher Confirm，并由 `internal/messaging/application` 运行 Outbox、Consumer、周期清理与就绪探针循环（组合根仅负责依赖装配）。WebSocket Consumer 名称为 `websocket`。
 
-| 用途 | 名称 |
-|---|---|
-| 事件 Exchange | `admin.events.v1` |
-| 重试 Exchange | `admin.events.retry` |
-| 死信 Exchange | `admin.events.dlx` |
-| Consumer Queue | `admin.messaging.websocket` |
-| Consumer DLQ | `admin.messaging.websocket.dlq` |
-| Consumer DLQ Recorder Queue | `admin.messaging.websocket.dlq.recorder.2` ～ `.5` |
-| Recorder 重试 Queue | `admin.messaging.websocket.dlq.recorder.retry.1` ～ `.5` |
-| Recorder 告警 Queue | `admin.messaging.websocket.dlq.recorder.alert` |
+| 用途 | 名称 | 类型 |
+|---|---|---|
+| 事件 Exchange | `admin.events.v1` | `topic` |
+| 重试 Exchange | `admin.events.retry` | `topic` |
+| 死信 Exchange | `admin.events.dlx` | `topic` |
+| 重放 Exchange | `admin.events.replay` | `direct` |
+| Recorder 重试 Exchange | `admin.events.recorder.retry` | `topic` |
+| Recorder 告警 Exchange | `admin.events.recorder.alert` | `direct` |
+| Consumer Queue | `admin.messaging.websocket` | Quorum Queue |
+| Consumer 重试 Queue | `admin.messaging.websocket.retry.1` ～ `.5` | Quorum Queue（TTL `1/2/4/8/16s`） |
+| Consumer DLQ | `admin.messaging.websocket.dlq` | Quorum Queue |
+| Consumer DLQ Recorder Queue | `admin.messaging.websocket.dlq.recorder.2` ～ `.5` | Quorum Queue |
+| Recorder 重试 Queue | `admin.messaging.websocket.dlq.recorder.retry.1` ～ `.5` | Quorum Queue |
+| Recorder 告警 Queue | `admin.messaging.websocket.dlq.recorder.alert` | Quorum Queue |
 
 主消费队列和重试/死信队列均为 durable Quorum Queue。事件发布使用 Publisher Confirm；Outbox 发布失败按 `1s`、`2s`、`4s`、`8s`、`16s` 受控重试。
 

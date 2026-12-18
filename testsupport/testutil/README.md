@@ -30,7 +30,7 @@ MySQL 测试文件使用：
 //go:build mysql_integration
 ```
 
-测试名称以 `TestMySQL` 开头。门禁未提供 DSN、数据库不可达或任一测试失败时均失败，不允许设置为可选或允许失败。
+并非所有 `mysql_integration` 测试都以 `TestMySQL` 开头（例如 `internal/app/seed_public_api_mysql_test.go` 中的 `TestSyncCatalogAPIPersistsPublicNeedAuthZeroOnMySQL`），请直接运行 `.\testsupport\testutil\run-mysql-gate.ps1` 或 `go test -tags=mysql_integration ./... -count=1`，不要仅用 `-run TestMySQL` 过滤以免漏跑。门禁未提供 DSN、数据库不可达或任一测试失败时均失败，不允许设置为可选或允许失败。
 
 以下语义只能由真实 MySQL 验收，SQLite 结果不能替代：
 
@@ -66,3 +66,29 @@ $env:ADMIN_TEST_MINIO_SECURE = "false"
 ```
 
 MinIO 门禁创建唯一测试 bucket，并在测试结束时删除对象和 bucket；缺少连接配置或真实服务不可达时失败。
+
+## RabbitMQ 集成门禁
+
+Broker 建连、TLS 配置校验、Quorum 拓扑声明与 Publisher Confirm 真实链路验收使用显式构建标签：
+
+```go
+//go:build rabbitmq_integration
+```
+
+覆盖测试文件：
+
+- `internal/platform/rabbitmq/rabbitmq_integration_test.go`
+- `internal/messaging/adapters/rabbitmq/rabbitmq_integration_test.go`
+
+运行示例：
+
+```powershell
+$env:ADMIN_TEST_RABBITMQ_HOST = "127.0.0.1"
+$env:ADMIN_TEST_RABBITMQ_PORT = "5672"
+$env:ADMIN_TEST_RABBITMQ_USERNAME = "<user>"
+$env:ADMIN_TEST_RABBITMQ_PASSWORD = "<password>"
+$env:ADMIN_TEST_RABBITMQ_VHOST = "<vhost>"
+go test -tags=rabbitmq_integration ./internal/platform/rabbitmq ./internal/messaging/adapters/rabbitmq -count=1
+```
+
+可选设置 `ADMIN_TEST_RABBITMQ_TLS`、`ADMIN_TEST_RABBITMQ_CA_FILE` 与 `ADMIN_TEST_RABBITMQ_SERVER_NAME`。测试会自动创建独立名称的临时消费者队列并在结束时清理；缺少必需环境变量或真实 Broker 不可达时失败。

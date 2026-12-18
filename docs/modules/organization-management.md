@@ -16,7 +16,7 @@
 - 组织列表、组织树和成员查询均应用当前用户的数据范围。
 - `self` 数据范围没有可见组织；树查询保留可见节点所需祖先，`manageable=false` 的祖先仅用于定位，不可读成员、移动或作为归属／自定义范围选择目标。
 - 数据范围只限制可见数据，不替代 API 动态权限。
-- 关联保护[历史证据](../reviews/evidence/protected-authorization-assignments-2026-10-17.json)保留；成员差量现已实施并完成[定向验收](../reviews/evidence/membership-delta-2026-10-18.json)：完整目标只增删差量，A/B→B/C仅提升A/C，B关系、物理`created_at`（业务`joined_at`）与版本保持，其他范围数据读取者不额外失效。合法等价整组不补／升版本；I4仍由独立change处理。
+- 关联保护[历史证据](../archive/reviews/evidence/protected-authorization-assignments-2026-10-17.json)保留；成员差量现已实施并完成[定向验收](../archive/reviews/evidence/membership-delta-2026-10-18.json)：完整目标只增删差量，A/B→B/C仅提升A/C，B关系、物理`created_at`（业务`joined_at`）与版本保持，其他范围数据读取者不额外失效。合法等价整组不补／升版本；真正父边变化的层级依赖失效（I4）亦已独立实现，详见下文[组织拓扑写入与部署切换](#组织拓扑写入与部署切换)。
 
 ## 接口入口
 
@@ -29,7 +29,7 @@ Swagger UI 的 `organization` 标签提供：
 
 ## 工作台集成
 
-路由为 `/organizations`、`/organizations/:id`、`/organizations/:id/move`。列表需要 `admin.organizations.get` 和 `admin.organizations.tree.get`，详情从受 `admin.organizations.tree.get` 保护的树定位可管理节点，成员读取另需 `admin.organizations.id.users.get`；移动需 `admin.organizations.id.put`。
+路由为 `/organizations`、`/organizations/new`、`/organizations/:id`、`/organizations/:id/move`。列表需要 `admin.organizations.get` 和 `admin.organizations.tree.get`；新建组织（`/organizations/new`，支持 `?parentId=` 预选父组织）需要 `admin.organizations.tree.get` 和 `admin.organizations.post`；详情从受 `admin.organizations.tree.get` 保护的树定位可管理节点，成员读取另需 `admin.organizations.id.users.get`，删除组织需 `admin.organizations.id.delete`；移动需 `admin.organizations.id.put`。
 
 树节点包含 `id,parent_id,name,code,remark,sort,status,manageable,children`。范围外祖先只是路径占位，不是授权目标。移动确认展示旧路径／新路径，由后端最终拒绝循环及越权。
 
@@ -53,7 +53,7 @@ Swagger UI 的 `organization` 标签提供：
 2. 切换全部参与实例／入口到共同协议，确认不存在旧写入方或旁路引用写入后，再恢复写流量；不能仅替换组织PUT所在实例。
 3. 回滚同样先停写、等待并整批切回；旧版本会重新暴露C4成环和I4漏失效风险，不降授权版本、不恢复已失效Token，不把滚动混跑视为安全回滚。
 
-防环历史证据见[C4验收](../reviews/evidence/c4-organization-moves-fix-2026-10-17.json)；有限层级依赖见[I4新增90条观察](../reviews/evidence/organization-hierarchy-dependents-2026-10-18.json)，包含十二对真实HTTP交错、未过期Access／Refresh、第二用户回滚、真实Runner重试与缺版本行边界。I4 delta未同步、未归档；生产切换未在隔离验收中执行，不表示所有调度或整个C6完成。
+防环历史证据见[C4验收](../archive/reviews/evidence/c4-organization-moves-fix-2026-10-17.json)；有限层级依赖见[I4新增90条观察](../archive/reviews/evidence/organization-hierarchy-dependents-2026-10-18.json)，包含十二对真实HTTP交错、未过期Access／Refresh、第二用户回滚、真实Runner重试与缺版本行边界。I4 行为已同步至主规格；生产切换未在隔离验收中执行，不表示所有调度或整个C6完成。
 
 ## 引用生命周期协议与切换
 
@@ -65,4 +65,4 @@ R4-R6没有新增DDL、全局锁表或FK级联，但部署停止范围不能只�
 2. 全部参与者切换到新协议后再恢复写流量；不能保留旧实例或旁路引用写入者。
 3. 回滚同样停写、等待、整批切回；不自动恢复已经合法清除的引用，不把旧协议的竞争风险视为已解决。历史孤儿需另行核实，不自动修复。
 
-隔离MySQL 8.0.19原程序、受控先后提交、回滚、保护与软删恢复证据见[生命周期验收](../reviews/evidence/authorization-reference-lifecycle-2026-10-18.json)。生产切换、全部历史数据及所有调度均未验证；成员差量／no-op与I4各有独立专项验收，不能把这些局部检查扩大为整个C6完成。
+隔离MySQL 8.0.19原程序、受控先后提交、回滚、保护与软删恢复证据见[生命周期验收](../archive/reviews/evidence/authorization-reference-lifecycle-2026-10-18.json)。生产切换、全部历史数据及所有调度均未验证；成员差量／no-op与I4各有独立专项验收，不能把这些局部检查扩大为整个C6完成。

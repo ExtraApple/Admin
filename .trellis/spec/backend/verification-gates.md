@@ -29,7 +29,8 @@ go test ./... -count=1
 
 SQLite tests do NOT verify MySQL locking/DDL/concurrency, Redis streams/TTL/locks, MinIO object behavior, or RabbitMQ topology/DLQ semantics. When changing those paths, run the relevant script under `testsupport/testutil/`:
 
-- `testsupport/testutil/run-*-gate.ps1` (check exact filenames before invoking; requires local services running per `docs/runbooks/configuration.md`).
+- `testsupport/testutil/run-{mysql,redis,minio}-gate.ps1` (requires local services running per `docs/runbooks/configuration.md`; run the full `-tags=mysql_integration ./...` package set rather than filtering `-run TestMySQL`, since some MySQL integration tests do not use that prefix).
+- RabbitMQ integration tests use `//go:build rabbitmq_integration`: run `go test -tags=rabbitmq_integration ./... -count=1` when changing `internal/platform/rabbitmq` or `internal/messaging/adapters/rabbitmq` (see `testsupport/testutil/README.md`).
 - If local middleware is unavailable in the current environment, report the exact unverified gate explicitly rather than claiming full coverage.
 
 ## 4. OpenSpec Format Gate (When Observable Behavior Changed)

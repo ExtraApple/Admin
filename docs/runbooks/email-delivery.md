@@ -102,7 +102,7 @@ curl -s http://127.0.0.1:8025/api/v1/message/<ID>
 
 从返回的 `Text` 或 `HTML` 提取 `#email_token=` 后的 token。token 15 分钟有效、一次性，每用户每小时最多签发 3 次。
 
-本次隔离 Mailpit 联合验收的实际结果、message ID 和脱敏截图见 [邮箱投递联合验收证据](../reviews/evidence/email-delivery-2026-11-09.md)。
+本次隔离 Mailpit 联合验收的实际结果、message ID 和脱敏截图见 [邮箱投递联合验收证据](../archive/reviews/evidence/email-delivery-2026-11-09.md)。
 
 ## 3. 真实 SMTP（QQ 邮箱示例）
 
@@ -170,7 +170,6 @@ SMTP_FROM=123456789@qq.com
 - 发送适配器：`internal/identity/adapters/mail/sender.go`，实现 `VerificationEmailSender`。
 - 邮件正文包含验证链接和手动 token；链接使用 `browser_session.origin`，token 放 fragment，避免进入访问日志。
 - 验证、重发、取消和策略端点由 `internal/identity` 提供；前端在 `web/src/pages/ProfilePage.tsx` 和 `use-profile-editor.ts` 接入。
-- 历史 `GO BLOG` 项目使用 `github.com/jordan-wright/email` + `smtp.qq.com:465`；本项目的 `wneessen/go-mail` 已支持 context、超时、TLS 模式和连接复用，QQ 只是 SMTP 配置，因此不换库。
 
 ## 8. 相关文档
 

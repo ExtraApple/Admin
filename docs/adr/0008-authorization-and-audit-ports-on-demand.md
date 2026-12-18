@@ -6,7 +6,7 @@
 
 ## 背景
 
-`docs/reviews/wire-audit.md` 的实现审计在「端口实现」维度发现一类反复出现的形态：
+`docs/archive/reviews/wire-audit.md` 的实现审计在「端口实现」维度发现一类反复出现的形态：
 **接口已声明、字段已加入 `Dependencies` 或方法已实现，但在组合根从未注入，或在整个生产代码中零引用。**
 这类代码既没有执行路径、无法从外部观察，又在阅读时陈述"这里存在某项能力"。
 
@@ -38,7 +38,7 @@
 
 **否决的替代方案**：保留代码并加 `// 未接线，勿使用` 注释。
 理由：注释不改变 8 处调用点看起来在检查权限这一事实，
-而 `docs/reviews/wire-audit.md` 已证明该形态会反复导致误判。
+而 `docs/archive/reviews/wire-audit.md` 已证明该形态会反复导致误判。
 
 **同一规则向前适用**：新增授权或审计端口时必须有真实调用方与组合根注入。
 不为"以后可能要用"预留空接缝，不创建空操作或伪实现（与 [ADR 0007](0007-internal-messaging-domain-decisions.md) §8 一致）。
@@ -183,7 +183,7 @@ type MessagingAuditEntry struct {
 `audit_contract_test.go` 只做 `var _ =` 接口断言，无行为测试，一并删除。
 
 **保留的实际审计通道**：消息操作由路由级审计（`DefaultAuditCategory = "message"`，
-`internal/messaging/adapters/http/routes.go:139`）与受控运行日志覆盖，
+`internal/messaging/adapters/http/routes.go:154`）与受控运行日志覆盖，
 满足 `openspec/specs/internal-messaging/spec.md:93`「写入受控审计**或**运行日志」。
 本变更不移除这两条通道，该规格要求不变。
 
@@ -214,8 +214,9 @@ type MessagingAuditEntry struct {
 **该规格的范围边界（验收时核实后收紧）**：契约只覆盖**普通文件记录**
 （`purpose = managed_file`）与上述 9 个文件操作。消息图片的临时 File Record
 （`purpose = message_image`）在绑定时**仍按上传者归属校验** ——
-`internal/files/adapters/gorm/repository.go:101` 的 `uploader_id = ?` 是硬前置条件，
-数量不匹配时返回 `ErrStateConflict`。该约束属消息能力的最小 Contract，
+现行实现位于 `internal/files/adapters/gorm/message_image_store.go:80-127` 的 `BindMessageImages`，
+通过 `FOR UPDATE` 行锁配合 `:108` 的 Go 校验 `file.UploaderID != request.ActorID` 作为硬前置条件，
+不匹配时返回 `ErrStateConflict`。该约束属消息能力的最小 Contract，
 不由本决策删除。规格初稿的绝对措辞（"`uploader_id` SHALL NOT 作为访问判据"）
 与实现不符，已在规格中标为「范围排除」。
 
@@ -224,7 +225,7 @@ type MessagingAuditEntry struct {
 | 接缝 | 书面依据 |
 | --- | --- |
 | `MessagingMetrics` / `ConsumerDLQPendingObservation` | [ADR 0007](0007-internal-messaging-domain-decisions.md) §7（且实际已完整接线） |
-| 通知投影 Contract（`NotificationProjectionReader` / `ProjectNotificationRecipients`） | [ADR 0007](0007-internal-messaging-domain-decisions.md) §7；[`internal-messaging`](../../openspec/specs/internal-messaging/spec.md) |
+| 通知投影 Contract（`NotificationProjectionReader` / `ProjectRecipients`，见 `internal/messaging/application/notification_projection.go:24-26,48`） | [ADR 0007](0007-internal-messaging-domain-decisions.md) §7；[`internal-messaging`](../../openspec/specs/internal-messaging/spec.md) |
 | 邮件 / 短信 Consumer | [ADR 0007](0007-internal-messaging-domain-decisions.md) §7、§8；[`internal-messaging`](../../openspec/specs/internal-messaging/spec.md) |
 | `ExternalProxy`（外链与图片代理） | [ADR 0007](0007-internal-messaging-domain-decisions.md) §6；所有者确认留给二次开发 |
 
@@ -239,7 +240,7 @@ type MessagingAuditEntry struct {
   `-tags=mysql_integration` 真实 MySQL 门禁、变更前后 120 条路由快照逐条比对。
 - 「既有测试全绿」是**结果**而非**证明**。删除的前置证据是**读取点可达性**：
   每个待删项先定位其唯一读取点，再确认该读取点在当前配置下不可达。
-- 顺序约束（已完成）：接线护栏变更（`docs/reviews/wire-guardrail-design.md`）在本决策落地后已实施为 `testsupport/architecture_boundary_test.go` 中的 `TestArchitectureDeclaredDependenciesAreWired` —— 先删除未接线字段再启用 `wiring: required` 检查，避免护栏误报。
+- 顺序约束（已完成）：接线护栏变更（`docs/archive/reviews/wire-guardrail-design.md`）在本决策落地后已实施为 `testsupport/architecture_boundary_test.go` 中的 `TestArchitectureDeclaredDependenciesAreWired` —— 先删除未接线字段再启用 `wiring: required` 检查，避免护栏误报。
 
 ## 后果
 

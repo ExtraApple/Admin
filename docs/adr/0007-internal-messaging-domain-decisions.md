@@ -4,7 +4,7 @@
 
 已接受并已实施；现行行为以 [`internal-messaging`](../../openspec/specs/internal-messaging/spec.md) 为准。
 
-局部替代说明：私信、管理员群发、收件箱删除及收件箱保留窗口相关条款已由 [ADR 0015](0015-announcement-only-messaging-and-inbox-retention-window.md) 替代；动态受众、跨组织独立副本、组织分类、WebSocket 刷新通道、富文本/图片/外链安全、RabbitMQ Outbox/Consumer 拓扑与邮箱验证条款继续有效。
+局部替代说明：私信、管理员群发、收件箱删除、收件箱保留窗口，以及第 7 节中的 `messaging.message.created.v1` 事件和私信/管理员群发外部通知触发条款，均已由 [ADR 0015](0015-announcement-only-messaging-and-inbox-retention-window.md) 替代并废止（现行仅保留公告的 `published|edited|revoked|expired.v1` 生命周期事件及公告 `published` 外部通知触发）；动态受众、跨组织独立副本、组织分类、WebSocket 刷新通道、富文本/图片/外链安全、RabbitMQ Outbox/Consumer 拓扑与邮箱验证条款继续有效。
 
 ## 背景
 
@@ -81,9 +81,9 @@ Consumer 版本游标高于 Consumer DLQ 重放事件的聚合版本时，旧事
 
 浏览器 SHALL NOT 直接连接 RabbitMQ Web STOMP、Web MQTT 或其他 Broker WebSocket 入口。应用自身的 WebSocket Gateway 负责短期 ticket 鉴权、当前用户可见性校验和“收件箱需要刷新”事件推送；RabbitMQ 只连接后端消费者。
 
-事件契约 SHALL 使用稳定的细粒度生命周期事件名称 `messaging.message.created|published|edited|revoked|expired.v1`、事件 ID、消息副本 ID、组织 ID、发生时间和最小业务引用，不携带 Markdown、清洗后 HTML、图片二进制、长期 Token 或外链 URL。同一消息副本按单调聚合版本严格发布，前一版本未发布或死信时不得越过。各消费者按事件类型订阅自己的队列，新增邮件或短信能力不得修改内部消息核心事务。
+事件契约 SHALL 使用稳定的细粒度生命周期事件名称 `messaging.message.published|edited|revoked|expired.v1`（早期规划的 `messaging.message.created.v1` 已随 [ADR 0015](0015-announcement-only-messaging-and-inbox-retention-window.md) 废止）、事件 ID、消息副本 ID、组织 ID、发生时间和最小业务引用，不携带 Markdown、清洗后 HTML、图片二进制、长期 Token 或外链 URL。同一消息副本按单调聚合版本严格发布，前一版本未发布或死信时不得越过。各消费者按事件类型订阅自己的队列，新增邮件或短信能力不得修改内部消息核心事务。
 
-未来邮件和短信 Consumer 是 App 注入的进程内 Adapter，使用 Messaging 定义的最小 Projection Contract，以事件引用查询当前允许投递且未读的用户 ID、显示名、标题、清洗 HTML、服务端派生纯文本、消息副本 ID 和事件版本；Adapter 通过 Identity Contract 解析当前渠道地址。不得将正文、邮箱、手机号或静态受众快照加入 RabbitMQ 载荷，亦不得增加网络 Projection API。私信 `created` 和管理员群发/公告 `published` 是唯一允许触发外部通知的生命周期事件；编辑、撤销和过期只更新收件箱可见性。一个用户同时属于多个目标组织时，每个组织消息副本都是独立收件箱和外部通知投递单位，不按逻辑消息去重；同一副本内受众规则重叠仍只返回一次。Consumer 因延迟、重试或重放查询投影时，已在站内读取消息的收件人不再返回，Consumer 不得再向其发送外部通知；查询完成后才发生的已读不撤回已在途发送。本 Change 不定义外部投递预约、发送状态或取消机制。
+未来邮件和短信 Consumer 是 App 注入的进程内 Adapter，使用 Messaging 定义的最小 Projection Contract，以事件引用查询当前允许投递且未读的用户 ID、显示名、标题、清洗 HTML、服务端派生纯文本、消息副本 ID 和事件版本；Adapter 通过 Identity Contract 解析当前渠道地址。不得将正文、邮箱、手机号或静态受众快照加入 RabbitMQ 载荷，亦不得增加网络 Projection API。现行仅公告 `published` 允许触发外部通知（早期私信 `created` 与管理员群发触发条款已随 [ADR 0015](0015-announcement-only-messaging-and-inbox-retention-window.md) 废止）；编辑、撤销和过期只更新收件箱可见性。一个用户同时属于多个目标组织时，每个组织消息副本都是独立收件箱和外部通知投递单位，不按逻辑消息去重；同一副本内受众规则重叠仍只返回一次。Consumer 因延迟、重试或重放查询投影时，已在站内读取消息的收件人不再返回，Consumer 不得再向其发送外部通知；查询完成后才发生的已读不撤回已在途发送。本 Change 不定义外部投递预约、发送状态或取消机制。
 
 WebSocket Consumer 在事件发生时解析当前动态受众，为每个当前可见用户写入独立的 24 小时 Redis Stream 恢复事件，再通过 Redis Pub/Sub 提醒在线 Gateway。Gateway 返回事件前仍以当前 MySQL 可见性为准；成员后续变化由收件箱查询与该复查处理，不补发旧事件。
 

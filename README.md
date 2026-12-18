@@ -1,12 +1,12 @@
 # Admin
 
-本项目包含 Go + Gin + GORM 后端及 `web/` 中的 React + TypeScript 管理工作台。当前系统行为以 `openspec/specs/` 为准（`openspec/changes/` 仅作为本地 OpenSpec 变更工作区，不纳入公开仓库）；代码存在不等于联合验收通过。
+本项目包含 Go + Gin + GORM 后端及 `web/` 中的 React + TypeScript 管理工作台。开发任务与编码规范统一采用 Trellis Mode A 工作流（[`.trellis/workflow.md`](.trellis/workflow.md)、[`.trellis/spec/`](.trellis/spec/)），系统当前可观察行为以 [`openspec/specs/`](openspec/specs/) 为准；代码存在不等于联合验收通过。
 
 ## 代码结构
 
-项目采用业务模块优先的分层单体。`main.go` 只启动 `internal/app`；App 是唯一组合根、Gin 业务路由注册点和 AutoMigrate/Seed 编排入口。配置、日志、数据库、Redis 和 MinIO 构造集中在 `internal/platform`。
+项目采用业务模块优先的分层单体。`main.go` 只启动 `internal/app`；App 是唯一组合根、Gin 业务路由注册点和 AutoMigrate/Seed 编排入口。配置（`config`）、日志（`logging`）、数据库（`database`）、Redis（`cache`）、MinIO（`objectstorage`）、RabbitMQ（`rabbitmq`）、统一响应信封（`httpresponse`）及配置影响预览值对象（`configimpact`）集中在 `internal/platform`。
 
-业务实现位于固定的 `internal/identity`、`authorization`、`navigation`、`apimetadata`、`organization`、`dictionary`、`files`、`audit`、`routecatalog`、`apidoc` 和 `uploadsecurity` 模块。复杂模块按 `adapters -> application -> domain` 依赖，跨模块调用使用调用方声明的最小 Contract。
+业务实现位于固定的 `internal/identity`、`authorization`、`navigation`、`apimetadata`、`organization`、`dictionary`、`files`、`messaging`、`audit`、`routecatalog`、`apidoc` 和 `uploadsecurity` 模块（连同 `internal/app` 与 `internal/platform` 共 14 个一级模块）。复杂模块按 `adapters -> application -> domain` 依赖，跨模块调用使用调用方声明的最小 Contract。
 
 详细所有权、推荐阅读入口和架构验证命令见 [业务模块代码导航](docs/module-navigation.md)。完整文档入口见 [docs 使用说明](docs/README.md)，领域术语见 [CONTEXT.md](CONTEXT.md)，长期架构决策见 [docs/adr/](docs/adr/)，当前行为规格见 [openspec/specs/](openspec/specs/)。
 
@@ -22,12 +22,16 @@
 首次本地启动前复制 `.env.example` 为 `.env`，并填写下列配置；已有 `.env` 时只补充缺少的项，不覆盖现有凭据：
 
 ```env
+MYSQL_USER=admin_app
 MYSQL_PASSWORD=
 REDIS_PASSWORD=
 MINIO_USERNAME=minioadmin
 MINIO_PASSWORD=minioadmin
 JWT_SECRET=
 ADMIN_PASSWORD=
+RABBITMQ_USER=admin_app
+RABBITMQ_PASSWORD=
+RABBITMQ_VHOST=admin
 ```
 
 邮件服务默认关闭，`config.yaml` 中的 `smtp.enabled: false` 不读取 SMTP 凭据，也不创建邮件发送器，不影响正常启动和登录。需要发送邮箱验证邮件时，将开关改为 `true`，配置真实 SMTP 地址／端口，并在 `.env` 或部署 Secret 中提供非空的 `SMTP_USERNAME`、`SMTP_PASSWORD`、`SMTP_FROM`；启用后缺少凭据或配置无效仍会阻止启动，不自动降级。已有 SMTP 部署也必须显式设置 `enabled: true`，仅填写 `host` 不再启用邮件。
@@ -63,12 +67,11 @@ minio.exe server D:\WORK\minio\data --console-address ":9001"
 
 正式入口为 `web/index.html`；`web/preview.html` 只是静态视觉参考，不是登录或业务数据入口。应用使用 React、TypeScript、Vite、Tailwind CSS 和基于 Radix UI 的按需 shadcn/ui 组件，npm 版本与依赖以 `web/package.json`、锁文件为准。
 
-工作台侧栏入口按“授权核对”“身份与组织”分组，只显示当前用户可访问的入口，空分组不显示。桌面侧栏固定 228px；850px 及以下使用导航 Sheet。首次挂载只展开当前路由所属分组，后续路由切换不重置用户选择，也不持久化分组状态。未保存编辑的导航确认取消后保留编辑与 Sheet；确认离开后关闭导航并恢复菜单按钮焦点。
+工作台侧栏入口按“消息中心”“授权核对”“身份与组织”“配置管理”“审计”5 个分组组织，覆盖消息中心（`/messages`、`/announcements`、`/message-categories`）、授权总览与风险清单（`/authorization-overview`、`/authorization-risks`）、角色／用户／组织管理（含已删除用户回收站 `/users/deleted`）、菜单管理（`/menus`）、接口管理（`/apis`）以及审计日志查询（`/audit-logs`）。侧栏仅显示当前用户可访问的入口，空分组不显示；桌面侧栏固定 228px，850px 及以下使用导航 Sheet。首次挂载默认展开全部当前可见分组，后续路由切换不重置用户折叠选择，也不持久化分组状态。未保存编辑的导航确认取消后保留编辑与 Sheet；确认离开后关闭导航并恢复菜单按钮焦点。
 
-右上角头像／昵称用于展开账号菜单，提供“个人资料”和“退出登录”；不再单独显示顶部退出按钮或侧栏“账户”分组。个人资料保留原页面与 Breadcrumb 名称，没有管理权限的用户仍可通过账号菜单访问。退出不新增二次确认，遵守页面原有未保存修改保护；允许离开后先记录退出意图并清理内存，真实 Cookie 登出失败则显示“服务端退出未确认”和重试入口，不宣称退出成功。菜单支持键盘操作、Escape 和点击外部关闭，窄屏保留可访问的头像触发器。
-个人资料页 `/profile` 的昵称、头像和密码保存彼此独立：昵称只提交 `nickname`，要求非空、非全空白且最多 100 个 Unicode 字符，并保留原始首尾空白和大小写；头像先本地预览，读取实际生效的 `GET /api/user/avatar-upload-policy` 后才启用选图与上传，规则不可用时不采用默认上限，恢复默认仍可用；密码新值在 bcrypt 前按不少于 6 个 Unicode 字符、UTF-8 不超过 72 字节和至少 3 类字符校验。密码成功响应先清除敏感输入，再复用现有 Cookie Logout；Logout 未确认不会宣称成功，待确认标记跨刷新保留，只有退出成功或显式重新登录并完成 context 后才清除。
+工作台采用双层顶栏：上层提供侧栏触发器、当前位置 Breadcrumb、实时消息铃铛弹层（`MessageBellPopover`）、外观主题切换与账号菜单；下层提供已打开页面标签栏（`WorkbenchTabBar`，支持切换、关闭、批量关闭与固定）。右上角头像／昵称用于展开账号菜单，提供“个人资料”和“退出登录”；不再单独显示顶部退出按钮或侧栏“账户”分组。个人资料保留原页面与 Breadcrumb 名称，没有管理权限的用户仍可通过账号菜单访问。退出不新增二次确认，遵守页面原有未保存修改保护；允许离开后先记录退出意图并清理内存，真实 Cookie 登出失败则显示“服务端退出未确认”和重试入口，不宣称退出成功。菜单支持键盘操作、Escape 和点击外部关闭，窄屏保留可访问的头像触发器。
 
-本次个人资料自助的真实 HTTP、Redis／MinIO、浏览器多标签和故障恢复证据已随历史变更 `complete-profile-self-service` 留存本地归档，长期行为以 `openspec/specs/` 为准。
+个人资料页 `/profile` 包含昵称、头像、邮箱换绑与验证、密码 4 个彼此独立的编辑区：昵称只提交 `nickname`，要求非空、非全空白且最多 100 个 Unicode 字符，并保留原始首尾空白和大小写；头像先本地预览，读取实际生效的 `GET /api/user/avatar-upload-policy` 后才启用选图与上传，规则不可用时不采用默认上限，恢复默认仍可用；邮箱换绑与验证先读取 `GET /api/user/email-verification-policy`，已验证邮箱换绑先写入待验证邮箱并在验证后替换，未验证邮箱直接替换，支持粘贴验证码或打开验证邮件链接自动确认、重发与取消待验证（邮箱变化不提升授权版本）；密码新值在 bcrypt 前按不少于 6 个 Unicode 字符、UTF-8 不超过 72 字节和至少 3 类字符校验，成功响应先清除敏感输入，再复用现有 Cookie Logout；Logout 未确认不会宣称成功，待确认标记跨刷新保留，只有退出成功或显式重新登录并完成 context 后才清除。工作台与个人资料的长期行为契约以 [`openspec/specs/`](openspec/specs/) 为准。
 
 正式前端在HTML内容和React挂载前同步加载同源`/theme.js`，提供“亮色”“暗色”“跟随系统”三种外观模式。所选模式仅按当前浏览器、同一站点保存在`admin-workbench.theme`；它不绑定用户、不保存Token、不改变导航分组或业务数据。系统模式跟随`prefers-color-scheme`，固定模式不受系统变化覆盖；同源其他标签通过浏览器`storage`事件同步，不刷新页面、不重建业务页面。
 
@@ -85,15 +88,14 @@ npm run preview
 
 Radix primitives 使用同一兼容发布系列，Sheet、确认框、Select 等浮层需要共享 FocusScope 和 DismissableLayer。升级依赖后先停止旧的开发服务器，再执行 `npm run dev -- --force` 刷新 Vite 预构建缓存；旧缓存仍可能保留重复的浮层核心，仅安装成功或 HMR 刷新不足以验证嵌套浮层。完整刷新后通过 Cookie 与真实上下文恢复会话，明确失效才要求重新登录。
 
-`dev` 启动真实应用，`typecheck` 检查类型，`test` 运行 Vitest，`build` 输出 `web/dist/`，`preview` 仅本地预览构建产物，不是生产服务器。开发代理默认转发 `/api`、`/avatars`、`/docs` 到 `http://127.0.0.1:8080`。后端端口不同时，在启动 Vite 前设置：
-构建产物必须同时包含可直接获取的`/theme.js`静态脚本和SPA资源；`/theme.js`不是业务API或权限路由。主题切换的真实页面、Portal、原生控件和编辑状态验收由对应OpenSpec change记录，不以构建成功替代浏览器验收。
+`dev` 启动真实应用，`typecheck` 检查类型，`test` 运行 Vitest，`build` 输出 `web/dist/`，`preview` 仅本地预览构建产物，不是生产服务器。开发代理默认转发 `'/api/'`（开启 `ws: true` 以支持 `/api/user/messages/ws` 实时刷新，尾部斜杠避免劫持 SPA 路由 `/apis`）、`'/avatars/'`、`'/docs/'` 到 `http://127.0.0.1:8080`。后端端口不同时，在启动 Vite 前设置：
 
 ```powershell
 $env:ADMIN_API_TARGET = 'http://127.0.0.1:18080'
 npm run dev
 ```
 
-该变量配置开发代理目标，不把跨域后端地址写入浏览器客户端。生产同源反向代理必须优先把 `/api`、`/api/*`、`/docs`、`/docs/*` 及头像资源转发给 Go 服务，再为前端路由提供 `index.html` SPA 回退；API 404/405 和文档错误不得回退成 HTML。部署 `web/dist/`，不发布样稿或把 Vite 开发服务器用于生产。
+该变量配置开发代理目标，不把跨域后端地址写入浏览器客户端。构建产物 `web/dist/` 必须同时包含可直接获取的 `/theme.js` 静态脚本和 SPA 资源；`/theme.js` 不是业务 API 或权限路由，主题切换的真实页面、Portal、原生控件和编辑状态行为契约见 [`openspec/specs/admin-workbench/spec.md`](openspec/specs/admin-workbench/spec.md)，不以构建成功替代浏览器验收。生产同源反向代理必须优先把 `/api`、`/api/*`、`/docs`、`/docs/*` 及头像资源转发给 Go 服务，再为前端路由提供 `index.html` SPA 回退；API 404/405 和文档错误不得回退成 HTML。部署 `web/dist/`，不发布样稿或把 Vite 开发服务器用于生产。
 
 Access Token 和用户上下文只保存在页面内存；Refresh 仅由 Host-only、`Path=/api`、HttpOnly、SameSite=Strict 的 `admin_refresh` 会话 Cookie 持有，HTTPS 必须 Secure，不设置长期 Expires／Max-Age。Refresh 不在 JSON 或 JavaScript／Web Storage 中。启动先 Cookie Refresh，再获取真实用户上下文，完成前只显示确认状态，不闪现登录或受保护内容。关闭浏览器不保证服务端退出，浏览器恢复可能保留 Cookie。
 
@@ -113,7 +115,4 @@ Login／Refresh／Logout 都要求精确的可信页面 Origin、JSON 和 `X-Adm
 
 原生成功响应使用显式入口：下载走 `api.blob`，头像走 `api.image`（公开头像也可使用同源只读地址），原始 `/docs/openapi.json` 走 `api.raw`；Swagger `/docs` 直接由浏览器打开 HTML。原生成功不经过信封解析，提交前的错误仍按错误信封处理，已提交的流不能追加 JSON。Client 只接受同源路径，公开认证、头像和文档入口不附加 Bearer Token。
 
-统一响应是 breaking contract。`standardize-api-response-contract` 仅达到 Backend Accepted 时仍为 Release Blocked；必须与 `build-admin-workbench` 共用同一 Client，并完成前端及真实联合验收后才可视为可发布，不单独上线已切换协议的后端。路由／权限／读模型及归属编辑边界见 [用户管理](docs/modules/user-management.md)、[角色管理](docs/modules/role-management.md)、[组织管理](docs/modules/organization-management.md)；隔离联调环境见 [配置手册](docs/runbooks/configuration.md)。
-
-2026-09-30 `standardize-api-response-contract` 与 `build-admin-workbench` 两份 change 的后端、前端与真实联合验收已通过，其阶段性验收记录、响应基线、错误矩阵与 320px 截图已随本地历史归档留存，现行行为以 `openspec/specs/` 为准。
-个人资料自助（`complete-profile-self-service`）已完成真实联合验收，过程记录不替代 OpenSpec 主规格。
+统一响应属于前后端共享的破坏性契约（breaking contract），现行后端与工作台前端已完成联合验收并统一通过 `web/src/lib/api.ts` 通信；后续如涉及响应协议级变更，仍须前后端同窗口协同发布并通过真实联调验收，不得单独上线不兼容协议。路由／权限／读模型及归属编辑边界见 [用户管理](docs/modules/user-management.md)、[角色管理](docs/modules/role-management.md)、[组织管理](docs/modules/organization-management.md)；隔离联调环境见 [配置手册](docs/runbooks/configuration.md)。现行行为与验收标准以 [`openspec/specs/`](openspec/specs/) 为准，历史验收证据归档于 [`docs/archive/reviews/evidence/`](docs/archive/reviews/evidence/)。

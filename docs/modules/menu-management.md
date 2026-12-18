@@ -20,14 +20,15 @@
 - 菜单PUT的 `icon`、`component` 和合法 `path` 区分遗漏、空字符串和非空替换；`name` 显式空或纯空白拒绝。JSON null 沿原解析表示未提交。
 - 有子菜单的节点不能删除；合法删除清理 `role_menus` 和 `menu_apis`。菜单/API 绑定、权限联动、角色授权和适用用户 access version 保持同一事务边界。
 - `POST /api/admin/menus/:id/apis` 的非清空模式要求非空 `api_ids`；空数组不是解绑。显式 `clear=true` 要求 `api_ids` 和 `permission_code` 为空，清理全部 menu/API 关系；菜单自身 `permission_code` 不因解绑被清空。已清空按钮再次清空是 no-op，不提升版本。
-- 高影响菜单写入必须先调用影响预览并提交 `expected_fingerprint`；删除通过 `X-Expected-Fingerprint` 请求头提交。陈旧或非法指纹拒绝写入并返回 `NAV_CONFLICT` 或验证错误。
-- `POST /api/admin/menus/impact-preview` 复用 `admin.menus.get`，只读返回规范化目标、影响菜单/API/角色/用户摘要和 64 位小写 SHA-256 fingerprint；预览不写菜单、权限、版本或缓存。
+- 高影响菜单写入均须先调用影响预览并提交 `expected_fingerprint`，覆盖全部 6 类菜单写入操作：`create`（创建）、`update`（修改）、`delete`（删除，通过 `X-Expected-Fingerprint` 请求头提交）、`bind-apis`（绑定 API）、`clear-apis`（清空 API 绑定）与 `sync`（前端路由同步）。陈旧或非法指纹拒绝写入并返回 `NAV_CONFLICT` 或验证错误。
+- `POST /api/admin/menus/impact-preview` 复用 `admin.menus.get`，覆盖上述 6 类操作，只读返回规范化目标、影响菜单/API/角色/用户摘要和 64 位小写 SHA-256 fingerprint；预览不写菜单、权限、版本或缓存。
 
 ## 接口入口
 
 接口分组位于 Swagger UI 的 `menu` 标签，主要包括：
 
 - 菜单查询、创建、修改、删除。
+- 菜单写入影响预览（`POST /api/admin/menus/impact-preview`）。
 - 前端路由同步。
 - 菜单绑定和查询 API。
 - 角色菜单绑定和查询。
@@ -37,6 +38,10 @@
 ```text
 GET /api/user/context
 ```
+
+## 工作台集成
+
+管理工作台已落地 `/menus` 页面（需要 `admin.menus.get`），支持菜单树查看、创建、修改、删除、API 绑定/解绑与前端路由同步，并在高影响写入前执行影响预览与指纹确认。
 
 ## 验证方式
 

@@ -6,29 +6,34 @@
 
 ```text
 读取并校验配置
-→ 创建 MySQL、Redis、MinIO 和 Zap
+→ 创建 MySQL、Redis、MinIO、RabbitMQ（如配置）和 Zap
 → 构造业务模块与 Route Catalog
-→ App.Migrate
-→ App.SeedCatalog
+→ app.Migrate(db)（由 app.New 编排调用）
+→ app.SeedCatalog(...) / seedDescriptors（由 app.New 编排调用，经 internal/app/seeddata 执行阶段事务）
 → 注册并启动 HTTP 与后台任务
 ```
 
-`internal/app/migrate.go` 和 `internal/app/seed.go` 是唯一迁移与 Seed 编排入口。
+包级入口 `internal/app/migrate.go`（`app.Migrate`）和 `internal/app/seed.go`（`app.SeedCatalog`，与 `internal/app/seeddata` 协作）是唯一迁移与 Seed 编排入口，由 `app.New` 按序调用。
 
 ## AutoMigrate 职责
 
-当前 `App.Migrate`：
+当前 `app.Migrate(db)`：
 
+- 执行 `validateMySQLServer` 检查，强制要求 MySQL 服务端版本 `>= 8.0.16` 且明确拒绝 MariaDB。
+- 先调用 `filesgorm.PreMigrate` 回填历史 `files.purpose` 为 `NULL` 的记录，确保 `AutoMigrate` 安全收敛非空约束。
 - 汇总各模块拥有的 GORM Model 并执行 `AutoMigrate`。
-- 回填历史文件和头像的验证状态。
-- 将不符合当前普通文件白名单的旧 `validated` 文件降级为 `legacy_unverified`。
+- 按序调用各模块自持的迁移后演化钩子：
+  - `filesgorm.PostMigrate`：回填历史文件验证状态，并将不符合当前普通文件 V1 白名单的旧 `validated` 文件降级为 `legacy_unverified`。
+  - `identitygorm.PostMigrate`：回填历史非默认用户头像的验证状态为 `legacy_unverified`。
+  - `organization.PostMigrate`：回填历史组织成员关系缺失的 `created_at`。
+  - `messaginggorm.PostMigrate`：以 `created_at` 回填历史 Consumer 死信记录缺失的 `occurred_at`。
 - 不读取、删除或重写历史 MinIO 对象。
 
 当前开发阶段没有正式 SQL migration 版本目录。生产环境切换到显式 migration 工具必须作为独立架构与部署变更处理。
 
 ## Seed 职责
 
-`SeedCatalog` 通过事务和 Route Catalog Snapshot 幂等补齐：
+`app.SeedCatalog`（启动路径由 `app.New` 调用 `seedDescriptors`）通过 `internal/app/seeddata` 阶段事务与 Route Catalog Snapshot 幂等补齐：
 
 - 默认角色、权限分组和字典。
 - API 元数据与权限码。
@@ -44,7 +49,7 @@ Seed 重复执行不得插入重复记录，也不得无条件覆盖管理员维
 - 已有启用管理员时，修改初始化配置密码不会重置其密码；不要用启动 Seed 代替管理员密码重置流程。读取失败同样不得触发密码恢复、创建用户或提升身份。
 - Seed 不创建或修复授权版本，不能用它强制旧会话失效。
 
-实现回归与真实 MySQL 单条查询中断、阶段回滚和恢复启动证据见 [ID-SEED-COUNT 定向报告](../reviews/contract-readiness-id-seed-count.md)及[修复验收记录](../reviews/evidence/id-seed-count-fix-2026-10-16.json)。
+实现回归与真实 MySQL 单条查询中断、阶段回滚和恢复启动证据见 [ID-SEED-COUNT 定向报告](../archive/reviews/contract-readiness-id-seed-count.md)及[修复验收记录](../archive/reviews/evidence/id-seed-count-fix-2026-10-16.json)。
 
 ## 授权版本边界
 
@@ -54,7 +59,7 @@ Seed 重复执行不得插入重复记录，也不得无条件覆盖管理员维
 - Seed 不创建、扫描或修复授权版本。
 - `users.token_version`、旧迁移状态、镜像写和旧字段回滚能力已退役，不得恢复。
 
-历史切换和退出证据见 [`access-version-storage-switch.md`](access-version-storage-switch.md)。
+历史切换和退出证据见 [`access-version-storage-switch.md`](../archive/access-version-storage-switch.md)。
 
 ## 运维检查
 

@@ -2,7 +2,7 @@
 
 ## 状态
 
-已接受（架构决策与边界约束；具体代码拆分、AST 门禁扩展及测试迁移需通过后续独立变更分批实施并验收）。
+已接受并已实施（规划的全部三批次——① Messaging 后台运行循环/清理/就绪/日志策略与强类型 Bridge 迁出、② 模块自治 `PreMigrate`/`PostMigrate` 钩子、`SyncCatalogAPIs` 归位与全 `internal/app/**` AST 防直写门禁、③ Authorization 总览读模型收回——均已于提交 `8ebb54c` 完成落地）。
 
 本决策细化并强化 [ADR 0006](0006-modular-layered-monolith-contracts-and-composition-root.md) 的组合根边界与模块分层规则，兑现 [ADR 0013](0013-authorization-overview-as-scope-aware-read-model.md) 的授权总览归属，并在保持外部可观测契约兼容的前提下严格守住 [ADR 0009](0009-message-image-cleanup-ownership-and-rotation.md) 的消息图片清理所有权；不重写既有 ADR 的历史迁移事实。
 
@@ -10,7 +10,7 @@
 
 `restructure-layered-monolith` 完成后，`internal/` 已建立固定一级业务模块与调用方 Contract 体系，但演进过程中出现两类结构失衡：
 
-1. **组合根 `internal/app` 出现业务逻辑与直写 SQL 堆积**：因架构边界测试对 `app` 豁免跨模块 Adapter 限制，且现有防直写门禁仅覆盖 `internal/app/seeddata/`，`internal/app` 逐步承接了本应属于业务模块的实现——包括 `messaging.go` 中的清理轮次状态机、4 个后台重连循环、28 字段日志脱敏白名单与组织/角色交集计算，`readiness.go` 中的 Broker 状态机与 Outbox 统计，`migrate.go` 中跨 4 张业务表的数据回填及重复硬编码的 V1 MIME 白名单，`seed.go` 中直接写入 `apis` 表的 `syncCatalogAPIs`，以及 `authorization_overview.go` 中 4 模块内存聚合与可见性裁剪。
+1. **组合根 `internal/app` 曾出现业务逻辑与直写 SQL 堆积**（决策背景，已于提交 `8ebb54c` 治理完毕）：此前因架构边界测试对 `app` 豁免跨模块 Adapter 限制，且原有防直写门禁仅覆盖 `internal/app/seeddata/`，`internal/app` 一度承接了本应属于业务模块的实现——包括 `messaging.go` 中的清理轮次状态机、4 个后台重连循环、28 字段日志脱敏白名单与组织/角色交集计算，`readiness.go` 中的 Broker 状态机与 Outbox 统计，`migrate.go` 中跨 4 张业务表的数据回填及重复硬编码的 V1 MIME 白名单，`seed.go` 中直接写入 `apis` 表的 `syncCatalogAPIs`，以及 `authorization_overview.go` 中 4 模块内存聚合与可见性裁剪。
 2. **扁平模块与分层模块的升级标准缺乏显式判据**：`dictionary` 等简单模块按 [ADR 0006](0006-modular-layered-monolith-contracts-and-composition-root.md) 保持单包扁平，容易在后续评审中被误判为“未完成拆层的遗留代码”，进而诱发为追求目录对称而制造浅层透传对象的过度重构。
 
 需要在不破坏既有 HTTP/WebSocket、数据库 Schema、OpenSpec 调度与日志契约的前提下，明确组合根的硬边界、启动期数据演进的所有权归属，以及扁平模块升级分层的客观标尺。
@@ -69,8 +69,8 @@
 
 ## 后果
 
-- **行为零变更约束**：后续落地实施不得改变任何 HTTP/WebSocket 路径与响应契约、OpenSpec 调度与日志事件名、数据库表结构、Redis Key 或 RabbitMQ 拓扑；验收须覆盖架构边界测试、全量单元测试、路由快照比对及真实 MySQL/Redis/MinIO 集成门禁。
-- **分批实施边界**：本 ADR 仅锁定目标边界与护栏；代码迁移可按「① Messaging 清理/运行循环/就绪/日志策略与强类型 Bridge → ② 迁移两阶段钩子、`SyncCatalogAPIs` 与全 `internal/app/**` AST 门禁 → ③ Authorization 总览读模型收回」分批推进。
+- **行为零变更约束**：落地实施不改变任何 HTTP/WebSocket 路径与响应契约、OpenSpec 调度与日志事件名、数据库表结构、Redis Key 或 RabbitMQ 拓扑；验收覆盖架构边界测试、全量单元测试、路由快照比对及真实 MySQL/Redis/MinIO 集成门禁。
+- **实施状态（已完成）**：规划的三批次——「① Messaging 清理/运行循环/就绪/日志策略与强类型 Bridge → ② 模块自治 `PreMigrate`/`PostMigrate` 钩子、`SyncCatalogAPIs` 与全 `internal/app/**` AST 门禁 → ③ Authorization 总览读模型收回」——均已于提交 `8ebb54c` 完成落地。
 - **明确非目标**：
   - `navigation` 是否依据第 5 节标尺升级为三层结构，以及 `navigation.WithCacheInvalidation` 未接线接缝的处置（参照 [ADR 0008](0008-authorization-and-audit-ports-on-demand.md) 核查），均作为独立议题单开决策，不与本 ADR 捆绑。
   - `dictionary` 保持扁平，仅可按需做包内微调（如消除 `service.go` 对 `gorm.ErrRecordNotFound` 的直接判断），不列为分层重构对象。

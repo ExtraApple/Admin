@@ -19,6 +19,7 @@
 ## 敏感环境变量
 
 ```text
+MYSQL_USER
 MYSQL_PASSWORD
 REDIS_PASSWORD
 MINIO_USERNAME
@@ -33,7 +34,7 @@ SMTP_PASSWORD
 SMTP_FROM
 ```
 
-RabbitMQ 和其他必需凭据应由开发环境 `.env`、CI/CD Secret、Docker Secret、Kubernetes Secret 或云 Secret Manager 注入；SMTP 的三项环境变量仅在 `smtp.enabled: true` 时必需。已有 `.env` 只补充缺项，不用模板覆盖真实凭据。凭据不得写入运行日志、审计日志、RabbitMQ 事件或 HTTP 错误响应。
+`MYSQL_USER`、RabbitMQ 和其他通过 `*_env` 引用的必需凭据应由开发环境 `.env`、CI/CD Secret、Docker Secret、Kubernetes Secret 或云 Secret Manager 注入（配置非空 `*_env` 时缺失或为空将直接导致启动失败）；SMTP 的三项环境变量仅在 `smtp.enabled: true` 时必需。已有 `.env` 只补充缺项，不用模板覆盖真实凭据。凭据不得写入运行日志、审计日志、RabbitMQ 事件或 HTTP 错误响应。
 
 ## 主要配置段
 
@@ -55,9 +56,11 @@ RabbitMQ 和其他必需凭据应由开发环境 `.env`、CI/CD Secret、Docker 
 | 配置段 | 关键字段 | 说明 |
 |---|---|---|
 | `rabbitmq` | `host`、`port`、`username_env`、`password_env`、`vhost_env` | Broker 连接和 Secret 引用 |
+| `rabbitmq` | `tls`、`ca_file`、`server_name` | TLS 加密开关、自定义 CA 证书路径和 TLS SNI 主机名 |
 | `rabbitmq` | `connection_timeout_seconds` | 建连超时，默认 5 秒 |
 | `rabbitmq` | `confirm_timeout_seconds`、`worker_lease_seconds` | Publisher Confirm 默认 10 秒，Outbox 租约默认 30 秒 |
 | `rabbitmq` | `retry_delays_seconds`、`max_retries`、`dlq_retention_days` | 五级 `1/2/4/8/16` 秒重试和死信保留策略 |
+| `messaging` | `cleanup_batch_size` | 周期维护单轮批处理上限，默认 100，合法范围 1～1000（缺失或 0 取默认值，非法值启动失败） |
 | `messaging` | `max_audience_users`、`max_title_runes`、`max_body_runes` | 动态受众和消息内容上限；受众上限默认 100,000 |
 
 RabbitMQ 事件只包含事件 ID、事件名称/版本、消息副本、组织和聚合版本等最小事实，不包含 Markdown、清洗 HTML、图片、URL 或凭据。
@@ -77,7 +80,7 @@ RabbitMQ 事件只包含事件 ID、事件名称/版本、消息副本、组织�
 
 验证邮件使用受信任 `browser_session.origin` 生成 `/profile#email_token=...` 链接，同时携带手动 token；token 只通过同步 SMTP 发送，不进入数据库、日志、审计或消息事件。投递失败返回稳定错误码，邮箱状态保留并允许节流窗口内重试。禁止在开发环境通过日志打印 token 或增加假发送开关。
 
-本地验收可使用 Mailpit：`docker run --rm -p 1025:1025 -p 8025:8025 axllent/mailpit --smtp-auth-accept-any --smtp-auth-allow-insecure`；在隔离配置中临时设置 `smtp.enabled: true`、`host: 127.0.0.1`、`port: 1025`、`tls_mode: disabled` 和明文 `from: no-reply@example.test`，通过 `http://127.0.0.1:8025` 查看邮件并取得链接／token；验收后恢复默认关闭。后端统一使用 SMTP PLAIN 认证，Mailpit 必须启用上述两个认证参数，否则会表现为投递失败。
+本地验收可使用 Mailpit：`docker run --rm -p 1025:1025 -p 8025:8025 axllent/mailpit --smtp-auth-accept-any --smtp-auth-allow-insecure`；在隔离配置中临时设置 `smtp.enabled: true`、`host: 127.0.0.1`、`port: 1025`、`tls_mode: disabled`，并按 `username_env`／`password_env` 在环境变量中注入非空的 `SMTP_USERNAME` 与 `SMTP_PASSWORD`（开启 `smtp.enabled: true` 时两项凭据强制非空且必须经环境变量提供）；若配置保留了 `from_env: SMTP_FROM`，则同时必须设置非空的 `SMTP_FROM`（若改用明文 `from: no-reply@example.test` 则须显式清空 `from_env`）。通过 `http://127.0.0.1:8025` 查看邮件并取得链接／token；验收后恢复默认关闭。后端统一使用 SMTP PLAIN 认证，Mailpit 必须启用上述两个认证参数，否则会表现为投递失败。
 
 完整的本地 Mailpit 验收、QQ／生产 SMTP 配置切换、环境矩阵和排障见 [邮件发送与本地 SMTP 验收](email-delivery.md)。
 
@@ -144,7 +147,7 @@ Origin 必须是规范的 scheme＋host＋必要端口，无路径（包括尾 `
 3. 使用现有 AutoMigrate／Seed／Route Catalog 同步。保留管理员维护的 API Metadata 字段及历史，不批量回填历史 Public `need_auth`、不新增权限策略、不批量提升 `user_access_versions`、不清空 Redis。旧历史 key 自然到期，不通过 Redis purge 实现切换。
 4. 回滚目标也必须严格校验 SID 和活动会话事实，不能让已撤销的新 Access 恢复有效。直接回到不检查 SID 的旧后端不安全；旧协议回滚需另行批准的事故方案及签名密钥切换，不能靠恢复旧 TTL 或只回滚前端。不得把此说明当作已获批准的生产回滚执行授权。
 
-本 change 的发布顺序是先部署并验证后端 Route Catalog、错误映射、72 字节新密码校验和头像规则端点，再发布依赖这些事实的前端；不得让前端先假定上限、错误码或 Cookie 行为。该顺序不引入数据库／Redis／MinIO 迁移；回滚不得恢复旧凭据、降低授权版本检查或通过默认上限回退掩盖配置错误。
+涉及 Route Catalog、错误映射、密码上限或头像上传规则策略的发布，应先部署并验证后端对应端点与配置校验，再发布依赖这些事实的前端；不得让前端预先假定上限、错误码或 Cookie 行为。回滚不得恢复旧凭据、降低授权版本检查或通过默认上限回退掩盖配置错误。
 
 ## 工作台隔离联调环境
 
