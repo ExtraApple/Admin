@@ -47,7 +47,7 @@
 - Access 必须携带 `token_type=access` 与 SID；Refresh 必须携带 `token_type=refresh`、SID、jti 和代号。不推断旧 Token 用途，所有旧 Token 均需重新登录。
 - Access 仅驻页面内存，业务接口继续使用 Bearer，并实际校验用户状态、`user_access_versions` 和活动 SID。Cookie 不能直接授权业务请求，`session_id` 也不是凭据。
 - Identity 持有 Redis `auth:session:<sid>` 活动事实；Authorization 仍唯一持有 MySQL `user_access_versions`。登录可幂等初始化版本 1，其他认证流程缺行拒绝 Token。
-- 用户状态、密码、角色、权限、菜单和数据范围变化仍使旧凭据在下一次使用时失效。普通退出只撤销当前 SID，不提升授权版本、不使用 Access 黑名单、不影响其他独立登录。
+- 用户状态、密码、角色模板、角色绑定、权限、菜单以及关联子树绑定的组织层级变化仍使旧凭据在下一次使用时失效。普通退出只撤销当前 SID，不提升授权版本、不使用 Access 黑名单、不影响其他独立登录。
 - Refresh 为最小签名会话绑定，不重复携带角色／权限快照；Access 的授权语义不变。不得通过扩大 Cookie 上限或把 Refresh 转存 JavaScript 来处理浏览器 Cookie 大小限制。
 
 ## 浏览器控制协议

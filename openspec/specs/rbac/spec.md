@@ -2,31 +2,37 @@
 
 ## Purpose
 
-RBAC 模块负责角色、权限、权限分组、用户角色关系、角色权限关系，以及供前后端授权使用的权限码生成。
+RBAC 模块负责角色模板（含 `scope_level`）、权限、权限分组、作用域角色绑定（`user_role_bindings`）、角色权限关系、按操作权限码求解的数据范围，以及供前后端授权使用的权限码生成。
 
 ## Requirements
 
 ### Requirement: 角色 CRUD
-系统 SHALL 允许管理员创建、查询、修改和删除角色。
+系统 SHALL 允许管理员创建、查询、修改和删除角色模板。每个角色模板 SHALL 持有 `scope_level`（`global` 或 `scoped`，创建时省略默认 `scoped`），用于约束该模板允许绑定的作用域层级，而不再承载具体组织清单或角色级静态数据范围。
 
-普通角色硬删除 SHALL 在同一事务清理user_roles、role_permissions、role_data_scopes和Navigation持有的role_menus，并处理全部实际原成员版本；共享Menu与Permission资源不得随角色删除。删除与新增引用 SHALL 共享角色生命周期提交保障。
+普通角色修改 `scope_level` 时，`global -> scoped` SHALL 始终允许；`scoped -> global` SHALL 仅在该角色在 `user_role_bindings` 中不存在任何非 `global` 绑定时允许，存在非 `global` 绑定时返回 `409 AUTHZ_CONFLICT`。更新请求省略或传入 `null` 保持原 `scope_level`，显式空字符串或非法值返回 `422 AUTHZ_VALIDATION_INVALID`。
+
+普通角色硬删除 SHALL 在同一事务清理 `user_role_bindings`、`role_permissions` 和 Navigation 持有的 `role_menus`，并处理全部实际原绑定用户版本；共享 Menu 与 Permission 资源不得随角色删除。删除与新增引用 SHALL 共享角色生命周期提交保障。
 
 角色description更新 SHALL 区分遗漏与显式空字符串：遗漏保持，显式空清空，非空替换。name/code的显式空值不是合法清空，系统 SHALL 拒绝整次请求；清空不绕过现有角色保护、唯一性及事务约束。
 
 配置写入 SHALL 先满足身份、权限、保护、引用、适用范围及既有并发前提，再比较完整规范化目标事实；合法同值或等价配置成功且不提升版本。真实字段或派生关系变化仍按现行依赖规则失效；不能用RowsAffected、更新时间或最终有效权限相同代替业务事实比较。
 
 #### Scenario: 创建角色
-- **WHEN** 管理员提交唯一的角色名称和角色编码
-- **THEN** 系统创建包含名称、编码、描述、排序和状态的角色
+- **WHEN** 管理员提交唯一的角色名称、角色编码及可选 `scope_level`（省略时默认 `scoped`）
+- **THEN** 系统创建包含名称、编码、描述、排序、状态和 `scope_level` 的角色模板
 
 #### Scenario: 查询角色列表
 - **WHEN** 管理员查询角色列表
-- **THEN** 系统按排序和 ID 返回分页角色列表
+- **THEN** 系统按排序和 ID 返回分页角色列表，每项包含 `scope_level`
 
 #### Scenario: 修改角色
-- **WHEN** 管理员修改角色，并且新名称或新编码不冲突
+- **WHEN** 管理员修改角色，并且新名称、新编码和 `scope_level` 转换均合法
 - **THEN** 系统应用提交的字段
-- **AND** 仅本次角色配置事实真实变化时，系统使该角色下用户的旧 token 失效
+- **AND** 仅本次角色配置事实真实变化时，系统使该角色已绑定用户的旧 token 失效
+
+#### Scenario: 角色模板层级收缩冲突
+- **WHEN** 管理员尝试将 `scoped` 角色修改为 `global`，且 `user_role_bindings` 中仍存在指向该角色的 `self`、`org` 或 `org_tree` 绑定
+- **THEN** 系统 SHALL 返回 `409 AUTHZ_CONFLICT` 并拒绝整次更新，不修改角色或任何绑定
 
 #### Scenario: 超级管理员角色受保护
 - **WHEN** 管理员尝试修改或删除编码为 `admin` 的角色
@@ -34,13 +40,13 @@ RBAC 模块负责角色、权限、权限分组、用户角色关系、角色权
 
 #### Scenario: 删除角色
 - **WHEN** 管理员删除非保护角色
-- **THEN** 系统删除该角色对应的用户角色关联
+- **THEN** 系统删除该角色在 `user_role_bindings` 中的全部绑定记录
 - **AND** 系统硬删除角色记录
-- **AND** 系统使原属于该角色的用户旧 token 失效
+- **AND** 系统使原持有该角色绑定的用户旧 token 失效
 
 #### Scenario: 普通角色跨模块清理
-- **WHEN** 合法普通角色删除存在用户、权限、自定义组织与菜单映射
-- **THEN** 系统 SHALL 原子清理全部四类映射、删除角色并处理实际原成员版本
+- **WHEN** 合法普通角色删除存在角色绑定、权限与菜单映射
+- **THEN** 系统 SHALL 原子清理 `user_role_bindings`、`role_permissions` 与 `role_menus` 三类映射、删除角色并处理实际原绑定用户版本
 - **AND** 不得删除共享菜单或权限；任一步失败回滚本请求全部事实与版本
 
 #### Scenario: 绑定先提交后合法删除
@@ -70,11 +76,11 @@ RBAC 模块负责角色、权限、权限分组、用户角色关系、角色权
 - **AND** 完全无可更新字段仍拒绝；另一角色重复授权不豁免真实配置变化
 
 ### Requirement: 管理员按 ID 查询角色详情
-系统 SHALL 提供受 `admin.roles.id.get` 权限码保护的 `GET /api/admin/roles/:id`，返回指定角色的稳定 ID、名称、编码、描述、排序、状态和数据范围，供角色独立详情页使用；该读取 SHALL NOT 修改角色授权或用户会话。
+系统 SHALL 提供受 `admin.roles.id.get` 权限码保护的 `GET /api/admin/roles/:id`，返回指定角色的稳定 ID、名称、编码、描述、排序、状态和 `scope_level`，供角色独立详情页使用；该读取 SHALL NOT 修改角色授权或用户会话。
 
 #### Scenario: 读取存在的角色
 - **WHEN** 具有 `admin.roles.id.get` 权限的管理员按 ID 查询一个已存在的角色
-- **THEN** 系统返回该角色的身份、状态及数据范围详情，包括编码为 `admin` 的受保护角色
+- **THEN** 系统返回该角色的身份、状态及 `scope_level` 详情，包括编码为 `admin` 的受保护角色
 
 #### Scenario: 角色不存在
 - **WHEN** 管理员按 ID 查询不存在的角色
@@ -84,101 +90,79 @@ RBAC 模块负责角色、权限、权限分组、用户角色关系、角色权
 - **WHEN** 已认证用户缺少 `admin.roles.id.get` 权限而请求角色详情
 - **THEN** 系统拒绝读取该管理接口
 
-### Requirement: 用户角色分配
-系统 SHALL 允许管理员替换某个角色下的用户列表。
+### Requirement: 角色绑定只读查询与用户定向绑定
+系统 SHALL 通过 `GET /api/admin/roles/:id/bindings`（权限码 `admin.roles.id.bindings.get`）提供按操作者数据范围过滤的只读角色绑定视图，不再提供以角色为中心的整组用户覆盖写接口；用户角色绑定写入 SHALL 统一经 `PUT /api/admin/users/:id/role-bindings`（权限码 `admin.users.id.role-bindings.put`）逐人执行。
 
-管理端角色下用户写入 SHALL 完整替换该角色关系；系统 SHALL 在任何写入前验证原始目标及本次实际新增/移除的旧关系用户，任一本人、受保护身份、范围外、不存在或非法目标均整次拒绝，空目标集合不豁免实际移除对象校验。停用普通用户本身不是拒绝配置的理由。
+逐人角色绑定写入 SHALL 保持独立版本行锁与 Ensure 初始规则，先校验 `expected_access_version` 及身份、范围、Scope Ceiling、Grant Ceiling 与引用前提，再比较可管辖绑定集合是否真实变化；合法无变化返回当前版本且不调用 `EnsureAndIncrement`，真实变化仅提升目标用户一次并原样保留操作者不可管辖的既有绑定。真实修改先提交后携旧版本的 no-op 仍返回 `409 AUTHZ_CONFLICT`；失败时本请求 Ensure 创建的版本行随事务回滚。
 
-纯角色成员替换 SHALL 以合法目标集合相对当前完整集合的对称差作为失效用户；保持关系的成员不失效。验证和保护先于差分豁免；其他角色重复授权不免除真实归属变化。
+停用普通用户与停用普通角色本身不是拒绝预配置绑定的理由；但运行时权限与作用域求解仅采纳启用角色的绑定，且直接修改受保护用户或 `admin` 角色绑定 SHALL 一律拒绝。
 
-逐人角色归属写入 SHALL 保持既有独立版本行锁与Ensure初始规则，先检查expected_access_version及身份、范围、引用等前提，再判断集合是否变化；合法无变化返回当前版本且不调用EnsureAndIncrement，真实变化只提升一次。真实修改先提交后携旧版本的no-op仍冲突；失败时本请求Ensure创建的版本行随事务回滚。
+#### Scenario: 查询角色当前绑定
+- **WHEN** 具有 `admin.roles.id.bindings.get` 权限的管理员查询指定角色的绑定视图
+- **THEN** 系统按操作者在该权限码下求得的用户与组织范围过滤并返回 `{ role_id, binding_count, user_count, has_unmanaged_bindings, bindings }`
+- **AND** `bindings` 每项包含 `user_id`、`username`、`nickname`、`user_status`、`scope_type`、`organization_id` 与 `organization_name`，无可见绑定时返回空数组 `[]`
+- **AND** 存在不在操作者可见范围内的绑定或已软删除用户的绑定时，`has_unmanaged_bindings` SHALL 为 `true` 且不泄露范围外或已删除用户与组织详情
 
-#### Scenario: 分配用户到角色
-- **WHEN** 管理员提交角色 ID 和用户 ID 列表
-- **THEN** 系统仅删除目标中不再保留的合法旧关联
-- **AND** 系统仅插入合法新增关联，保留成员关系不重建
-- **AND** 系统仅使本次实际新增或移除成员用户的旧 token 失效
+#### Scenario: 停用普通用户或停用普通角色可预配置绑定
+- **WHEN** 目标普通用户或目标普通角色存在但处于停用状态，且请求满足范围、保护、Scope Ceiling、Grant Ceiling 和引用前提
+- **THEN** 系统 SHALL 允许正常写入角色绑定，不因此授予当前登录或运行时有效授权
 
-#### Scenario: 查询角色用户
-- **WHEN** 管理员查询某个角色下的用户
-- **THEN** 系统返回分配到该角色的脱敏用户列表
-- **AND** 如果没有用户，系统返回空列表
+#### Scenario: 直接操作 admin 角色绑定被拒绝
+- **WHEN** 管理员尝试在用户绑定请求中新增、保留修改或触及 `admin` 角色绑定，或目标用户持有受保护身份
+- **THEN** 系统 SHALL 返回 `409 AUTHZ_CONFLICT` 拒绝整次请求，不修改绑定或提升版本
 
-#### Scenario: 批量分配包含禁止目标
-- **WHEN** 有写入权限的请求在目标或实际被移除集合中触及本人、受保护用户、范围外或非法用户
-- **THEN** 系统 SHALL 拒绝整个请求，不部分替换角色关系或提升版本
+#### Scenario: 逐人角色绑定等价提交不提升版本
+- **WHEN** 规范化去重后的目标可管辖绑定集合与当前可管辖绑定集合完全等价，且 `expected_access_version` 及全部校验前提均通过
+- **THEN** 系统 SHALL 返回当前 `access_version` 且不提升版本，也不重建保留行或扰动范围外绑定
 
-#### Scenario: 直接编辑admin角色成员
-- **WHEN** 管理员直接修改admin角色的用户集合
-- **THEN** 系统 SHALL 拒绝，即使目标集合与当前相同或为空
+### Requirement: 作用域角色绑定与按权限码求解
+系统 SHALL 使用四元组 `user_role_bindings(user_id, role_id, scope_type, organization_id)` 持久化用户与角色模板的静态作用域绑定，并按每次业务操作对应的精确权限码求解有效组织与用户数据范围。
 
-#### Scenario: 停用普通用户可预配置
-- **WHEN** 目标普通用户仍存在但已停用，且满足范围、保护和全部引用前提
-- **THEN** 系统 SHALL 允许正常配置关系，不因此授予其当前登录权限
+`scope_type` SHALL 仅取 `global`、`self`、`org` 或 `org_tree`：
+- `global` 与 `self` 绑定 SHALL 满足 `organization_id = 0`；
+- `org` 与 `org_tree` 绑定 SHALL 满足 `organization_id > 0` 且指向现存组织单位；
+- `scope_level = global` 的角色模板 SHALL 仅允许 `scope_type = global`（且 `organization_id = 0`）；
+- `scope_level = scoped` 的角色模板 SHALL 允许全部 4 种 `scope_type`。
 
-#### Scenario: 角色成员差量失效
-- **WHEN** 普通角色仅发生成员集合从A/B到B/C的合法变化
-- **THEN** 系统 SHALL 只提升A与C的版本，B保持，其他角色或范围内数据读取者不额外失效
+数据范围求解（`ResolveOrgScope`、`ResolveOrgManageScope`、`ResolveUserScope`、`ResolveUserManageScope`）SHALL 显式接收操作权限码 `permCode`（空字符串直接返回 `422 AUTHZ_VALIDATION_INVALID`）：
+1. 若操作者持有启用的 `admin` 角色且绑定为 `(global, 0)`，系统 SHALL 直接短路返回全量作用域（`All = true`）；
+2. 否则系统 SHALL 仅筛选所绑启用角色确实持有该 `permCode` 的绑定集合：
+   - 匹配集合为空时返回空作用域（`All = false` 且 ID 集合为空），不得隐式附带操作者本人，避免无交集权限之间的跨组织权限串联；
+   - 匹配集合含 `global` 时返回全量作用域；
+   - `org` 绑定仅加入目标单组织 ID，`org_tree` 绑定由 Authorization 一次性批量展开组织后代并合并（下游调用方不得再对组织作用域做二次后代展开）；
+   - 用户作用域汇总匹配组织集合下的当前组织成员，并在存在任意匹配绑定（含 `self`）时并入操作者自身 ID；
+3. `user_organizations` 仅用于人事归属展示、确定组织内包含哪些成员以及消息动态受众，SHALL NOT 再用于计算操作者自身的管理作用域。
 
-#### Scenario: 角色成员等价集合
-- **WHEN** 完整目标经合法校验去重后与当前集合相同
-- **THEN** 系统 SHALL 成功且不提升任何成员版本，不通过先删后建制造假变化
+只要 `user_role_bindings` 中仍存在指向目标组织的 `org` 或 `org_tree` 绑定（无论角色是否启用），删除该组织 SHALL 被拒绝；删除已不存在的组织后，新建指向该组织的绑定 SHALL 被拒绝。
 
-### Requirement: 角色数据权限
-系统 SHALL 支持按角色配置数据范围，用于限制管理员可见的业务数据。
+#### Scenario: 按权限码隔离跨组织角色绑定
+- **WHEN** 同一用户持有组织 A 的管理角色绑定（含写权限）与组织 B 的只读角色绑定（仅含读权限）
+- **THEN** 该用户执行读操作时作用域覆盖组织 A 与组织 B
+- **AND** 该用户执行写操作时作用域仅覆盖组织 A，不因只读绑定扩散到组织 B
 
-custom SHALL 至少包含一个合法存在组织；原始非法ID不得被过滤。非custom模式的organization_ids SHALL 省略或为空，非空列表必须整次拒绝；全局配置管理权限不被臆造的另一套组织数据范围政策替代。
+#### Scenario: 无匹配权限绑定时返回空作用域
+- **WHEN** 非超级管理员在求解某项操作权限码时没有任何持有该权限码的启用角色绑定
+- **THEN** 系统 SHALL 返回空组织作用域与空用户作用域，不隐式包含操作者本人
 
-普通角色修改与专用范围入口成功切换到非custom模式时 SHALL 清除旧custom组织关联，不保存非活动custom配置；切回custom必须重新提交合法非空组织集合。
+#### Scenario: 角色模板层级约束绑定类型
+- **WHEN** 请求为 `scope_level = global` 的角色提交 `self`、`org` 或 `org_tree` 绑定，或为 `global`/`self` 传入非零 `organization_id`，或为 `org`/`org_tree` 传入 `0` 或不存在组织
+- **THEN** 系统 SHALL 返回 `422 AUTHZ_VALIDATION_INVALID` 并拒绝整次请求
 
-配置写入 SHALL 先满足身份、权限、保护、引用、适用范围及既有并发前提，再比较完整规范化目标事实；合法同值或等价配置成功且不提升版本。真实字段或派生关系变化仍按现行依赖规则失效；不能用RowsAffected、更新时间或最终有效权限相同代替业务事实比较。
+#### Scenario: 单组织与子树绑定语义隔离
+- **WHEN** 用户仅对父组织持有 `org` 绑定（不含 `org_tree`）
+- **THEN** 系统求解出的组织作用域 SHALL 仅包含该父组织本身，不得自动包含其子组织
 
-#### Scenario: 配置角色数据范围
-- **WHEN** 管理员为非 `admin` 角色提交 `all`、`self`、`org`、`org_and_children` 或 `custom`
-- **THEN** 系统更新该角色的数据范围
-- **AND** 如果数据范围为 `custom`，系统记录角色绑定的组织 ID 列表
-- **AND** 仅本次模式或适用组织关联真实变化时，系统使该角色下用户的旧 token 失效
+#### Scenario: 组织存在角色绑定引用阻止删除
+- **WHEN** 仍有 `org` 或 `org_tree` 角色绑定引用目标组织（不论角色启用状态）
+- **THEN** 组织删除请求 SHALL 返回 `409 ORG_CONFLICT` 并拒绝整次删除，不自动清理绑定或变更作用域
 
-#### Scenario: 查询角色数据范围
-- **WHEN** 管理员查询某个角色的数据范围
-- **THEN** 系统返回角色 ID、数据范围和自定义组织 ID 列表
+#### Scenario: 已删除组织拒绝新建绑定
+- **WHEN** 组织已合法删除后请求新建指向该组织的 `org` 或 `org_tree` 角色绑定
+- **THEN** 系统 SHALL 拒绝整次绑定写入，不留下孤立绑定或提升版本
 
-#### Scenario: 超级管理员数据范围受保护
-- **WHEN** 管理员尝试修改编码为 `admin` 的角色数据范围
-- **THEN** 系统拒绝操作
-- **AND** `admin` 角色固定拥有全部数据权限
-
-#### Scenario: 拒绝空custom和原始零ID
-- **WHEN** 角色配置custom但组织列表为空，或原始列表含0/不存在组织
-- **THEN** 系统 SHALL 拒绝且保持范围、关联与版本不变
-
-#### Scenario: 拒绝非custom的不适用列表
-- **WHEN** 配置all/self/org/org_and_children且organization_ids非空，包括仅含0
-- **THEN** 系统 SHALL 在过滤前整次拒绝，不静默忽略列表
-
-#### Scenario: 停用普通角色可配置
-- **WHEN** 普通角色处于停用状态，管理员拥有对应配置权限且输入满足全部前提
-- **THEN** 系统 SHALL 允许合法配置，不把配置成功当成当前有效授权
-
-#### Scenario: 两个入口离开custom均清理
-- **WHEN** 普通UpdateRole或专用数据范围入口从custom成功切换到all/self/org/org_and_children
-- **THEN** 系统 SHALL 在同一事务更新范围并清空该角色旧role_data_scopes，按现行触发规则处理用户版本
-
-#### Scenario: custom先提交阻止组织删除
-- **WHEN** 仍有普通角色当前custom配置引用组织，包括角色停用或没有成员的情况
-- **THEN** 系统 SHALL 拒绝组织删除，不自动清空custom或降级/扩大范围
-
-#### Scenario: 组织先删除则custom拒绝
-- **WHEN** 组织已合法删除后请求新建指向该组织的custom配置
-- **THEN** 系统 SHALL 拒绝整次配置，不留下范围或关联部分状态
-
-#### Scenario: 等价数据范围配置
-- **WHEN** 模式与去重后的适用组织集合均相同且不存在必须清理的派生关系
-- **THEN** 系统 SHALL 成功且不提升角色用户版本
-
-#### Scenario: 相同字段但需清理旧custom关联
-- **WHEN** 非custom模式字段同值，但仍有依生命周期必须移除的旧custom关系
-- **THEN** 系统 SHALL 视为真实配置变化并原子清理与处理版本，不以DTO同值跳过
+#### Scenario: 全局无死锁事务加锁顺序
+- **WHEN** 角色修改、角色删除、用户角色绑定写入与组织删除/移动并发执行
+- **THEN** 写事务 SHALL 遵循统一的加锁顺序（`organizations` → `user_access_versions` → `users` → 升序 `roles` → `user_role_bindings FOR UPDATE`），避免锁反转死锁并在并发漂移时受控返回冲突
 
 ### Requirement: 超级管理员兜底初始化
 系统 SHALL 在启动时保证新 RBAC 体系中存在启用的超级管理员。
@@ -188,26 +172,26 @@ custom SHALL 至少包含一个合法存在组织；原始非法ID不得被过�
 #### Scenario: admin 角色不存在
 - **WHEN** 服务启动并完成数据库迁移
 - **AND** `roles.code = admin` 不存在
-- **THEN** 系统自动创建启用状态的 admin 角色
+- **THEN** 系统自动创建启用状态且 `scope_level = global` 的 `admin` 角色模板
 
 #### Scenario: 已存在启用超级管理员
-- **WHEN** 服务启动时已经存在启用用户绑定到 `roles.code = admin`
+- **WHEN** 服务启动时已经存在启用且未软删除的用户在 `user_role_bindings` 中持有启用 `roles.code = admin` 的 `(scope_type = global, organization_id = 0)` 绑定
 - **THEN** 系统不创建新的超级管理员
 - **AND** 系统不重置现有超级管理员密码
 
 #### Scenario: 没有启用超级管理员
-- **WHEN** 服务启动时不存在启用用户绑定到 `roles.code = admin`
+- **WHEN** 服务启动时不存在上述启用超级管理员全局绑定
 - **THEN** 系统使用配置中的管理员用户名、邮箱、昵称和环境变量中的密码创建超级管理员用户
-- **AND** 系统通过 `user_roles` 将该用户绑定到 admin 角色
+- **AND** 系统在 `user_role_bindings` 中为该用户写入 `(admin_role_id, scope_type = global, organization_id = 0)` 绑定
 
 #### Scenario: 配置用户名已存在但未绑定 admin 角色
 - **WHEN** 配置中的管理员用户名已经存在
-- **AND** 该用户未绑定 `roles.code = admin`
+- **AND** 该用户未在 `user_role_bindings` 中持有 `roles.code = admin` 的绑定
 - **THEN** 系统拒绝启动，避免误提升普通用户权限
 
 #### Scenario: 管理员身份判断
-- **WHEN** 系统判断用户是否为超级管理员
-- **THEN** 系统只依据 `users -> user_roles -> roles.code = admin`
+- **WHEN** 系统判断用户是否为全局超级管理员
+- **THEN** 系统只依据 `users -> user_role_bindings(scope_type = global, organization_id = 0) -> roles.code = admin`（且角色启用）
 - **AND** 系统不依据 `users.role = admin`
 
 #### Scenario: 启用管理员存在性读取失败
@@ -228,7 +212,7 @@ custom SHALL 至少包含一个合法存在组织；原始非法ID不得被过�
 ### Requirement: 权限 CRUD
 系统 SHALL 允许管理员创建、查询、修改和删除权限记录。
 
-权限ID关联写入与权限删除 SHALL 保持提交时引用合法；成功删除后不得再成功新增指向该已删除Permission实体的role_permissions。普通权限删除可按现行生命周期清理admin引用，但不得改写admin用户身份/固定范围。
+权限ID关联写入与权限删除 SHALL 保持提交时引用合法；成功删除后不得再成功新增指向该已删除Permission实体的role_permissions。普通权限删除可按现行生命周期清理admin引用，但不得改写admin用户身份与全局模板层级。
 
 权限group标签更新 SHALL 区分遗漏、显式空字符串和非空值；遗漏保持，显式空清空。此处group是权限标签而非PermissionGroup资源ID，系统 SHALL 保持现有不可修改权限码及其他校验规则。
 
@@ -299,11 +283,11 @@ custom SHALL 至少包含一个合法存在组织；原始非法ID不得被过�
 - **THEN** 系统 SHALL 先按保护或引用规则拒绝，不以no-op放行
 
 ### Requirement: 用户有效权限码
-系统 SHALL 从用户拥有的角色中推导该用户的有效权限码。
+系统 SHALL 从用户启用的角色绑定中去重推导该用户的有效权限码并集（供路由访问控制与导航上下文使用）。
 
 #### Scenario: 用户拥有角色权限
-- **WHEN** 系统为用户生成登录 token 或授权上下文
-- **THEN** 系统通过用户角色和角色权限关联收集权限码
+- **WHEN** 系统为用户生成访问快照或授权上下文
+- **THEN** 系统通过用户启用的 `user_role_bindings`（按角色去重）和 `role_permissions` 收集权限码并集
 
 #### Scenario: 用户没有权限
 - **WHEN** 用户没有任何可用的角色权限关联
@@ -364,12 +348,12 @@ custom SHALL 至少包含一个合法存在组织；原始非法ID不得被过�
 
 
 ### Requirement: 组织层级范围根依赖失效
-组织结构变化的受影响用户 SHALL 按实际层级范围事实依赖确定：任一适用org_and_children角色及该用户成员范围根所依赖的后代组织集合因移动改变，该用户属于本次依赖集合。另一角色重复或全量授权不得消除该事实依赖；不计算逐用户最终合并有效权限差分。
+组织结构变化的受影响用户 SHALL 按实际 `org_tree` 角色绑定事实依赖确定：仅当持有启用非 `admin` 角色且 `scope_type = org_tree` 的绑定命中本次移动导致后代集合发生变化的祖先根（`changedHierarchyRootIDs`）时，该用户属于本次依赖集合，不再读取 `user_organizations`。`global`、`self` 与单组织 `org` 绑定不因父级移动触发层级失效；另一绑定提供的重复或 `global` 授权不得消除已有 `org_tree` 事实依赖，系统也不计算逐用户最终合并有效权限差分。
 
-#### Scenario: 另一角色授权不豁免层级依赖
-- **WHEN** 用户的一个适用角色/成员根依赖此次改变的层级，即使另一角色提供重复或all授权
-- **THEN** 系统 SHALL 仍按该层级事实依赖处理其版本
+#### Scenario: 另一绑定授权不豁免子树层级依赖
+- **WHEN** 用户的一条启用非 `admin` 的 `org_tree` 绑定命中此次改变后代集合的祖先根，即使另一条绑定提供重复或 `global` 授权
+- **THEN** 系统 SHALL 仍按该 `org_tree` 事实依赖处理其版本
 
-#### Scenario: 成员变化不等于层级边界变化
-- **WHEN** 只有组织成员发生变化而组织层级和读取者配置不变
-- **THEN** 系统 SHALL 沿纯成员差量规则处理实际归属变化用户，不额外失效其他范围数据读取者
+#### Scenario: 成员变化或非子树绑定不触发层级失效
+- **WHEN** 只有组织成员关系（`user_organizations`）发生变化，或用户仅持有 `org`/`self`/`global` 绑定
+- **THEN** 系统 SHALL 沿纯成员差量规则处理实际归属变化用户，不因组织移动额外失效非 `org_tree` 绑定用户或纯人事成员

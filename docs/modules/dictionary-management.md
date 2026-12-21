@@ -14,6 +14,7 @@
 - 修改类型编码时同步更新条目的 `type_code`。
 - 管理端接口支持类型和条目 CRUD、分页和筛选。
 - 公开读取接口只返回启用的字典类型或条目，并按 `sort asc, id asc` 排序。
+- 系统默认 Seed 字典包含 `user_status`、`role_status`、`menu_type`、`api_method`、`binding_scope`（`global`/`self`/`org`/`org_tree`）和 `role_scope_level`（`global`/`scoped`）。
 
 ## 接口入口
 

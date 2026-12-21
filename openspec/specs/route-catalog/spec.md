@@ -96,7 +96,7 @@ Route Descriptor SHALL 仅使用 Public、Authenticated 或 PermissionControlled
 - **AND** `/ping`、`/docs` 和 `/docs/openapi.json` SHALL 作为 App 技术路由注册，不由 API Metadata 创建
 
 #### Scenario: API 元数据首次同步例外
-- **WHEN** 已登录的 `admin` 角色用户调用 `POST /api/admin/apis/sync` 或 `POST /api/admin/apis/sync-permissions`
+- **WHEN** 已登录且持有启用 `admin(global, 0)` 绑定的超级管理员调用 `POST /api/admin/apis/sync` 或 `POST /api/admin/apis/sync-permissions`
 - **AND** 对应 API Metadata 尚未完整存在
 - **THEN** 系统 SHALL 允许请求用于初始化 API Metadata 或权限
 - **AND** 系统 SHALL 仍要求有效登录

@@ -18,9 +18,12 @@
   - Access Token stays in memory only; Refresh Token is HttpOnly Cookie (`X-Admin-Request: 1`, plus unpredictable `X-Refresh-Attempt-ID` for `/api/refresh`).
   - `localStorage` (`admin-workbench.auth.*`) coordinates non-credential events only — never persist tokens, user profiles, or permission lists.
   - Logout failure must preserve pending-logout marker across refreshes and show retry UI; never claim logout succeeded until confirmed.
-- **Module ownership boundaries**:
-  - User-targeted role writes belong to Authorization; organization membership writes belong to Organization. Never simulate per-user updates by overwriting an entire role/org membership list.
-  - Read-only views (e.g., `/authorization-overview`, `/authorization-risks`) must not perform repair writes directly.
+- **Module ownership boundaries & Scoped RBAC UI invariants**:
+  - User-targeted role-binding writes (`PUT /api/admin/users/:id/role-bindings`, `/users/:id/role-bindings`) belong to Authorization; organization membership writes (`PUT /api/admin/users/:id/organizations`) belong to Organization. Never simulate per-user updates by overwriting an entire role/org membership list.
+  - **Protected user detection**: always read `user.protected` from `AdminUser` / `DeletedAdminUser` (never scan `user.role_bindings` for `role_code === 'admin'`, because regional admins do not receive hidden `global` bindings).
+  - **Unmanaged bindings & conflict reloads**: in `UserRoleBindingsForm`, isolate visible `manageable === false` bindings as read-only and never submit them in `bindings[]`; skip fetching `/api/admin/organizations/tree` when lacking `admin.organizations.tree.get`; after a `409 AUTHZ_CONFLICT` reload, if a drafted role switched `scoped -> global` while the draft row still holds a non-`global` scope, NEVER display a false disabled `global` selector — keep the selector enabled with the mismatched scope shown truthfully until the user switches it to `global` (and resets `organization_id` to `0`).
+  - **In-flight async dialog lookups**: hooks like `useRoleDelete` that fetch `/api/admin/roles/:id/bindings` for confirmation dialogs must invalidate their request serial counter before mutations AND on unmount so stale responses cannot overwrite post-error or unmounted state.
+  - Read-only views (e.g., `/authorization-overview`, `/authorization-risks`) must not perform repair writes directly, and `ScopeBand` must render `scope.scope_mode` (`global` | `scoped` | `self`).
 
 ## 3. Radix Portal, CSS Variables & Layout Traps (High-Frequency Regressions)
 

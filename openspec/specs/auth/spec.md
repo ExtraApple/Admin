@@ -156,12 +156,12 @@
 - **AND** 系统 SHALL NOT 通过截断、自动 trim 或 NFKC 归一化使非法输入通过校验；HTTP DTO 缺失密码字段或不足 8 个 Unicode 字符的结构性校验 SHALL 保留 HTTP 400 和 `HTTP_REQUEST_INVALID` 分层（不设 DTO `max`）
 
 #### Scenario: 无启用超管时 SeedAdminUser 校验并升级哈希成本
-- **WHEN** 数据库中尚无启用状态的超级管理员，系统执行 `SeedAdminUser` 创建或恢复配置超级管理员，而 `ADMIN_PASSWORD` 违反共享新设密码策略（含不足 8 字符、超过 72 UTF-8 字节、含空白或控制字符、不足 3 类字符或忽略大小写包含 `admin.username`）
+- **WHEN** 数据库中尚无启用且在 `user_role_bindings` 持有启用 `admin(global, 0)` 绑定的超级管理员，系统执行 `SeedAdminUser` 创建或恢复配置超级管理员，而 `ADMIN_PASSWORD` 违反共享新设密码策略（含不足 8 字符、超过 72 UTF-8 字节、含空白或控制字符、不足 3 类字符或忽略大小写包含 `admin.username`）
 - **THEN** 系统 SHALL 拒绝本次初始化或恢复并返回错误，SHALL NOT 写入或更新用户数据
-- **AND** 当 `ADMIN_PASSWORD` 满足共享策略时，系统 SHALL 使用默认 `cost = 12` 的 bcrypt 哈希落库
+- **AND** 当 `ADMIN_PASSWORD` 满足共享策略时，系统 SHALL 使用默认 `cost = 12` 的 bcrypt 哈希落库并确保其持有 `(admin_role_id, global, 0)` 绑定
 
 #### Scenario: 已有启用超管时 SeedAdminUser 跳过校验
-- **WHEN** 数据库中已存在启用状态的超级管理员，系统启动执行 `SeedAdminUser`
+- **WHEN** 数据库中已存在启用且持有启用 `admin(global, 0)` 绑定的超级管理员，系统启动执行 `SeedAdminUser`
 - **THEN** 系统 SHALL 提前跳过且不校验 `ADMIN_PASSWORD`，SHALL NOT 影响存量部署重启或重写已有密码
 
 #### Scenario: 登录与旧密码校验保持向后兼容

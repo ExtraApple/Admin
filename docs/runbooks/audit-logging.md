@@ -22,7 +22,7 @@
 | `message` | 优先判定：`/api/user/messages*`、`/api/admin/messages*`、`/api/admin/announcements*`、`/api/admin/message-categories*` 的全部请求（含 GET 查询） |
 | `login` | `/api/login` 登录请求 |
 | `data_access` | 其余路径的 GET 查询 |
-| `permission` | `/api/admin/permissions*`、`/api/admin/permission-groups*`、`/api/admin/menus*`、`/api/admin/apis*` 以及角色绑定关系（`/api/admin/roles/*/{permissions,menus,users}`）的写操作 |
+| `permission` | `/api/admin/permissions*`、`/api/admin/permission-groups*`、`/api/admin/menus*`、`/api/admin/apis*`、角色权限／菜单关联（`/api/admin/roles/*/{permissions,menus}`）以及用户角色绑定（`/api/admin/users/*/role-bindings`）的写操作 |
 | `operation` | 其他业务写操作 |
 | `api` | 其他 API 请求 |
 

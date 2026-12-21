@@ -7,6 +7,7 @@
 | Guide | Covers |
 | --- | --- |
 | [Architecture & Naming](./architecture-and-naming.md) | 14 `internal/` modules, thin `internal/app` composition root, Route Descriptor, response envelope, 24-char AST naming limit, GORM `Limit(1).Find` & sanitized logging |
+| [Scoped RBAC & Lock Order](./scoped-rbac-and-locking.md) | `user_role_bindings`, `roles.scope_level`, per-permission `Resolve*Scope`, Scope/Grant Ceiling, canonical InnoDB lock order, audit classification |
 | [Verification Gates](./verification-gates.md) | Mandatory architecture/AST tests, route catalog tests, module tests, real MySQL/Redis/MinIO/RabbitMQ gates, OpenSpec validation |
 
 ## Pre-Development Checklist

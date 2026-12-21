@@ -235,7 +235,7 @@
 - **AND** 路由切换不得自动改写用户已经设置的分组状态
 
 #### Scenario: 静态层级面包屑
-- **WHEN** 用户访问工作台一级页面、详情子页或独立编辑子页（如 `/roles/3/permissions`、`/users/12/roles`、`/organizations/5/move`、`/messages`、`/messages/42`、`/announcements/42/edit`）
+- **WHEN** 用户访问工作台一级页面、详情子页或独立编辑子页（如 `/roles/3/permissions`、`/users/12/role-bindings`、`/organizations/5/move`、`/messages`、`/messages/42`、`/announcements/42/edit`）
 - **THEN** 顶栏 Breadcrumb SHALL 按路由静态生成完整层级路径，详情与编辑子页携带 `#ID`（如 `工作台 / 角色管理 / 角色详情 #3 / 编辑权限`、`工作台 / 消息中心 / 我的通知`、`工作台 / 消息中心 / 我的通知 / #42`、`工作台 / 消息中心 / 公告管理 / 公告详情 #42 / 编辑公告`），不等待异步实体名称回填而跳变
 - **AND** 中间父级层级 SHALL 可点击返回对应列表或详情页，并遵守当前页面的未保存修改保护
 
@@ -409,11 +409,12 @@
 - **AND** 状态 SHALL 同时使用文字、语义颜色和可访问名称
 
 ### Requirement: 角色分页列表和独立授权剖面
-角色列表 SHALL 使用真实分页查询；角色详情 SHALL 以独立可直达页面并列呈现角色身份／状态、权限及稳定权限码、完整已分配菜单和数据范围，而不是复用样稿左侧角色选择列。
+角色列表 SHALL 使用真实分页查询并展示角色模板层级（`scope_level`：`全局模板` / `作用域模板`）；角色详情 SHALL 以独立可直达页面呈现角色身份／状态／模板层级、「权限」与「已分配菜单」2 个可编辑维度，以及由 `GET /api/admin/roles/:id/bindings` 驱动的只读「当前角色绑定」区，而不是复用样稿左侧角色选择列，也不再提供独立数据范围配置页。
 
 #### Scenario: 浏览角色列表与详情
 - **WHEN** 有查看权限的管理员翻页并选中角色，或直接打开该角色地址
-- **THEN** 页面 SHALL 显示服务端分页结果及该角色真实详情，各授权维度默认只读，并分别提供有权限时的编辑入口
+- **THEN** 页面 SHALL 显示服务端分页结果及该角色真实详情（含 `scope_level`），「权限」与「已分配菜单」默认只读并在有权限时提供独立编辑入口
+- **AND** 当管理员具备 `admin.roles.id.bindings.get` 权限时，详情页 SHALL 展示按操作者范围裁剪的只读「当前角色绑定」列表、可见绑定数/用户数及 `has_unmanaged_bindings` 范围外提示
 
 #### Scenario: 检视菜单配置风险
 - **WHEN** 一个角色已分配菜单缺少该角色自身的必需权限码，或已分配菜单处于停用状态
@@ -422,20 +423,15 @@
 
 #### Scenario: 受保护的管理员角色
 - **WHEN** 查看编码为 `admin` 的受保护角色
-- **THEN** 页面 SHALL 允许按权限查看资料，但 SHALL 不提供可执行的权限、菜单或数据范围修改动作，并解释受保护原因
+- **THEN** 页面 SHALL 允许按权限查看资料与当前绑定，但 SHALL 不提供可执行的权限或菜单修改动作，并解释受保护原因
 
-### Requirement: 角色三个授权维度独立编辑
-权限、已分配菜单和数据范围 SHALL 分别在独立可直达的编辑页修改和保存；工作台 SHALL NOT 提供暗示三项可原子提交的统一保存按钮。
+### Requirement: 角色两个授权维度独立编辑
+权限（`/roles/:id/permissions`）和已分配菜单（`/roles/:id/menus`）SHALL 分别在独立可直达的编辑页修改和保存；工作台 SHALL NOT 提供角色级静态数据范围编辑页或暗示多项可原子提交的统一保存按钮。
 
 #### Scenario: 编辑权限或菜单
 - **WHEN** 管理员进入某角色的权限或菜单编辑页
 - **THEN** 页面 SHALL 根据该维度的真实已分配项预选，展示可识别的权限码或菜单状态
 - **AND** 勾选菜单 SHALL NOT 被描述为自动授予该菜单要求的权限
-
-#### Scenario: 编辑自定义数据范围
-- **WHEN** 管理员选择自定义数据范围并勾选组织树的一个上级单位
-- **THEN** 页面 SHALL 持续展示明确选中的单位，且上级勾选 SHALL 仅选中该单位，不隐含勾选其下级
-- **AND** 范围外仅用于定位的祖先节点 SHALL NOT 成为可选择的授权目标；“本组织及下级”规则仍按其服务端含义展示
 
 #### Scenario: 确认单项授权变更
 - **WHEN** 管理员在其中一个角色授权编辑页保存修改
@@ -451,15 +447,15 @@
 工作台 SHALL 在角色管理模块提供独立的新建角色页面（`/roles/new`）以及受权限控制的删除角色交互，并保护 `admin` 角色不可删除。
 
 #### Scenario: 新建角色
-- **WHEN** 具有 `admin.roles.post` 权限的管理员从角色列表进入 `/roles/new` 并填写名称、编码、可选描述、排序（默认 `0`）、状态（显式默认 `1` 启用）与数据范围（默认 `self`，可选 `self` / `org` / `org_and_children` / `all`）后提交
-- **THEN** 页面 SHALL 向 `POST /api/admin/roles` 提交表单，并明确说明自定义组织数据范围（`custom`）需在创建后前往角色详情页「编辑数据范围」配置
+- **WHEN** 具有 `admin.roles.post` 权限的管理员从角色列表进入 `/roles/new` 并填写名称、编码、可选描述、排序（默认 `0`）、状态（显式默认 `1` 启用）与模板层级 `scope_level`（默认 `scoped` 作用域模板，可选 `global` 全局模板）后提交
+- **THEN** 页面 SHALL 向 `POST /api/admin/roles` 提交表单，并说明具体作用域绑定需在用户详情页「编辑角色绑定」按用户配置
 - **AND** 创建成功后，具备 `admin.roles.id.get` 权限时 SHALL 跳转到新建角色详情页并提示已创建，否则返回 `/roles`
 - **AND** 提交失败（如名称/编码冲突 `409 AUTHZ_CONFLICT` 或校验失败）时 SHALL 停留当前页保留输入并展示本地化错误
 
 #### Scenario: 在角色列表或详情页删除角色
 - **WHEN** 具有 `admin.roles.id.delete` 权限的管理员在角色列表行操作菜单（含窄屏卡片）或角色详情页选择删除一个非 `admin` 角色
-- **THEN** 页面 SHALL 打开二次确认弹窗；若管理员同时具备 `admin.roles.id.users.get` 权限，SHALL 实时读取并展示该角色当前绑定用户数（读取失败时明确提示无法核对人数，不得伪报为 0）
-- **AND** 确认弹窗 SHALL 说明删除将级联解除该角色的用户、权限、菜单和数据范围关联，并使关联用户旧会话在后续请求失效且不可撤销
+- **THEN** 页面 SHALL 打开二次确认弹窗；若管理员同时具备 `admin.roles.id.bindings.get` 权限，SHALL 实时调用 `GET /api/admin/roles/:id/bindings` 并展示该角色当前可见绑定数、绑定用户数及 `has_unmanaged_bindings` 提示（读取失败时明确提示无法核对绑定数，不得伪报为 0）
+- **AND** 确认弹窗 SHALL 说明删除将级联解除该角色的绑定、权限与菜单关联，并使关联用户旧会话在后续请求失效且不可撤销
 - **AND** 确认后 SHALL 调用 `DELETE /api/admin/roles/:id`；详情页删除成功后跳回 `/roles`，列表页删除成功后刷新列表并在当前页删空且 `page > 1` 时自动回退上一页
 
 #### Scenario: 受保护的 admin 角色不可删除
@@ -467,7 +463,7 @@
 - **THEN** 页面 SHALL 标明受保护，SHALL NOT 提供可执行的角色删除动作
 
 ### Requirement: 用户列表显示范围内的真实归属
-用户列表 SHALL 按服务端用户名／昵称关键词和状态筛选并分页；角色栏 SHALL 使用真实多角色关系，组织栏 SHALL 只陈述当前操作者可见的组织归属，不得以旧 `users.role` 字段代替授权事实。
+用户列表 SHALL 按服务端用户名／昵称关键词和状态筛选并分页；角色绑定栏 SHALL 展示服务端裁剪后的 `role_bindings`（角色名、作用域与组织名）及 `has_unmanaged_role_bindings` 提示，组织栏 SHALL 只陈述当前操作者可见的人事组织归属，不得以旧 `users.role` 字段代替授权事实。
 
 #### Scenario: 搜索、筛选与翻页
 - **WHEN** 管理员设置关键词或状态并翻页
@@ -477,22 +473,23 @@
 - **WHEN** 当前筛选结果为空
 - **THEN** 页面 SHALL 显示明确空态和调整搜索／筛选的提示，不展示样稿用户或过期列表
 
-#### Scenario: 用户拥有多个角色及范围外组织
-- **WHEN** 一位用户有多个真实角色，且返回的 `has_unmanaged_organizations` 为 true
-- **THEN** 列表和详情 SHALL 呈现所有返回的角色、范围内可见的组织，并明确提示还存在不可见的其他组织归属
-- **AND** 页面 SHALL NOT 将 `organizations[]` 的可见子集宣称为该用户全部组织，或把不可见关系当作未分配
+#### Scenario: 用户拥有多条角色绑定及范围外归属
+- **WHEN** 一位用户持有可见 `role_bindings` 且返回的 `has_unmanaged_role_bindings` 或 `has_unmanaged_organizations` 为 `true`
+- **THEN** 列表和详情 SHALL 呈现可见角色绑定、范围内可见的组织，并明确提示还存在不可管辖或范围外的角色绑定／组织归属
+- **AND** 页面 SHALL NOT 将可见子集宣称为该用户的全部角色绑定或全部组织，或把不可见关系当作未分配
 
 #### Scenario: 窄屏查看用户
 - **WHEN** 管理员在窄屏查看同一用户列表
-- **THEN** 页面 SHALL 用可读的用户卡片呈现身份、角色、可见组织、状态和获准操作，保留搜索、筛选、分页与受保护提示，且不因表格宽度产生页面横向溢出
+- **THEN** 页面 SHALL 用可读的用户卡片呈现身份、角色绑定、可见组织、状态和获准操作，保留搜索、筛选、分页与受保护提示，且不因表格宽度产生页面横向溢出
 
 ### Requirement: 用户详情与逐人归属维护
-用户详情 SHALL 展示真实身份、状态、多个角色及范围内组织，并为角色与组织提供各自独立的编辑页。写入 SHALL 只修改目标用户相应维度的可管理归属，绝不通过按角色或组织的整组成员覆盖接口模拟逐人修改。
+用户详情 SHALL 展示真实身份、状态、可见 `role_bindings` 及范围内人事组织，并提供独立的逐人角色绑定编辑页（`/users/:id/role-bindings`，受 `admin.users.id.get`、`admin.users.id.role-bindings.put` 与 `admin.roles.get` 权限门禁）与逐人组织归属编辑页（`/users/:id/organizations`）。写入 SHALL 只修改目标用户相应维度的可管辖关系，绝不通过整组成员覆盖接口模拟逐人修改。
 
-#### Scenario: 打开用户详情与编辑角色
-- **WHEN** 管理员从列表或用户详情地址打开某个可管理用户并编辑角色
-- **THEN** 页面 SHALL 按真实角色 ID 预选，不允许增删受保护的 `admin` 角色，并独立提交该用户的角色选择与读取时的 `access_version`
-- **AND** 修改 SHALL 不覆盖其他用户的角色或该用户的组织归属
+#### Scenario: 打开用户详情与编辑角色绑定
+- **WHEN** 管理员进入可管理用户的 `/users/:id/role-bindings` 页面编辑角色绑定
+- **THEN** 页面 SHALL 按 `manageable = true` 的既有绑定初始化可编辑行，将可见的 `manageable = false` 绑定展示在只读区，并在 `has_unmanaged_role_bindings` 为 `true` 时说明范围外或不可管辖绑定将原样保留
+- **AND** 可选角色仅列出非 `admin` 角色；选择 `global` 角色模板时 SHALL 自动锁定作用域为 `global` 且清空组织；选择 `scoped` 角色模板时 SHALL 允许选择 `global`、`self`、`org` 或 `org_tree`；选择 `org`/`org_tree` 时仅允许选择 `manageable = true` 的组织节点（若无 `admin.organizations.tree.get` 权限则仍允许编辑 `global`/`self` 并禁用组织选择）
+- **AND** 提交 SHALL 携带规范化去重后的可管辖 `bindings` 数组与读取时的 `expected_access_version` 调用 `PUT /api/admin/users/:id/role-bindings`，支持提交空数组以清空可管辖绑定而不影响范围外绑定
 
 #### Scenario: 编辑组织归属且有隐藏归属
 - **WHEN** 管理员编辑具有范围外现有组织关系的可管理用户
@@ -500,24 +497,24 @@
 - **AND** 提交 SHALL 携带该用户的可管理组织集合与读取时的 `access_version`，不以可见集合冒充全部关系
 
 #### Scenario: 分别保存归属并确认影响
-- **WHEN** 管理员保存一位用户的角色或组织修改
-- **THEN** 页面 SHALL 说明本次只修改当前维度且目标用户旧会话将在后续请求失效，经确认后才向真实逐人接口提交
+- **WHEN** 管理员保存一位用户的角色绑定或组织修改
+- **THEN** 页面 SHALL 在提交前展示增删差异确认弹窗，说明本次只修改当前维度且目标用户旧会话将在后续请求失效，经确认后才向真实逐人接口提交
 - **AND** 只有当前提交成功才显示已保存；随后修改另一维度 SHALL 以新读取或成功响应的授权版本为准
 
 #### Scenario: 并发冲突
-- **WHEN** 逐人归属提交因 `access_version` 已过期而返回 409
-- **THEN** 页面 SHALL 保留未提交选择、明确告知资料已经变化并要求重新读取与核对最新归属后再提交
+- **WHEN** 逐人角色绑定或组织归属提交因 `expected_access_version` 已过期而返回 409
+- **THEN** 页面 SHALL 保留未提交草稿、明确告知资料已经变化并要求重新读取与核对最新归属后再提交
 - **AND** 页面 SHALL NOT 自动覆盖另一管理员的更改或显示保存成功
 
 #### Scenario: 查看受保护用户
-- **WHEN** 用户为操作者本人或具有 `admin` 角色
-- **THEN** 管理员在获准范围内 SHALL 可查看其资料，但 SHALL 不提供可执行的角色／组织归属、状态、下线或删除操作，并标明受保护原因
+- **WHEN** 用户为操作者本人，或服务端返回 `user.protected = true`（关联现存 `admin` 绑定，即使区域管理员看不到该绑定本身）
+- **THEN** 管理员在获准范围内 SHALL 可查看其资料，但 SHALL 不提供可执行的角色绑定／组织归属、状态、下线或删除操作，并标明受保护原因
 
 ### Requirement: 用户管理动作与快捷浮层
 工作台 SHALL 使用现有单用户操作完成启用／停用、强制下线和删除；状态、确认及操作结果 SHALL 以真实服务器响应为准。`/users` 列表页在管理员具备 `admin.deleted-users.get` 权限时 SHALL 提供进入 `/users/deleted` 的「已删除用户」入口。
 
 #### Scenario: 确认用户管理动作
-- **WHEN** 管理员对非本人、非 `admin` 角色的可管理用户选择切换状态、强制下线或删除
+- **WHEN** 管理员对非本人、非受保护（`protected = false`）的可管理用户选择切换状态、强制下线或删除
 - **THEN** 页面 SHALL 说明对象与动作影响，确认后才提交实际操作，成功后更新显示的用户状态或列表
 - **AND** 强制下线 SHALL 不被展示为资料或状态变化，软删除 SHALL 不被展示为仅将用户停用，且软删除确认文案 SHALL 准确说明账号将移入已删除用户回收站、在恢复或彻底注销前仍保留用户名与邮箱占用并立即使旧会话与待验证邮箱失效
 
@@ -541,33 +538,33 @@
 - **WHEN** 具有 `admin.users.post` 权限的管理员从用户列表进入 `/users/new` 并提交用户名、邮箱、符合共享规则的密码（及一致的确认密码）、可选昵称与启用状态（默认 `1`）
 - **THEN** 页面 SHALL 在本地完成共享新密码预检（含对照目标用户名校验）与两次密码一致校验后调用 `POST /api/admin/users`，不发送多余的角色或组织字段
 - **AND** 当密码不足 8 个 Unicode 字符、超过 72 个 UTF-8 字节、包含空白或控制字符、不足 3 类字符或忽略大小写包含目标用户名时，页面 SHALL 在提交前本地拦截并展示对应中文提示，不发起写请求
-- **AND** 创建成功后，具备 `admin.users.id.get` 权限时 SHALL 跳转到新建用户详情页并展示成功提示以便继续分配角色与组织，否则返回 `/users`
-- **AND** 当服务端返回字段错误（如 `password / IDENTITY_PASSWORD_INVALID`）、冲突（`409 IDENTITY_CONFLICT`）或非全量范围拒绝（`403 IDENTITY_PERMISSION_DENIED`）时，页面 SHALL 停留当前页保留草稿并展示集中本地化错误
+- **AND** 创建成功后，具备 `admin.users.id.get` 权限时 SHALL 跳转到新建用户详情页并展示成功提示以便继续分配角色绑定与组织归属，否则返回 `/users`
+- **AND** 当服务端返回字段错误（如 `password / IDENTITY_PASSWORD_INVALID`）、冲突（`409 IDENTITY_CONFLICT`）或非全局范围拒绝（`403 IDENTITY_PERMISSION_DENIED`）时，页面 SHALL 停留当前页保留草稿并展示集中本地化错误
 
 ### Requirement: 已软删除用户回收站（恢复与彻底注销）
-工作台 SHALL 在用户管理模块提供受 `admin.deleted-users.get` 权限控制的独立静态子路由 `/users/deleted`（面包屑「工作台 / 用户管理 / 已删除用户」，归属用户管理模块页签），对接 `GET /api/admin/deleted-users`、`POST /api/admin/users/:id/restore` 与 `POST /api/admin/users/:id/anonymize`，为全量数据范围管理员提供已软删除用户的检索、恢复与高风险受控匿名化（彻底注销）闭环。
+工作台 SHALL 在用户管理模块提供受 `admin.deleted-users.get` 权限控制的独立静态子路由 `/users/deleted`（面包屑「工作台 / 用户管理 / 已删除用户」，归属用户管理模块页签），对接 `GET /api/admin/deleted-users`、`POST /api/admin/users/:id/restore` 与 `POST /api/admin/users/:id/anonymize`，为对对应权限码具备全局作用域（`scope.All`）的管理员提供已软删除用户的检索、恢复与高风险受控匿名化（彻底注销）闭环。
 
 #### Scenario: 浏览与搜索已软删除用户列表
 - **WHEN** 具备 `admin.deleted-users.get` 权限的管理员从 `/users` 列表进入或直达 `/users/deleted`，并输入关键词或切换分页
 - **THEN** 页面 SHALL 通过 URL 查询参数同步 `keyword`、`page`、`size` 并向 `GET /api/admin/deleted-users` 请求真实分页结果
-- **AND** 桌面视口 SHALL 以表格、窄屏视口（含 375px / 850px）SHALL 以卡片展示用户名、昵称、邮箱、删除时间、保留角色/组织摘要及受保护标识，不产生页面级横向溢出
-- **AND** 若服务端因非全量数据范围返回 `403 IDENTITY_PERMISSION_DENIED`，页面 SHALL 明确提示该视图仅限全量数据范围管理员访问，不得伪报为空列表
+- **AND** 桌面视口 SHALL 以表格、窄屏视口（含 375px / 850px）SHALL 以卡片展示用户名、昵称、邮箱、删除时间、保留角色绑定/组织摘要及受保护标识，不产生页面级横向溢出
+- **AND** 若服务端因非全局作用域返回 `403 IDENTITY_PERMISSION_DENIED`，页面 SHALL 明确提示该视图仅限全局范围管理员访问，不得伪报为空列表
 
 #### Scenario: 确认恢复软删除用户
 - **WHEN** 具备 `admin.users.id.restore.post` 权限的管理员在 `/users/deleted` 对非保护的已软删除用户点击「恢复用户」
-- **THEN** 页面 SHALL 打开确认弹窗，说明恢复后用户将回到正常用户列表、删除前登录会话与邮箱验证链接仍保持失效、且软删期间已清理的角色或组织归属不会自动恢复
+- **THEN** 页面 SHALL 打开确认弹窗，说明恢复后用户将回到正常用户列表、删除前登录会话与邮箱验证链接仍保持失效、且软删期间已清理的角色绑定或组织归属不会自动恢复
 - **AND** 确认后 SHALL 调用 `POST /api/admin/users/:id/restore`；成功后刷新列表（尾页删空且 `page > 1` 时回退上一页），并在具备 `admin.users.id.get` 权限时提供前往已恢复用户详情的反馈入口
 - **AND** 失败（如 `409 IDENTITY_CONFLICT` 或 `403 IDENTITY_PERMISSION_DENIED`）时 SHALL 展示本地化错误且不显示成功提示
 
 #### Scenario: 手输用户名二次确认彻底注销（受控匿名化）
 - **WHEN** 具备 `admin.users.id.anonymize.post` 权限的管理员在 `/users/deleted` 对非保护的已软删除用户点击「彻底注销」
-- **THEN** 页面 SHALL 打开高风险二次确认弹窗，明确说明该操作不可撤销：将改写用户名与邮箱并立即释放原用户名与邮箱、清除密码/昵称/待验证邮箱/可信自定义头像以及全部角色与组织归属，同时保留用户 ID 墓碑以维持历史审计日志、文件与消息引用完整（且不改写历史审计日志）
+- **THEN** 页面 SHALL 打开高风险二次确认弹窗，明确说明该操作不可撤销：将改写用户名与邮箱并立即释放原用户名与邮箱、清除密码/昵称/待验证邮箱/可信自定义头像以及全部角色绑定与组织归属，同时保留用户 ID 墓碑以维持历史审计日志、文件与消息引用完整（且不改写历史审计日志）
 - **AND** 提交按钮 SHALL 在管理员手动输入与目标当前 `username` 精确一致的确认文本前保持禁用
 - **AND** 确认后 SHALL 调用 `POST /api/admin/users/:id/anonymize` 并携带 `{ confirm_username }`；成功后刷新列表并在当前页清空且 `page > 1` 时回退上一页
 - **AND** 若服务端返回 `422`（确认用户名不匹配）、`409`（状态已变化）或 `403`，页面 SHALL 保留错误反馈且不得假报成功
 
 #### Scenario: 受保护的已软删除用户不提供恢复或彻底注销按钮
-- **WHEN** 回收站列表中某条记录标记为 `protected = true`（关联 `admin` 角色）
+- **WHEN** 回收站列表中某条记录标记为 `protected = true`（持有现存 `admin` 角色绑定）
 - **THEN** 页面 SHALL 标明受保护身份并说明由系统初始化规则托管，SHALL NOT 提供可执行的「恢复用户」或「彻底注销」动作
 
 ### Requirement: 组织树、详情和层级调整
@@ -621,7 +618,7 @@
 - **WHEN** 具有 `admin.organizations.id.delete` 权限的管理员在 `manageable: true` 的组织详情页查看删除区
 - **THEN** 若已加载组织树显示该节点仍存在可见下级子组织，页面 SHALL 前置阻止删除并明确说明需先调整或删除下级组织
 - **AND** 若无可见下级子组织，点击删除 SHALL 打开二次确认弹窗，说明将解除该组织成员绑定、使受影响成员旧会话失效且删除不可在界面撤销
-- **AND** 确认后调用 `DELETE /api/admin/organizations/:id`，成功后跳回 `/organizations`；若服务端因角色自定义数据范围引用、受保护/范围外成员或并发子组织拒绝删除，SHALL 留在详情页并展示本地化错误提示
+- **AND** 确认后调用 `DELETE /api/admin/organizations/:id`，成功后跳回 `/organizations`；若服务端因角色绑定引用、受保护/范围外成员或并发子组织拒绝删除，SHALL 留在详情页并展示本地化错误提示
 
 ### Requirement: 编辑离开确认与一致的失败呈现
 工作台 SHALL 对角色授权、用户归属、组织移动、个人资料编辑，以及角色、用户、组织新建表单中的真实未保存修改提供离开确认，并复用 `standardize-api-response-contract` 所定义的集中 API Client、稳定错误码本地化、字段错误和原生响应路径；本能力 SHALL NOT 另立信封或错误码契约。个人资料页的密码草稿 SHALL 遵循敏感输入清理规则，不改变取消离开必须保留草稿的保证。
@@ -674,16 +671,16 @@
 - **AND** 页面遵守已有无管理入口或可用模块导航行为
 
 ### Requirement: 只读范围带
-授权总览 SHALL 以只读范围带表达当前操作者的真实数据范围。
+授权总览 SHALL 以只读范围带表达当前操作者在 `admin.authorization.overview.get` 权限码下求得的真实作用域模式（`scope.scope_mode`）与可见组织数量（`scope.organization_count`）。
 
-#### Scenario: 显示全部组织范围
-- **WHEN** 当前操作者的数据范围为 `all`
-- **THEN** 页面显示“全部组织”范围说明
+#### Scenario: 显示全局范围
+- **WHEN** 授权总览返回的 `scope.scope_mode` 为 `global`
+- **THEN** 页面高亮显示“全局范围”说明与可见组织数量
 - **AND** 页面不提供临时切换或收窄授权范围的控件
 
-#### Scenario: 显示受限范围
-- **WHEN** 当前操作者的数据范围不是 `all`
-- **THEN** 页面显示稳定数据范围类型和可见组织数量
+#### Scenario: 显示受限组织范围或仅本人范围
+- **WHEN** 授权总览返回的 `scope.scope_mode` 为 `scoped` 或 `self`
+- **THEN** 页面分别显示“受限组织范围”或“仅本人范围”及可见组织数量
 - **AND** 页面不得把范围带描述为最终有效权限清单或临时筛选器
 
 ### Requirement: 风险优先和只读跳转
@@ -1177,11 +1174,11 @@
 #### Scenario: 详情页全状态复核、生命周期动作与精确撤销权限门控
 - **WHEN** 管理员访问 `/announcements/:id` 查看任意状态（含 `expired` 与 `revoked`）的公告详情
 - **THEN** 页面 SHALL 展示完整正文、动态受众规则清单、同 `logical_id` 兄弟副本快速切换入口，并通过 `GET /api/admin/announcements/:id/images/:image_id` 的鉴权 Blob ObjectURL 展示附件画廊与键盘可操作灯箱（卸载或切换时回收 ObjectURL）
-- **AND** 生命周期操作栏 SHALL 按当前状态与权限严格控制：`draft` 显示编辑、发布与删除草稿（`AlertDialog` 确认）；`scheduled` 显示编辑、立即发布（显式传 `immediate: true` 并确认）与退回草稿；未过期 `published` 显示编辑，且仅当同时具备 `admin.messages.revoke.all` 与「超管范围或当前用户为发布者本人」时展示撤销按钮，点击撤销须经 `AlertDialog` 二次确认；`expired`/`revoked` 为只读终态
+- **AND** 生命周期操作栏 SHALL 按当前状态与权限严格控制：`draft` 显示编辑、发布与删除草稿（`AlertDialog` 确认）；`scheduled` 显示编辑、立即发布（显式传 `immediate: true` 并确认）与退回草稿；未过期 `published` 显示编辑，且仅当同时具备 `admin.messages.revoke.all` 与「全量范围（`all_organizations`）或当前用户为发布者本人」时展示撤销按钮，点击撤销须经 `AlertDialog` 二次确认；`expired`/`revoked` 为只读终态
 
 #### Scenario: 编辑已有公告从清洗 HTML 还原 Markdown 并提交更新
 - **WHEN** 管理员从可编辑态公告进入 `/announcements/:id/edit`
-- **THEN** 页面 SHALL 在客户端将后端返回的清洗 HTML 转换为可读 Markdown 回填编辑器并以还原结果为未保存脏检查基线，受众编辑限定在当前副本所属组织内（全员副本由超管保留 `all_users: true` 或切为本组织／角色受众）
+- **THEN** 页面 SHALL 在客户端将后端返回的清洗 HTML 转换为可读 Markdown 回填编辑器并以还原结果为未保存脏检查基线，受众编辑限定在当前副本所属组织内（全员副本由具备 `all_organizations`（`scope.All`）的管理员保留 `all_users: true` 或切为本组织／角色受众）
 - **AND** 提交保存后 SHALL 调用 `PUT /api/admin/announcements/:id` 并处理 `409 MSG_STATE_CONFLICT` 并发状态变更提示
 
 ### Requirement: 管理端消息分类管理页面

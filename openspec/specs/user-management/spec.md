@@ -404,57 +404,58 @@
 - **AND** 系统返回该用户可访问的启用菜单树
 
 ### Requirement: 管理员用户列表
-系统 SHALL 允许管理员通过 `GET /api/admin/users?page=&size=&keyword=&status=` 在其数据范围内分页查询脱敏用户；每项 SHALL 返回从实际关系读取的 `roles[]`（角色 ID、编码、名称）、当前操作者可管理的 `organizations[]`（组织 ID、名称）和 `has_unmanaged_organizations`，不得以旧 `users.role` 字段推断用户的角色归属。组织数组为空而标志为 true 时，不得将其解释为用户无组织归属。
+系统 SHALL 允许管理员通过 `GET /api/admin/users?page=&size=&keyword=&status=` 在其对 `admin.users.get` 权限码求得的用户数据范围内分页查询脱敏用户；每项 SHALL 返回按操作者只读范围裁剪的真实 `role_bindings[]`（每项包含 `role_id`、`role_code`、`role_name`、`role_status`、`role_scope_level`、`scope_type`、`organization_id`、`organization_name` 与 `manageable`）、`has_unmanaged_role_bindings`、当前操作者可管理的 `organizations[]`（组织 ID、名称）、`has_unmanaged_organizations` 及 `protected`（受保护身份标志，不受绑定可见性过滤影响），不得以旧 `users.role` 字段推断用户的角色绑定。`role_bindings[]` 或 `organizations[]` 为空而对应 `has_unmanaged_*` 为 `true` 时，不得将其解释为用户无绑定或无归属。
 
 #### Scenario: 管理员查询用户列表
 - **WHEN** 管理员调用 `GET /api/admin/users`
-- **THEN** 系统返回数据范围内分页后的脱敏用户列表，每项附有真实的角色数组、可管理组织数组和范围外组织归属标志
+- **THEN** 系统按 `admin.users.get` 权限码求解用户数据范围并返回分页后的脱敏用户列表，每项附有可见 `role_bindings[]`、`has_unmanaged_role_bindings`、可管理 `organizations[]`、`has_unmanaged_organizations` 与 `protected`
 - **AND** 响应包含与筛选结果一致的总数、页码和每页数量
 
 #### Scenario: 按用户名昵称和状态筛选
 - **WHEN** 管理员提交 `keyword` 和 `status` 并指定页码及每页数量
-- **THEN** 系统在操作者的数据范围内按用户名或昵称及状态筛选后分页，`total` 表示筛选后符合条件的用户数
+- **THEN** 系统在操作者对 `admin.users.get` 的用户数据范围内按用户名或昵称及状态筛选后分页，`total` 表示筛选后符合条件的用户数
 - **AND** 系统 SHALL NOT 返回范围外用户
 
-#### Scenario: 返回真实多角色和组织归属
-- **WHEN** 用户拥有多个角色，且同时属于可管理组织和范围外组织
-- **THEN** 对该用户的列表项，系统返回每个实际角色的 ID、编码与名称，只列出可管理组织的 ID 和名称，并设置 `has_unmanaged_organizations = true`
-- **AND** 系统 SHALL NOT 将范围外组织的标识或名称泄露到 `organizations[]`
+#### Scenario: 返回可见角色绑定、范围外标志与组织归属
+- **WHEN** 用户持有多个作用域角色绑定（含操作者范围外或超出操作者委派上限的绑定），且同时属于可管理组织和范围外组织
+- **THEN** 对该用户的列表项，系统仅在 `role_bindings[]` 中返回当前操作者只读范围内可见的绑定及逐项 `manageable` 标志、设置 `has_unmanaged_role_bindings = true`，并在 `organizations[]` 中只列出可管理组织且设置 `has_unmanaged_organizations = true`
+- **AND** 系统 SHALL NOT 将范围外绑定或范围外组织的标识与名称泄露到响应中
 
 #### Scenario: 无匹配用户
 - **WHEN** 指定筛选条件在操作者的数据范围内没有匹配的用户
 - **THEN** 系统返回空用户列表和 `total = 0`
 
 ### Requirement: 管理员按 ID 查询用户详情
-系统 SHALL 提供受 `admin.users.id.get` 权限码保护的 `GET /api/admin/users/:id`；对数据范围内的用户返回脱敏资料、真实 `roles[]`、当前操作者可管理的 `organizations[]`、`has_unmanaged_organizations` 和该用户当前的 `access_version`，以支持安全的逐人编辑。
+系统 SHALL 提供受 `admin.users.id.get` 权限码保护的 `GET /api/admin/users/:id`；对操作者在 `admin.users.id.get` 权限码下可见的用户返回脱敏资料、按只读范围裁剪的 `role_bindings[]`（含每项 `manageable`）、`has_unmanaged_role_bindings`、当前操作者可管理的 `organizations[]`、`has_unmanaged_organizations`、`protected` 和该用户当前的 `access_version`，以支持安全的逐人编辑。
 
 #### Scenario: 读取可见用户详情
-- **WHEN** 有 `admin.users.id.get` 权限的管理员查询数据范围内的用户，包括本人或已有 `admin` 角色的受保护用户
-- **THEN** 系统返回该用户的真实多角色、范围内组织、隐藏组织标志及当前授权版本，且不返回密码哈希或范围外组织身份
+- **WHEN** 有 `admin.users.id.get` 权限的管理员查询数据范围内的用户，包括本人或持有现存 `admin` 绑定的受保护用户
+- **THEN** 系统返回该用户的可见 `role_bindings[]`、`has_unmanaged_role_bindings`、范围内组织、隐藏组织标志、`protected` 及当前授权版本，且不返回密码哈希或范围外组织身份
+- **AND** 当目标用户持有现存 `admin` 绑定时，即使该绑定因作用域裁剪对区域管理员不可见，`protected` 仍 SHALL 返回 `true`
 
-#### Scenario: 用户有不可见组织归属
-- **WHEN** 目标用户的某个组织归属在操作者可管理范围之外
-- **THEN** 系统将 `has_unmanaged_organizations` 设为 true，并且只在 `organizations[]` 中返回可管理关系
+#### Scenario: 用户有不可见或不可管辖的角色绑定与组织归属
+- **WHEN** 目标用户的某个角色绑定或组织归属在操作者可见或可管辖范围之外
+- **THEN** 系统将对应 `has_unmanaged_role_bindings` 或 `has_unmanaged_organizations` 设为 `true`，且不向响应泄露范围外组织 ID 或名称
 
 #### Scenario: 详情不可见或缺少权限
-- **WHEN** 目标用户不在操作者数据范围内，或操作者缺少 `admin.users.id.get` 权限
-- **THEN** 系统拒绝详情读取，不暴露目标用户的角色、组织归属或授权版本
+- **WHEN** 目标用户不在操作者对 `admin.users.id.get` 的用户数据范围内，或操作者缺少 `admin.users.id.get` 权限
+- **THEN** 系统拒绝详情读取，不暴露目标用户的角色绑定、组织归属或授权版本
 
 #### Scenario: 用户不存在
 - **WHEN** 管理员按 ID 请求不存在的用户
 - **THEN** 系统返回未找到错误，不返回其他用户的归属或授权版本
 
 ### Requirement: 管理员创建用户
-系统 SHALL 提供受 `admin.users.post` 权限码保护的 `POST /api/admin/users` 接口，允许具有 `all` 数据范围的管理员直接创建用户身份，不依赖公开注册验证码，也不触发验证邮件发送。该接口 SHALL 只创建用户身份本身，SHALL NOT 写入角色或组织归属，旧兼容列 `users.role` SHALL 固定写入 `"user"` 且不可由请求指定。新设密码 SHALL 复用与公开注册、修改密码一致的共享密码策略（有效 UTF-8、至少 8 个 Unicode 字符、最多 72 个 UTF-8 字节、包含大写/小写/数字/标点或符号四类 Unicode 字符中的至少 3 类、不含任何 Unicode 控制字符或空白字符、不自动 trim 或 NFKC 归一化，且忽略大小写不得包含目标用户名；DTO 不设 `max`），并使用默认 `cost = 12` 的 bcrypt 存储密码哈希。
+系统 SHALL 提供受 `admin.users.post` 权限码保护的 `POST /api/admin/users` 接口，允许在 `admin.users.post` 权限码下具有全量作用域（`scope.All`，即持有启用 `admin(global, 0)` 绑定或具备该权限码的 `global` 绑定）的管理员直接创建用户身份，不依赖公开注册验证码，也不触发验证邮件发送。该接口 SHALL 只创建用户身份本身，SHALL NOT 写入角色绑定或组织归属，旧兼容列 `users.role` SHALL 固定写入 `"user"` 且不可由请求指定。新设密码 SHALL 复用与公开注册、修改密码一致的共享密码策略（有效 UTF-8、至少 8 个 Unicode 字符、最多 72 个 UTF-8 字节、包含大写/小写/数字/标点或符号四类 Unicode 字符中的至少 3 类、不含任何 Unicode 控制字符或空白字符、不自动 trim 或 NFKC 归一化，且忽略大小写不得包含目标用户名；DTO 不设 `max`），并使用默认 `cost = 12` 的 bcrypt 存储密码哈希。
 
-#### Scenario: 全量数据范围管理员创建用户成功
-- **WHEN** 具有 `admin.users.post` 权限且当前数据范围为 `all` 的管理员向 `POST /api/admin/users` 提交唯一用户名（3–100 字符）、唯一合法邮箱（最多 100 字符）、符合共享密码策略的密码，以及可选昵称（最多 100 字符）和状态（`0` 或 `1`，省略时默认 `1`）
+#### Scenario: 全量作用域管理员创建用户成功
+- **WHEN** 具有 `admin.users.post` 权限且当前对该权限码具备全量作用域（`scope.All`）的管理员向 `POST /api/admin/users` 提交唯一用户名（3–100 字符）、唯一合法邮箱（最多 100 字符）、符合共享密码策略的密码，以及可选昵称（最多 100 字符）和状态（`0` 或 `1`，省略时默认 `1`）
 - **THEN** 系统 SHALL 使用默认 `cost = 12` 的 bcrypt 存储密码哈希，创建固定 `role = "user"` 且 `email_verified_at = NULL`（未验证）的用户记录，并在同一事务中确保该用户具有有效初始授权版本
 - **AND** 系统 SHALL NOT 触发 SMTP 验证邮件发送
-- **AND** 系统 SHALL 返回 HTTP 200 及与 `GET /api/admin/users/:id` 一致的脱敏 `AdminUser` 结构（包含 `id`、默认头像 `/api/avatars/default`、空 `roles[]`、空 `organizations[]`、`has_unmanaged_organizations: false` 和 `access_version`），且永远不包含密码哈希
+- **AND** 系统 SHALL 返回 HTTP 200 及与 `GET /api/admin/users/:id` 一致的脱敏 `AdminUser` 结构（包含 `id`、默认头像 `/api/avatars/default`、空 `role_bindings[]`、`has_unmanaged_role_bindings: false`、`protected: false`、空 `organizations[]`、`has_unmanaged_organizations: false` 和 `access_version`），且永远不包含密码哈希
 
-#### Scenario: 非全量数据范围管理员被拒绝创建用户
-- **WHEN** 操作者持有 `admin.users.post` 权限，但其当前数据范围不是 `all`（包括在并发降权后不再具备 `all` 范围）
+#### Scenario: 非全量作用域管理员被拒绝创建用户
+- **WHEN** 操作者持有 `admin.users.post` 权限，但其当前对该权限码的数据范围不是全量作用域（包括在并发降权后不再具备 `scope.All`）
 - **THEN** 系统 SHALL 返回 HTTP 403 和 `IDENTITY_PERMISSION_DENIED`
 - **AND** 系统 SHALL NOT 创建用户记录，且 SHALL NOT 通过冲突错误暴露用户名或邮箱是否已被占用
 
@@ -470,51 +471,45 @@
 - **THEN** 系统 SHALL 返回 HTTP 422 和 `IDENTITY_VALIDATION_INVALID`（密码错误携带 `password / IDENTITY_PASSWORD_INVALID` 字段错误，`message: "password does not meet the security requirements"`）
 - **AND** 系统 SHALL NOT 调用 bcrypt Hash 或创建用户
 
-### Requirement: 逐人修改角色归属
-系统 SHALL 提供受 `admin.users.id.roles.put` 权限码保护的 `PUT /api/admin/users/:id/roles`，请求为 `{role_ids: number[], expected_access_version: number}`；该请求 SHALL 只替换指定用户的实际 `user_roles` 关系，不替换角色下的其他用户，不改变用户的组织关系。空 `role_ids` SHALL 表示显式清空该用户可修改的角色归属。授权版本的检查、真实关系更新和适用的版本提升 SHALL 在锁定该用户版本记录的同一事务中完成；尚无版本记录的用户按既有授权版本初始化规则处理。
+### Requirement: 逐人修改角色绑定
+系统 SHALL 提供受 `admin.users.id.role-bindings.put` 权限码保护的 `PUT /api/admin/users/:id/role-bindings`，请求为 `{ bindings: [{ role_id, scope_type, organization_id }], expected_access_version }`，成功返回 `{ access_version }`。该请求 SHALL 仅对操作者可管辖（`canManageBinding` 为 `true`）范围内的目标用户 `user_role_bindings` 做差量增删，原样保留操作者不可管辖的既有绑定，且不改变其他用户绑定或用户的组织成员归属；空 `bindings: []` SHALL 仅清空操作者可管辖的绑定。
 
-角色与用户身份 SHALL 在关系提交时仍满足存在/生命周期前提；角色删除先完成不得新建其引用，绑定先合法完成后合法删除须清理该关系并原子处理真实依赖用户版本。
+事务写入 SHALL 遵守全局无死锁加锁顺序（`organizations` → `user_access_versions` → `users` → 升序 `roles` → `user_role_bindings FOR UPDATE`），在锁内先校验 `expected_access_version` 及身份、范围、Scope Ceiling、Grant Ceiling 与引用前提，再比较可管辖绑定集合是否等价：
+- **输入与存在性校验**：HTTP DTO 结构校验失败（`bindings` 缺失、项内 `role_id <= 0` 或 `scope_type` 非法，`expected_access_version` 缺失或 `<= 0`）返回 `422 AUTHZ_VALIDATION_INVALID` 并携带对应字段错误（`bindings / AUTHZ_BINDINGS_INVALID`、`expected_access_version / AUTHZ_ACCESS_VERSION_INVALID`）；应用层校验失败（角色不存在、`scope_level × scope_type` 不匹配、`global`/`self` 传入非零 `organization_id` 或 `org`/`org_tree` 传入 `0`/不存在组织）返回 `422 AUTHZ_VALIDATION_INVALID`；目标用户为操作者本人、不存在或已软删除返回 `422 AUTHZ_INVALID_USER`。
+- **保护与并发冲突**：目标用户持有受保护身份、请求触及 `admin` 角色、`expected_access_version` 过期或锁复核发现并发漂移，返回 `409 AUTHZ_CONFLICT`。
+- **Scope Ceiling 与 Grant Ceiling**：目标用户超出操作者对 `admin.users.id.role-bindings.put` 的用户作用域，或任一提交绑定超出 Scope Ceiling（非全局操作者仅可授予 `scoped` 角色模板；`org` 须位于 `orgSet`；`org_tree` 须位于 `treeOrgSet`，纯 `org` 绑定即便针对叶子组织也不得授予 `org_tree`；禁止授予 `global`/`self`）或 Grant Ceiling（目标角色持有的每项权限码，操作者在该目标作用域下必须具备不弱于目标的覆盖能力），返回 `403 AUTHZ_PERMISSION_DENIED`。
+- **幂等与版本**：可管辖目标集合规范化去重后与当前可管辖集合等价时，返回当前 `access_version` 且不调用 `EnsureAndIncrement`；真实差量变化仅提升目标用户一次并使旧 Access/Refresh Token 失效。
 
-逐人角色集合 SHALL 在全部既有保护/引用/范围校验及当前expected_access_version比较后判断是否等价；合法无变化返回当前版本且不执行EnsureAndIncrement。真正关系变化只提升目标用户一次，不以最终权限是否重复判断变化。
+#### Scenario: 修改单个普通用户的多条作用域角色绑定
+- **WHEN** 有权限的管理员为范围内非本人、非受保护的活跃用户提交合法 `bindings` 集合与当前 `expected_access_version`
+- **THEN** 系统仅对操作者可管辖范围内的绑定做差量增删，保留操作者不可管辖的既有绑定且不影响其他用户或组织归属
+- **AND** 仅当可管辖绑定真实变化时，系统提升目标用户版本并返回新的 `access_version`，使旧 Access/Refresh Token 失效
 
-#### Scenario: 修改单个普通用户的多个角色
-- **WHEN** 有权限的管理员为范围内非本人且未拥有 `admin` 角色的用户提交有效、已存在的角色 ID 集合和该用户当前 `expected_access_version`
-- **THEN** 系统只将该用户的角色归属替换为所提交的集合，其他用户的角色关系保持不变
-- **AND** 仅真实角色关系变化时，系统提升目标用户版本并返回新的 `access_version`，使旧Access/Refresh失效；合法无变化返回当前版本
+#### Scenario: 空集合仅清空可管辖绑定并保留范围外绑定
+- **WHEN** 受限管理员对持有范围外绑定的可管理用户提交 `bindings: []` 和当前 `expected_access_version`
+- **THEN** 系统 SHALL 仅删除操作者可管辖范围内的既有绑定，范围外或超出委派上限的既有绑定保持原样不被删除
 
-#### Scenario: 显式清空角色归属
-- **WHEN** 管理员对可修改用户提交空 `role_ids` 和当前授权版本
-- **THEN** 系统清除该用户的角色归属而不清除其他用户的归属
+#### Scenario: 过期版本或受保护目标返回冲突
+- **WHEN** 请求的 `expected_access_version` 已过期，或目标用户持有现存 `admin` 绑定，或请求包含 `admin` 角色
+- **THEN** 系统 SHALL 返回 HTTP 409 和 `AUTHZ_CONFLICT`，不修改任何绑定或授权版本
 
-#### Scenario: 过期角色写入
-- **WHEN** 请求的 `expected_access_version` 不是提交时目标用户的当前授权版本
-- **THEN** 系统返回 HTTP 409 和 `AUTHZ_CONFLICT`
-- **AND** 系统不修改任何角色关系或授权版本，客户端须重新读取详情后才能提交新选择，不得静默覆盖并发变更
+#### Scenario: 超出 Scope Ceiling 或 Grant Ceiling 被拒绝
+- **WHEN** 非全局管理员尝试授予 `global`/`self` 绑定、`global` 模板角色、范围外组织绑定，或仅持单组织 `org` 绑定却尝试授予叶子组织的 `org_tree` 绑定，或目标角色包含操作者在目标作用域下不具备的权限码
+- **THEN** 系统 SHALL 返回 HTTP 403 和 `AUTHZ_PERMISSION_DENIED`，不修改任何绑定或授权版本
 
-#### Scenario: 角色写入受保护或越权
-- **WHEN** 请求试图修改操作者本人、已有 `admin` 角色的用户或操作者数据范围外的用户，或请求试图通过添加／移除 `admin` 角色改变管理权限
-- **THEN** 系统拒绝写入，角色关系和授权版本保持不变
+#### Scenario: 绑定参数、目标用户非法或缺少写入权限
+- **WHEN** 请求缺少 `bindings`、包含不存在角色或非法作用域/组织组合、目标用户为本人/不存在/已软删除，或操作者缺少 `admin.users.id.role-bindings.put` 权限
+- **THEN** 系统 SHALL 拒绝整次请求（按各自错误码返回 422/403），不部分更新绑定或提升版本
 
-#### Scenario: 角色 ID 无效或缺少写入权限
-- **WHEN** 请求包含不存在的角色 ID，或操作者缺少 `admin.users.id.roles.put` 权限
-- **THEN** 系统拒绝整个请求，不部分更新角色归属，也不提升目标用户的授权版本
-
-#### Scenario: 用户软删与角色绑定交错
-- **WHEN** 用户软删除先提交，或正常绑定先提交后用户合法软删
-- **THEN** 系统 SHALL 拒绝软删后的正常新增；先前合法关系的保留/受控清理按已确认生命周期执行
-- **AND** 版本记录保留，恢复身份不复活删除前Token或已清归属
-
-#### Scenario: 逐人角色等价集合
-- **WHEN** 目标用户当前版本匹配，原始角色全部合法且去重目标与当前集合相同
-- **THEN** 系统 SHALL 成功返回当前access_version，不改变角色关系或提升版本
-
-#### Scenario: 过期等价角色请求
-- **WHEN** 目标集合虽与当前关系相同，但expected_access_version已过期
-- **THEN** 系统 SHALL 返回AUTHZ_CONFLICT及HTTP 409，不以no-op绕过CAS
+#### Scenario: 逐人角色绑定等价集合与过期等价请求
+- **WHEN** 目标用户当前版本匹配，且规范化去重后的可管辖目标集合与当前可管辖集合完全一致
+- **THEN** 系统 SHALL 返回当前 `access_version` 且不提升版本，也不重建保留行
+- **WHEN** 目标集合与当前等价但 `expected_access_version` 已过期
+- **THEN** 系统 SHALL 返回 HTTP 409 和 `AUTHZ_CONFLICT`，不以 no-op 绕过 CAS
 
 #### Scenario: 无变化与真实修改合法先后
-- **WHEN** 合法无变化先完成，随后基于同一仍当前版本的真实归属修改提交
-- **THEN** 系统 SHALL 允许两次成功，只有真实修改提升版本并使旧Token失效
+- **WHEN** 合法无变化先完成，随后基于同一仍当前版本的真实绑定修改提交
+- **THEN** 系统 SHALL 允许两次成功，只有真实修改提升版本并使旧 Token 失效
 
 ### Requirement: 管理员修改用户
 系统 SHALL 允许管理员修改非保护用户，同时保护自己和管理员用户不被管理端修改。管理员用户更新 SHALL NOT 代改邮箱；邮箱所有权变更由用户本人经密码校验与邮箱验证流程完成。
@@ -531,7 +526,7 @@
 - **AND** 仅发生上述登录态变化时，系统使目标用户旧 Access Token 和 Refresh Token 失效
 
 #### Scenario: 管理员尝试修改自己或其他管理员
-- **WHEN** 目标用户是操作者本人，或目标用户角色为 `admin`
+- **WHEN** 目标用户是操作者本人，或目标用户持有现存 `admin` 角色绑定（受保护身份）
 - **THEN** 系统拒绝修改
 
 #### Scenario: 管理员提交邮箱更新
@@ -588,7 +583,7 @@
 - **AND** 删除前签发的 Access Token、Refresh Token 与未消费邮箱验证凭据 SHALL NOT 重新生效
 
 #### Scenario: 管理员尝试删除自己或其他管理员
-- **WHEN** 目标用户是操作者本人，或目标用户角色为 `admin`
+- **WHEN** 目标用户是操作者本人，或目标用户持有现存 `admin` 角色绑定（受保护身份）
 - **THEN** 系统拒绝删除
 
 ### Requirement: 管理员切换用户状态
@@ -601,7 +596,7 @@
 - **AND** 系统使目标用户旧 Access Token 和 Refresh Token 失效
 
 #### Scenario: 管理员尝试切换自己或其他管理员状态
-- **WHEN** 目标用户是操作者本人，或目标用户角色为 `admin`
+- **WHEN** 目标用户是操作者本人，或目标用户持有现存 `admin` 角色绑定（受保护身份）
 - **THEN** 系统拒绝操作
 
 ### Requirement: 管理员强制用户下线
@@ -614,47 +609,47 @@
 - **AND** 目标用户旧 Access Token 和 Refresh Token 在后续请求中失效
 
 #### Scenario: 管理员尝试强制下线自己或其他管理员
-- **WHEN** 目标用户是操作者本人，或目标用户角色为 `admin`
+- **WHEN** 目标用户是操作者本人，或目标用户持有现存 `admin` 角色绑定（受保护身份）
 - **THEN** 系统拒绝操作
 
 
-### Requirement: 软删旧角色成员的受控清理
-角色完整替换对软删普通旧成员 SHALL 允许在管理范围、本人/保护规则均满足时受控移除；清理不是正常新增，系统 SHALL NOT 重新加入软删用户或忽略断链身份事实。
+### Requirement: 软删用户角色绑定生命周期与受控清理
+软删除用户 SHALL NOT 通过 `PUT /api/admin/users/:id/role-bindings` 新增或编辑角色绑定（返回 `422 AUTHZ_INVALID_USER`）；其既有 `user_role_bindings` 在角色删除（`DELETE /api/admin/roles/:id`）或用户受控匿名化（`POST /api/admin/users/:id/anonymize`）时 SHALL 随事务原子清理，且独立授权版本记录 SHALL 保留。
 
-#### Scenario: 移除软删旧角色成员
-- **WHEN** 完整角色成员替换实际移除软删普通用户且所有管理/保护前提满足
-- **THEN** 系统 SHALL 允许清理并原子处理关系和版本，不删除独立版本记录
+#### Scenario: 拒绝为软删除用户写入角色绑定
+- **WHEN** 管理员对已软删除用户调用 `PUT /api/admin/users/:id/role-bindings`
+- **THEN** 系统 SHALL 返回 HTTP 422 和 `AUTHZ_INVALID_USER`，不修改绑定或版本记录
 
-#### Scenario: 恢复不还原被清除归属
-- **WHEN** 受控清理后用户恢复身份
-- **THEN** 系统 SHALL 保留清理后的关系事实，不自动恢复角色或组织归属
+#### Scenario: 恢复不还原已被清理的绑定或归属
+- **WHEN** 软删期间角色被删除或组织归属被受控清理后用户恢复身份
+- **THEN** 系统 SHALL 保留清理后的关系事实，不自动恢复角色绑定或组织归属
 
 ### Requirement: 管理员查询已软删除用户列表
-系统 SHALL 提供受 `admin.deleted-users.get` 权限码保护的 `GET /api/admin/deleted-users?page=&size=&keyword=` 接口，允许具有 `all` 数据范围的管理员分页查询处于可恢复软删除状态的用户（`deleted_at IS NOT NULL AND anonymized_at IS NULL`），按 `deleted_at desc, id desc` 排序。列表 SHALL 返回脱敏用户资料、删除时间 `deleted_at`、当前保留的真实 `roles[]` 与 `organizations[]`、受保护标志 `protected` 与 `access_version`，SHALL NOT 返回密码哈希、可信头像对象键或摘要，也 SHALL NOT 包含活跃用户或已匿名化墓碑。
+系统 SHALL 提供受 `admin.deleted-users.get` 权限码保护的 `GET /api/admin/deleted-users?page=&size=&keyword=` 接口，允许在 `admin.deleted-users.get` 权限码下具有全量作用域（`scope.All`）的管理员分页查询处于可恢复软删除状态的用户（`deleted_at IS NOT NULL AND anonymized_at IS NULL`），按 `deleted_at desc, id desc` 排序。列表 SHALL 返回脱敏用户资料、删除时间 `deleted_at`、当前保留的真实 `role_bindings[]` 与 `organizations[]`、受保护标志 `protected` 与 `access_version`，SHALL NOT 返回密码哈希、可信头像对象键或摘要，也 SHALL NOT 包含活跃用户或已匿名化墓碑。
 
-#### Scenario: 全量数据范围管理员查询可恢复软删除用户
-- **WHEN** 具有 `admin.deleted-users.get` 权限且当前数据范围为 `all` 的管理员调用 `GET /api/admin/deleted-users` 并可选提供 `keyword`、`page`、`size`
+#### Scenario: 全量作用域管理员查询可恢复软删除用户
+- **WHEN** 具有 `admin.deleted-users.get` 权限且当前对该权限码具备全量作用域（`scope.All`）的管理员调用 `GET /api/admin/deleted-users` 并可选提供 `keyword`、`page`、`size`
 - **THEN** 系统 SHALL 仅返回 `deleted_at IS NOT NULL AND anonymized_at IS NULL` 且匹配用户名、昵称或邮箱关键词的分页记录及对应 `total`
-- **AND** 每项头像 SHALL 返回 `/api/avatars/default`，且响应永远不包含密码哈希或头像存储元数据
-- **AND** 关联了 `admin` 角色的记录 SHALL 标记 `protected = true`
+- **AND** 每项返回 `role_bindings[]`、`organizations[]`、`protected` 与 `access_version`，头像 SHALL 返回 `/api/avatars/default`，且响应永远不包含密码哈希或头像存储元数据
+- **AND** 持有现存 `admin` 角色绑定的记录 SHALL 标记 `protected = true`
 
 #### Scenario: 已匿名化墓碑不出现在回收站列表
 - **WHEN** 某用户已完成受控匿名化（`anonymized_at IS NOT NULL`）
 - **THEN** `GET /api/admin/deleted-users` SHALL NOT 返回该墓碑记录，且 `total` SHALL NOT 计入该记录
 
-#### Scenario: 非全量数据范围管理员被拒绝查询已软删除用户
-- **WHEN** 操作者持有 `admin.deleted-users.get` 权限，但其当前数据范围不是 `all`
+#### Scenario: 非全量作用域管理员被拒绝查询已软删除用户
+- **WHEN** 操作者持有 `admin.deleted-users.get` 权限，但其当前对该权限码的数据范围不是全量作用域
 - **THEN** 系统 SHALL 返回 HTTP 403 和 `IDENTITY_PERMISSION_DENIED`
 - **AND** 系统 SHALL NOT 泄露任何已软删除用户的身份或归属信息
 
 ### Requirement: 管理员恢复软删除用户
-系统 SHALL 提供受 `admin.users.id.restore.post` 权限码保护的 `POST /api/admin/users/:id/restore` 接口，允许具有 `all` 数据范围的管理员将非本人、非受保护且处于可恢复软删除状态的用户恢复为活跃状态（`deleted_at = NULL`）。恢复操作 SHALL 沿用软删除时已经提升的 `access_version`，保持 `pending_email` 为空与既有已清理的关系事实，返回与 `GET /api/admin/users/:id` 一致的脱敏 `AdminUser`。
+系统 SHALL 提供受 `admin.users.id.restore.post` 权限码保护的 `POST /api/admin/users/:id/restore` 接口，允许在 `admin.users.id.restore.post` 权限码下具有全量作用域（`scope.All`）的管理员将非本人、非受保护且处于可恢复软删除状态的用户恢复为活跃状态（`deleted_at = NULL`）。恢复操作 SHALL 沿用软删除时已经提升的 `access_version`，保持 `pending_email` 为空与既有已清理的关系事实，返回与 `GET /api/admin/users/:id` 一致的脱敏 `AdminUser`。
 
-#### Scenario: 全量数据范围管理员恢复软删除普通用户
-- **WHEN** 具有 `admin.users.id.restore.post` 权限且在事务锁内确认当前数据范围为 `all` 的管理员对一个非本人、未绑定 `admin` 角色且处于可恢复软删除状态的用户调用 `POST /api/admin/users/:id/restore`
-- **THEN** 系统 SHALL 在单一数据库事务中清除目标用户的 `deleted_at`，保留其既有 `status`、`email`、`email_verified_at` 与当前仍保留的角色/组织关系
+#### Scenario: 全量作用域管理员恢复软删除普通用户
+- **WHEN** 具有 `admin.users.id.restore.post` 权限且在事务锁内确认当前对该权限码具备全量作用域（`scope.All`）的管理员对一个非本人、未持有 `admin` 绑定的可恢复软删除用户调用 `POST /api/admin/users/:id/restore`
+- **THEN** 系统 SHALL 在单一数据库事务中清除目标用户的 `deleted_at`，保留其既有 `status`、`email`、`email_verified_at` 与当前仍保留的角色绑定/组织关系
 - **AND** 系统 SHALL 沿用删除时已提升的 `access_version`，删除前签发的 Access Token、Refresh Token 与未消费邮箱验证凭据 SHALL NOT 重新生效
-- **AND** 软删期间已被受控清理的角色或组织归属 SHALL NOT 被自动恢复
+- **AND** 软删期间已被受控清理的角色绑定或组织归属 SHALL NOT 被自动恢复
 - **AND** 响应 SHALL 返回 HTTP 200 及脱敏 `AdminUser`
 
 #### Scenario: 恢复活跃用户或已匿名化墓碑被拒绝
@@ -667,17 +662,17 @@
 - **THEN** 系统 SHALL 返回 HTTP 404 和 `IDENTITY_USER_NOT_FOUND`
 - **WHEN** 目标用户为操作者本人
 - **THEN** 系统 SHALL 返回 HTTP 422 和 `IDENTITY_VALIDATION_INVALID`
-- **WHEN** 操作者当前数据范围不是 `all`（含并发降权）或目标用户绑定了 `admin` 角色（受保护身份）
+- **WHEN** 操作者当前对 `admin.users.id.restore.post` 的数据范围不是全量作用域（含并发降权）或目标用户持有 `admin` 角色绑定（受保护身份）
 - **THEN** 系统 SHALL 返回 HTTP 403 和 `IDENTITY_PERMISSION_DENIED`
 - **AND** 系统 SHALL NOT 改变任何用户记录或授权版本
 
 ### Requirement: 管理员受控匿名化已软删除用户
-系统 SHALL 提供受 `admin.users.id.anonymize.post` 权限码保护的 `POST /api/admin/users/:id/anonymize` 接口，允许具有 `all` 数据范围的管理员对非本人、非受保护且已软删除但尚未匿名化的用户执行不可逆受控匿名化。请求体 SHALL 必填 `confirm_username` 并与事务锁内目标当前 `username` 精确一致。匿名化 SHALL 保留 `users.id` 墓碑行（维持 `audit_logs`、`audit_log_archives`、`files`、`messages` 系列表引用完整）与 `user_access_versions` 行，并在同一数据库事务中释放原 `username` 与 `email` 唯一键、清理 PII 与关联归属；事务提交后再对原可信自定义头像执行受控存储清理。
+系统 SHALL 提供受 `admin.users.id.anonymize.post` 权限码保护的 `POST /api/admin/users/:id/anonymize` 接口，允许在 `admin.users.id.anonymize.post` 权限码下具有全量作用域（`scope.All`）的管理员对非本人、非受保护且已软删除但尚未匿名化的用户执行不可逆受控匿名化。请求体 SHALL 必填 `confirm_username` 并与事务锁内目标当前 `username` 精确一致。匿名化 SHALL 保留 `users.id` 墓碑行（维持 `audit_logs`、`audit_log_archives`、`files`、`messages` 系列表引用完整）与 `user_access_versions` 行，并在同一数据库事务中释放原 `username` 与 `email` 唯一键、清理 PII 与关联归属；事务提交后再对原可信自定义头像执行受控存储清理。
 
-#### Scenario: 全量数据范围管理员受控匿名化软删除普通用户
-- **WHEN** 具有 `admin.users.id.anonymize.post` 权限且在事务锁内确认当前数据范围为 `all` 的管理员对非本人、非受保护且处于可恢复软删除状态的用户提交匹配的 `confirm_username`
+#### Scenario: 全量作用域管理员受控匿名化软删除普通用户
+- **WHEN** 具有 `admin.users.id.anonymize.post` 权限且在事务锁内确认当前对该权限码具备全量作用域（`scope.All`）的管理员对非本人、非受保护且处于可恢复软删除状态的用户提交匹配的 `confirm_username`
 - **THEN** 系统 SHALL 在同一数据库事务中：
-  - 移除该用户的全部 `user_roles` 与 `user_organizations` 归属关系
+  - 移除该用户的全部 `user_role_bindings` 与 `user_organizations` 归属关系
   - 将该用户全部剩余 `used_at IS NULL` 的 `email_verification_credentials` 标记为已失效
   - 将 `username` 改写为唯一不可逆占位值 `deleted_<id>_<unix_nano>`、将 `email` 改写为唯一不可逆占位值 `deleted_<id>_<unix_nano>@deleted.invalid`，从而立即释放原用户名与原邮箱的唯一索引占用
   - 将 `password` 置为不可匹配哨兵值 `"!"`，清空 `nickname`、`pending_email`、`email_verified_at` 及全部头像字段（含 `avatar`、`avatar_object_name`、`avatar_content_type`、`avatar_content_sha256`、`avatar_validation_status`、`avatar_validated_at`），将 `status` 置为 `0`，写入 `anonymized_at` 并保持 `deleted_at` 非空
@@ -709,9 +704,9 @@
 - **THEN** 系统 SHALL 返回 HTTP 404 和 `IDENTITY_USER_NOT_FOUND`
 - **WHEN** 目标用户为操作者本人
 - **THEN** 系统 SHALL 返回 HTTP 422 和 `IDENTITY_VALIDATION_INVALID`
-- **WHEN** 操作者当前数据范围不是 `all`（含并发降权）或目标用户绑定了 `admin` 角色（受保护身份）
+- **WHEN** 操作者当前对 `admin.users.id.anonymize.post` 的数据范围不是全量作用域（含并发降权）或目标用户持有 `admin` 角色绑定（受保护身份）
 - **THEN** 系统 SHALL 返回 HTTP 403 和 `IDENTITY_PERMISSION_DENIED`
-- **AND** 系统 SHALL NOT 修改目标用户、角色/组织归属、授权版本或头像对象
+- **AND** 系统 SHALL NOT 修改目标用户、角色绑定/组织归属、授权版本或头像对象
 
 #### Scenario: 启动 Seed 不恢复已匿名化墓碑
 - **WHEN** 系统启动执行 `SeedAdminUser` 检查配置管理员用户

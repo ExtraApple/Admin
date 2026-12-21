@@ -53,7 +53,7 @@
 - **WHEN** 架构测试检查 `internal/authorization/adapters/http`
 - **THEN** `routes.go` SHALL 只负责聚合 Authorization 的 Route Descriptor
 - **AND** 角色、权限和权限分组的 Handler、请求 DTO、响应 DTO 及映射逻辑 SHALL 分别保留在对应能力文件
-- **AND** 角色用户和数据范围 SHALL 与角色能力放置，角色权限 SHALL 与权限能力放置
+- **AND** 角色绑定只读查询与用户定向角色绑定写入 SHALL 与角色能力放置，角色权限 SHALL 与权限能力放置
 - **AND** 只有 Handler 状态、Descriptor 构造和已被多个能力实际消费的传输辅助 SHALL 放入本包共享文件
 
 #### Scenario: 拆分不创建虚假边界
@@ -149,8 +149,8 @@ Domain 和 Application SHALL 与 HTTP 框架、ORM Model、基础设施 SDK 及�
 Authorization、Navigation、API Metadata、Identity 和 Organization SHALL 按各自变化原因维护业务能力。
 
 #### Scenario: 授权和导航数据归属
-- **WHEN** 系统维护角色、权限、用户角色、角色权限、数据范围、菜单、角色菜单或菜单 API 关联
-- **THEN** 角色、权限、用户角色、角色权限和数据范围 SHALL 由 Authorization 拥有
+- **WHEN** 系统维护角色模板（含 `scope_level`）、权限、作用域角色绑定（`user_role_bindings`）、角色权限、按权限码求解的数据范围、菜单、角色菜单或菜单 API 关联
+- **THEN** 角色模板、权限、`user_role_bindings`、角色权限和按权限码求解的数据范围 SHALL 由 Authorization 拥有
 - **AND** 菜单、`role_menus`、`menu_apis` 和可见菜单树 SHALL 由 Navigation 拥有
 
 #### Scenario: 角色菜单路由归属
@@ -172,17 +172,17 @@ Authorization、Navigation、API Metadata、Identity 和 Organization SHALL 按�
 - **AND** OpenAPI 生成 SHALL 由 API Doc 拥有，文件内容验证 SHALL 由 Upload Security 提供
 
 ### Requirement: 数据范围使用资源明确的 Scope
-Authorization SHALL 解析数据范围，拥有数据的业务模块 SHALL 将资源类型明确的 Scope 应用到自身查询。
+Authorization SHALL 依据调用方显式传入的操作权限码（`permCode`）从 `user_role_bindings` 求解数据范围，拥有数据的业务模块 SHALL 将资源类型明确的 Scope 应用到自身查询，且不得对已求解的 `OrganizationScope` 做重复子树展开。
 
 #### Scenario: 应用用户数据范围
-- **WHEN** 用户管理查询需要数据范围过滤
-- **THEN** Authorization SHALL 返回 UserScope
+- **WHEN** 用户管理查询或写入需要数据范围过滤
+- **THEN** 调用方 SHALL 显式传入当前操作权限码 `permCode`（空值 fail-closed 报错），Authorization SHALL 返回对应 `UserScope`
 - **AND** 用户 Repository SHALL 使用 `All` 或 `UserIDs` 应用过滤
 
 #### Scenario: 应用组织数据范围
-- **WHEN** 组织管理查询需要数据范围过滤
-- **THEN** Authorization SHALL 返回 OrganizationScope
-- **AND** Organization Repository SHALL 使用 `All` 或 `OrganizationIDs` 应用过滤
+- **WHEN** 组织管理、消息或总览查询需要数据范围过滤
+- **THEN** 调用方 SHALL 显式传入当前操作权限码 `permCode`（空值 fail-closed 报错），Authorization SHALL 返回对应 `OrganizationScope`
+- **AND** 资源 Repository SHALL 使用 `All` 或 `OrganizationIDs` 应用过滤
 
 #### Scenario: Scope 表示全部数据
 - **WHEN** Scope 的 `All = true`
@@ -190,14 +190,14 @@ Authorization SHALL 解析数据范围，拥有数据的业务模块 SHALL 将�
 - **AND** 资源 Repository SHALL 不增加 ID 限制
 
 #### Scenario: Scope 表示无可见数据
-- **WHEN** Scope 的 `All = false` 且对应 ID 集合为空
+- **WHEN** 操作者没有任何持有该 `permCode` 的启用角色绑定导致 Scope 的 `All = false` 且对应 ID 集合为空
 - **THEN** 资源 Repository SHALL 返回空结果
-- **AND** 空集合 SHALL NOT 被解释为全部数据
+- **AND** 空集合 SHALL NOT 被解释为全部数据或隐式回退为操作者本人
 
-#### Scenario: self 数据范围
-- **WHEN** Authorization 解析 `self` 数据范围
-- **THEN** UserScope SHALL 只包含当前用户 ID
-- **AND** OrganizationScope SHALL 返回无可见组织的空集合
+#### Scenario: self 绑定作用域
+- **WHEN** 操作者在某 `permCode` 下仅匹配 `self` 角色绑定
+- **THEN** `UserScope` SHALL 只包含当前用户 ID
+- **AND** `OrganizationScope` SHALL 返回无可见组织的空集合
 
 #### Scenario: Scope 保持存储无关
 - **WHEN** Authorization 返回任意资源 Scope
@@ -341,7 +341,7 @@ Messaging 的周期维护轮次编排、后台重试循环、就绪状态机、�
 
 #### Scenario: 使用自身仓储与两个最小跨模块只读 Contract 聚合总览事实
 - **WHEN** `authorization/application` 执行授权总览或分页风险清单查询
-- **THEN** `authorization/application` SHALL 直接通过自身 `Repository` 读取角色列表、用户角色摘要与角色权限事实，通过已注入的 `OverviewUserDirectory` 读取用户目录，并仅通过 2 个最小跨模块只读 Contract（分别面向 Navigation 与 Organization）读取角色菜单与组织成员/目录事实
+- **THEN** `authorization/application` SHALL 直接通过自身 `Repository` 读取角色列表、用户角色绑定摘要与角色权限事实，通过已注入的 `OverviewUserDirectory` 读取用户目录，并仅通过 2 个最小跨模块只读 Contract（分别面向 Navigation 与 Organization）读取角色菜单与组织成员/目录事实
 - **AND** 系统 SHALL 移除原宽接口 `AuthorizationOverviewReader` 及 `internal/app` 中的跨模块内存 Join 与可见性过滤逻辑
 
 #### Scenario: 组织总览读取不暴露 GORM Model

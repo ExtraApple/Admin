@@ -35,10 +35,10 @@
 
 `app.SeedCatalog`（启动路径由 `app.New` 调用 `seedDescriptors`）通过 `internal/app/seeddata` 阶段事务与 Route Catalog Snapshot 幂等补齐：
 
-- 默认角色、权限分组和字典。
+- 默认角色模板（`admin` / `user` 及 `scope_level`）、权限分组和字典（含 `binding_scope`、`role_scope_level`）。
 - API 元数据与权限码。
 - 默认菜单和菜单/API 关联。
-- 超级管理员角色权限、菜单和用户。
+- 超级管理员角色权限、菜单与全局角色绑定（`user_role_bindings`）。
 
 Seed 重复执行不得插入重复记录，也不得无条件覆盖管理员维护的展示字段或删除业务数据。
 

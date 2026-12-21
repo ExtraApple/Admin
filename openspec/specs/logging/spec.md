@@ -109,7 +109,7 @@
 - **WHEN** 管理员请求 `GET /api/admin/permission-logs`
 - **THEN** 系统 SHALL 返回 category 为 `permission` 的审计日志
 - **AND** GET 查询类角色、权限、菜单接口 SHALL NOT 归类为 `permission`
-- **AND** 只有权限、菜单、角色绑定关系相关写操作 SHALL 归类为 `permission`
+- **AND** 只有权限、权限分组、菜单、API、角色权限／菜单关联以及用户角色绑定（`PUT /api/admin/users/:id/role-bindings`）相关写操作 SHALL 归类为 `permission`
 
 #### Scenario: 查询数据访问日志
 - **WHEN** 管理员请求 `GET /api/admin/data-access-logs`

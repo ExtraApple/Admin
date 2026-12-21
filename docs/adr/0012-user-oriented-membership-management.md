@@ -4,6 +4,8 @@
 
 已接受；真实用户归属读模型、用户定向角色／组织 PUT、版本冲突保护及对应工作台页面均已完成实现与联合验收，行为已合入 [`user-management`](../../openspec/specs/user-management/spec.md)、[`organization-management`](../../openspec/specs/organization-management/spec.md) 与 [`admin-workbench`](../../openspec/specs/admin-workbench/spec.md) 主规格（源自历史变更 `build-admin-workbench` 与 `standardize-api-response-contract`）。
 
+> 演进注记：后续已按 [ADR 0017](0017-scoped-rbac-role-bindings.md) 将用户定向角色归属升级为作用域角色绑定（`PUT /api/admin/users/:id/role-bindings`），并引入 Scope Ceiling 与 Grant Ceiling 委派边界；下文保留本决策形成时的历史背景与面向用户维护原则。
+
 ## 背景与决策
 
 原有管理员用户列表依赖单个旧 `role` 字段，角色和组织的原有分配接口各自以角色、组织单位为中心，提交替换该对象全部成员。正式用户列表和详情改为从实际关系读取多角色、可管理组织归属及隐藏归属标志；由授权、组织各自负责用户定向写入。不得用旧 `role` 字段冒充真实授权，也不得用前端读出全体成员、修改一人后调用全量替换接口。

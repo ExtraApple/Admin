@@ -6,7 +6,7 @@
 ## Requirements
 ### Requirement: 通知公告管理
 
-具备 `admin.messages.announcement.manage` 权限和组织数据范围的管理员 SHALL 能以**通知公告（Announcement）**作为唯一内部消息形态，面向组织、角色或全体用户创建并管理 `draft`、`scheduled`、`published`、`expired` 和 `revoked` 生命周期。创建公告默认进入 `draft`，亦可通过可选 `publish_mode`（`draft`、`immediate`、`scheduled`）原子创建目标状态，或对草稿通过显式发布动作完成立即发布与定时发布；每个目标组织 SHALL 创建独立公告副本、分类绑定和动态受众规则；跨组织重叠用户的副本、已读状态和 Outbox 事件不得去重。任一目标组织缺少有效分类或副本写入失败 SHALL 回滚整批事务。系统 SHALL NOT 提供独立的管理员群发路由（`GET /api/admin/messages`、`POST /api/admin/messages/broadcast`）或 `admin.messages.broadcast.manage` 权限码，且 SHALL NOT 提供用户间一对一私信或普通用户发消息能力（移除 `POST /api/user/messages/private`、`DELETE /api/user/messages/:id/inbox`、`POST /api/user/messages/:id/revoke`、`POST /api/user/messages/images`）。
+具备 `admin.messages.announcement.manage` 权限和按该权限码由角色绑定求得组织数据范围的管理员 SHALL 能以**通知公告（Announcement）**作为唯一内部消息形态，面向组织、角色或全体用户创建并管理 `draft`、`scheduled`、`published`、`expired` 和 `revoked` 生命周期。仅持有单组织 `org` 绑定时作用域严格限于绑定组织本身，不得二次展开其下级子组织；仅持有 `org_tree` 或 `global` 绑定时才覆盖对应子树或全量组织。创建公告默认进入 `draft`，亦可通过可选 `publish_mode`（`draft`、`immediate`、`scheduled`）原子创建目标状态，或对草稿通过显式发布动作完成立即发布与定时发布；每个目标组织 SHALL 创建独立公告副本、分类绑定和动态受众规则；跨组织重叠用户的副本、已读状态和 Outbox 事件不得去重。任一目标组织缺少有效分类或副本写入失败 SHALL 回滚整批事务。系统 SHALL NOT 提供独立的管理员群发路由（`GET /api/admin/messages`、`POST /api/admin/messages/broadcast`）或 `admin.messages.broadcast.manage` 权限码，且 SHALL NOT 提供用户间一对一私信或普通用户发消息能力（移除 `POST /api/user/messages/private`、`DELETE /api/user/messages/:id/inbox`、`POST /api/user/messages/:id/revoke`、`POST /api/user/messages/images`）。
 
 #### Scenario: 多组织公告副本原子创建
 - **WHEN** 具备权限和范围的管理员向多个目标组织创建通知公告
@@ -24,11 +24,12 @@
 
 ### Requirement: 组织分类
 
-系统 SHALL 提供组织级消息分类的创建、修改、停用和删除。编码只在同一组织内唯一；已引用分类可停用但不可删除；普通管理员受组织及子组织范围限制，超级管理员可跨组织管理；系统不得预置默认分类。
+系统 SHALL 提供组织级消息分类的创建、修改、停用和删除。编码只在同一组织内唯一；已引用分类可停用但不可删除；管理员的管辖组织按 `admin.messages.category.manage` 权限码由角色绑定精确求解（`org` 仅限本组织，`org_tree` 覆盖子树，`global` / 活跃 `admin(global, 0)` 可跨组织管理），消息模块不得对已求解的组织范围再做重复后代展开；系统不得预置默认分类。
 
 #### Scenario: 消息分类约束
 - **WHEN** 管理员创建、修改或删除消息分类
-- **THEN** 系统 SHALL 执行组织范围、编码唯一和已引用分类保护规则
+- **THEN** 系统 SHALL 执行按 `admin.messages.category.manage` 求解的精确组织范围、编码唯一和已引用分类保护规则
+- **AND** 仅对父组织持有单组织 `org` 绑定时，系统 SHALL 拒绝管理其下级子组织的分类
 
 ### Requirement: 动态收件箱与已读
 
@@ -63,16 +64,16 @@
 
 ### Requirement: 消息撤销
 
-系统 SHALL 仅通过管理员入口 `POST /api/admin/announcements/:id/revoke`（权限码 `admin.messages.revoke.all`）撤销状态为 `published` 的通知公告：超级管理员（数据范围 `all`）可跨组织撤销任意已发布公告；组织管理员仅可撤销位于其管辖组织及子组织范围内且**由本人发布**的公告，不得撤销其他管理员发布的公告。撤销 SHALL 保留消息主体、操作者、撤销时间和审计事实，隐藏收件人可读正文，并同事务递增聚合版本及产生 `MessageRevoked` Outbox 刷新事件。系统 SHALL NOT 开放普通用户撤销路由 `POST /api/user/messages/:id/revoke` 或原 `POST /api/admin/messages/:id/revoke`。
+系统 SHALL 仅通过管理员入口 `POST /api/admin/announcements/:id/revoke`（权限码 `admin.messages.revoke.all`）撤销状态为 `published` 的通知公告：在 `admin.messages.revoke.all` 权限码下具备全量作用域（`scope.All`，即活跃 `admin(global, 0)` 或对应 `global` 绑定）的管理员可跨组织撤销任意已发布公告；受限组织管理员仅可撤销位于其在 `admin.messages.revoke.all` 权限码下精确求得组织范围（单组织 `org` 不得二次展开子组织）内且**由本人发布**的公告，不得撤销其他管理员发布的公告。撤销 SHALL 保留消息主体、操作者、撤销时间和审计事实，隐藏收件人可读正文，并同事务递增聚合版本及产生 `MessageRevoked` Outbox 刷新事件。系统 SHALL NOT 开放普通用户撤销路由 `POST /api/user/messages/:id/revoke` 或原 `POST /api/admin/messages/:id/revoke`。
 
-#### Scenario: 公告发布者与超级管理员撤销公告
-- **WHEN** 具备 `admin.messages.revoke.all` 的公告发布者在其管辖范围内撤销本人已发布公告，或超级管理员跨组织撤销任意已发布公告
+#### Scenario: 公告发布者与全量作用域管理员撤销公告
+- **WHEN** 具备 `admin.messages.revoke.all` 的公告发布者在其精确管辖组织范围内撤销本人已发布公告，或对该权限码具备全量作用域的管理员跨组织撤销任意已发布公告
 - **THEN** 系统 SHALL 将公告状态转为 `revoked`、写入 `MessageRevoked` Outbox 事件并记录审计元数据
 - **AND** 用户收件箱读取该公告时 SHALL 仅获得空 `body_html` 受控占位
 
-#### Scenario: 组织管理员不可撤销他人发布的公告
-- **WHEN** 非全量范围的组织管理员尝试撤销同组织或子组织内由其他管理员发布的公告
-- **THEN** 系统 SHALL 拒绝操作并返回 `403 MSG_PERMISSION_DENIED`
+#### Scenario: 受限组织管理员不可撤销他人发布或非管辖子组织的公告
+- **WHEN** 非全量范围的组织管理员尝试撤销他人发布的公告，或仅持单组织 `org` 绑定却尝试撤销下级子组织的公告
+- **THEN** 系统 SHALL 拒绝操作（他人公告返回 `403 MSG_PERMISSION_DENIED`，超出组织作用域返回 `403 MSG_SCOPE_DENIED`）
 - **AND** 公告状态、正文与聚合版本 SHALL 保持不变
 
 ### Requirement: 内容、图片和外链安全
@@ -114,7 +115,7 @@
 
 ### Requirement: RabbitMQ Outbox 事件
 
-消息事实 SHALL 与最小领域事件在同一事务写入 MySQL Outbox。Outbox Worker SHALL 使用 Publisher Confirm、30 秒租约和 `FOR UPDATE SKIP LOCKED` 的短事务；确认超时、连接失败或 Broker 拒绝按五级 `1/2/4/8/16` 秒重试，第五次失败进入死信。事件按消息副本的 `aggregate_version` 严格发布，死信 Outbox 只能由受保护的超级管理员入口按原事件身份重放。
+消息事实 SHALL 与最小领域事件在同一事务写入 MySQL Outbox。Outbox Worker SHALL 使用 Publisher Confirm、30 秒租约和 `FOR UPDATE SKIP LOCKED` 的短事务；确认超时、连接失败或 Broker 拒绝按五级 `1/2/4/8/16` 秒重试，第五次失败进入死信。事件按消息副本的 `aggregate_version` 严格发布，死信 Outbox 只能由在 `admin.messages.outbox.replay` 权限码下具备全量作用域（`scope.All`）的管理员入口按原事件身份重放。
 
 #### Scenario: Outbox 事件可靠发布
 - **WHEN** 消息事实提交后投递系统暂时不可用
@@ -124,7 +125,7 @@
 
 竞争 Consumer SHALL 使用 `prefetch=1`、事件消费幂等记录、30 秒可续租租约和单调 `snapshot_fence`；首次处理动态受众时以不超过 500 用户的批次固化不超过 100,000 用户完整快照。快照未完成或围栏丢失时不得写 Redis Stream 或 ACK；容量超限不得写部分快照并须重新计算。Redis Stream 写入使用原子事件去重；迟到旧聚合版本 SHALL 标记 `superseded`，不得倒置刷新。
 
-终态失败 SHALL 进入 Consumer DLQ Recorder；Recorder 先持久化唯一 `(consumer_name,event_id)` 投影再 ACK。投影重放持有 30 秒租约，Confirm 成功为 `replayed`，失败恢复 `pending`；同一事件再次第五次失败 SHALL 复用投影并递增 `replay_cycle`。超级管理员通过受保护入口查询、重放或丢弃投影；Recorder 告警队列只能由受限运维工具或 RabbitMQ Management 处置。
+终态失败 SHALL 进入 Consumer DLQ Recorder；Recorder 先持久化唯一 `(consumer_name,event_id)` 投影再 ACK。投影重放持有 30 秒租约，Confirm 成功为 `replayed`，失败恢复 `pending`；同一事件再次第五次失败 SHALL 复用投影并递增 `replay_cycle`。在 `admin.messages.dead-letter.manage` 权限码下具备全量作用域（`scope.All`）的管理员通过受保护入口查询、重放或丢弃投影；Recorder 告警队列只能由受限运维工具或 RabbitMQ Management 处置。
 
 #### Scenario: Consumer 死信处置
 - **WHEN** 事件处理超过受控重试上限
@@ -389,7 +390,7 @@ App SHALL 在迁移成功后注册唯一 `messaging-cleanup` 后台任务，启�
 - **AND** 图片未绑定该公告或不存在时系统 SHALL 返回 `404 MSG_NOT_FOUND`
 
 ### Requirement: 管理端公告与分类表单选项只读查询
-系统 SHALL 提供只读选项路由 `GET /api/admin/announcements/options`（权限码 `admin.messages.announcement.manage`），返回当前管理员是否具备全量组织范围（`all_organizations`）、其可管辖组织清单、可用于受众配置的可选启用角色清单以及管辖组织下的已启用消息分类清单（附带 `organization_name`），不要求调用方额外具备组织管理、角色管理或消息分类管理权限。系统 SHALL 另提供只读选项路由 `GET /api/admin/message-categories/options`（权限码 `admin.messages.category.manage`），返回 `all_organizations` 与当前管理员可管辖组织清单，不要求调用方具备组织管理或公告管理权限。`GET /api/admin/message-categories` SHALL 在每条分类中返回 `organization_name`，并支持受管辖范围约束的 `organization_id` 筛选；`POST /api/admin/message-categories` 遇到同组织重复编码时 SHALL 返回 `409 MSG_STATE_CONFLICT`。
+系统 SHALL 提供只读选项路由 `GET /api/admin/announcements/options`（权限码 `admin.messages.announcement.manage`），按 `admin.messages.announcement.manage` 权限码求得的作用域返回当前管理员是否具备全量组织范围（`all_organizations`，对应 `scope.All`）、其精确可管辖组织清单、可用于受众配置的可选启用角色清单以及管辖组织下的已启用消息分类清单（附带 `organization_name`），不要求调用方额外具备组织管理、角色管理或消息分类管理权限。系统 SHALL 另提供只读选项路由 `GET /api/admin/message-categories/options`（权限码 `admin.messages.category.manage`），按 `admin.messages.category.manage` 权限码求得的作用域返回 `all_organizations` 与当前管理员精确可管辖组织清单，不要求调用方具备组织管理或公告管理权限。`GET /api/admin/message-categories` SHALL 在每条分类中返回 `organization_name`，并支持受管辖范围约束的 `organization_id` 筛选；`POST /api/admin/message-categories` 遇到同组织重复编码时 SHALL 返回 `409 MSG_STATE_CONFLICT`。
 
 #### Scenario: 仅持公告管理权限的管理员获取表单受控选项
 - **WHEN** 仅具备 `admin.messages.announcement.manage`（不具备组织、角色或分类管理权限）的管理员请求 `GET /api/admin/announcements/options`
@@ -429,15 +430,15 @@ App SHALL 在迁移成功后注册唯一 `messaging-cleanup` 后台任务，启�
 - **AND** `DELETE` SHALL 仅删除当前 `draft` 副本及其受众规则，不删除同 `logical_id` 兄弟副本与已绑定的 `files` 图片记录；对非 `draft` 副本调用返回 `409 MSG_STATE_CONFLICT`
 
 ### Requirement: 管理端单副本编辑生命周期与全员受众边界
-`PUT /api/admin/announcements/:id` SHALL 允许具备 `admin.messages.announcement.manage` 权限且覆盖目标组织管辖范围的管理员编辑 `draft`、`scheduled` 与尚未过期的 `published` 单副本，拒绝编辑 `expired`、`revoked` 或已到达 `expires_at` 的 `published` 副本并返回 `409 MSG_STATE_CONFLICT`。单副本编辑 SHALL 始终限定在当前副本所属组织 `message.OrganizationID` 内，不得跨组织迁移或裂变新副本；当超级管理员（`scope.All`）传入 `all_users: true` 且 `targets` 为空时，系统 SHALL 为当前副本写入仅作用于 `message.OrganizationID` 的 `type = "all"` 受众规则，不再因展开全量组织而失败。`draft` 与 `scheduled` 编辑 SHALL 递增 `aggregate_version` 且不写 Outbox，其中 `scheduled` 必须保持 `publish_at > now`；`published` 编辑 SHALL 保持 `publish_at` 不可变、递增 `aggregate_version` 并写 `MessageEdited` Outbox；任意状态设置 `expires_at` 必须严格晚于当前时间与生效 `publish_at`。请求中携带 `image_ids` 时仅追加绑定当前操作者上传的未过期临时图片到该副本 `logical_id`，不得解绑历史已绑图片。
+`PUT /api/admin/announcements/:id` SHALL 允许具备 `admin.messages.announcement.manage` 权限且覆盖目标组织管辖范围的管理员编辑 `draft`、`scheduled` 与尚未过期的 `published` 单副本，拒绝编辑 `expired`、`revoked` 或已到达 `expires_at` 的 `published` 副本并返回 `409 MSG_STATE_CONFLICT`。单副本编辑 SHALL 始终限定在当前副本所属组织 `message.OrganizationID` 内，不得跨组织迁移或裂变新副本；当对 `admin.messages.announcement.manage` 具备全量作用域（`scope.All`）的管理员传入 `all_users: true` 且 `targets` 为空时，系统 SHALL 为当前副本写入仅作用于 `message.OrganizationID` 的 `type = "all"` 受众规则，不再因展开全量组织而失败。`draft` 与 `scheduled` 编辑 SHALL 递增 `aggregate_version` 且不写 Outbox，其中 `scheduled` 必须保持 `publish_at > now`；`published` 编辑 SHALL 保持 `publish_at` 不可变、递增 `aggregate_version` 并写 `MessageEdited` Outbox；任意状态设置 `expires_at` 必须严格晚于当前时间与生效 `publish_at`。请求中携带 `image_ids` 时仅追加绑定当前操作者上传的未过期临时图片到该副本 `logical_id`，不得解绑历史已绑图片。
 
 #### Scenario: 编辑草稿与定时副本不产生刷新事件并校验时间边界
 - **WHEN** 管辖范围内的管理员通过 `PUT /api/admin/announcements/:id` 修改 `draft` 或 `scheduled` 副本的标题、正文、分类、受众、定时时间或有效期
 - **THEN** 系统 SHALL 在乐观版本校验通过后更新副本并递增 `aggregate_version`，且不写入 Outbox 事件
 - **AND** 若编辑 `scheduled` 副本时 `publish_at` 缺失或不晚于当前时间，或任意可编辑状态提交的 `expires_at` 不晚于当前时间或生效 `publish_at`，系统 SHALL 拒绝并返回 `422 MSG_MESSAGE_INVALID`
 
-#### Scenario: 超级管理员编辑全员公告单副本保留本组织全员受众或切换角色受众
-- **WHEN** 具备 `scope.All` 的超级管理员通过 `PUT /api/admin/announcements/:id` 编辑一条原为全员受众的公告单副本并传入 `all_users: true`（`targets` 为空）
+#### Scenario: 全量作用域管理员编辑全员公告单副本保留本组织全员受众或切换角色受众
+- **WHEN** 对 `admin.messages.announcement.manage` 具备全量作用域（`scope.All`）的管理员通过 `PUT /api/admin/announcements/:id` 编辑一条原为全员受众的公告单副本并传入 `all_users: true`（`targets` 为空）
 - **THEN** 系统 SHALL 仅更新当前副本所属组织的受众规则为 `type = "all"`，不修改同批次其他组织兄弟副本
 - **AND** 若不具备 `scope.All` 的组织管理员提交 `all_users: true`，系统 SHALL 返回 `403 MSG_SCOPE_DENIED`；管理员亦可将当前副本受众切换为当前组织全员或当前组织下指定角色
 

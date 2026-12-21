@@ -16,10 +16,10 @@
 | 模块 | 所有权 | 建议起点 |
 | --- | --- | --- |
 | `internal/identity` | 用户、验证码、登录、JWT、Refresh Token、独立登录会话（Cookie/SID）、用户资料与头像 | `application/service.go`、`adapters/http/routes.go` |
-| `internal/authorization` | 角色、权限、数据范围、访问快照、授权版本与授权总览/风险读模型 | `application/service.go`、`application/overview_service.go`、`domain/policy.go` |
+| `internal/authorization` | 角色模板（`scope_level`）、权限、作用域角色绑定（`user_role_bindings`）、按权限码求解的数据范围、访问快照、授权版本与授权总览/风险读模型 | `application/service.go`、`application/overview_service.go`、`domain/policy.go` |
 | `internal/navigation` | 菜单、角色菜单、菜单 API 绑定和可见菜单树 | `service.go`、`routes.go` |
 | `internal/apimetadata` | API 元数据、运行时访问策略和 API 同步 | `application/core.go`、`adapters/http/routes.go` |
-| `internal/organization` | 组织单位、成员关系、组织树和资源 Scope 查询 | `service.go`、`hierarchy.go` |
+| `internal/organization` | 组织单位、人事成员关系（`user_organizations`）、组织树和资源 Scope 辅助 | `service.go`、`hierarchy.go` |
 | `internal/dictionary` | 字典类型、字典条目及公开读取 | `service.go`、`http.go` |
 | `internal/files` | 管理员文件记录、存取、轮转和重新验证 | `application/service.go`、`adapters/http/routes.go` |
 | `internal/audit` | 请求审计、脱敏、异步记录和冷热归档 | `service.go`、`adapters/http/routes.go` |
@@ -38,7 +38,7 @@
 
 - Messaging RabbitMQ、Outbox 和 DLQ Recorder 处置见 [`runbooks/messaging.md`](runbooks/messaging.md)。
 - 工作台启动、代理、生产 SPA 回退和原生响应入口见 [根 README](../README.md#管理工作台)；隔离运行环境见 [`runbooks/configuration.md`](runbooks/configuration.md#工作台隔离联调环境)。
-- 真实用户归属读模型在 `internal/identity/application/admin_users.go`；用户定向角色写入由 Authorization 拥有，组织写入在 `internal/organization/user_memberships.go`。页面不得跨越这两个所有权或通过整组覆盖模拟逐人修改。
+- 真实用户归属读模型在 `internal/identity/application/admin_users.go`；用户定向作用域角色绑定写入（`PUT /api/admin/users/:id/role-bindings`，含 Scope Ceiling 与 Grant Ceiling）由 Authorization 拥有，人事组织归属写入（`PUT /api/admin/users/:id/organizations`）在 `internal/organization/user_memberships.go`。页面不得跨越这两个所有权或通过整组覆盖模拟逐人修改。
 - 工作台现行规格与响应契约分别见 [`admin-workbench`](../openspec/specs/admin-workbench/spec.md) 和 [`api-response-contract`](../openspec/specs/api-response-contract/spec.md)（源自历史变更 `build-admin-workbench` 与 `standardize-api-response-contract`）。
 
 Route Descriptor 是业务 HTTP 入口的唯一声明。新增或修改接口时，同时更新 Handler、访问等级、默认权限码、审计分类和完整 OpenAPI operation；App 从 Route Catalog Snapshot 统一执行 Gin 注册、启动 Seed、API/权限同步和文档生成。

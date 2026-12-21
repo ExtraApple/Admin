@@ -29,17 +29,33 @@
 
 | 文档 | 领域 |
 | --- | --- |
-| [`user-management.md`](modules/user-management.md) | 用户、会话、头像、邮箱验证与用户回收站边界 |
-| [`role-management.md`](modules/role-management.md) | 角色和角色关联 |
-| [`permission-management.md`](modules/permission-management.md) | 权限码、权限同步及授权总览／风险读模型入口 |
-| [`data-scope.md`](modules/data-scope.md) | 数据范围和资源过滤 |
+| [`user-management.md`](modules/user-management.md) | 用户、会话、头像、邮箱验证、逐人角色绑定入口与用户回收站边界 |
+| [`role-management.md`](modules/role-management.md) | 角色模板（`scope_level`）、权限/菜单配置与只读绑定视图 |
+| [`permission-management.md`](modules/permission-management.md) | 权限码、权限同步及作用域感知的授权总览／风险读模型入口 |
+| [`data-scope.md`](modules/data-scope.md) | Scoped RBAC 作用域角色绑定、按权限码求解与委派上限 |
 | [`menu-management.md`](modules/menu-management.md) | 菜单树和菜单维护 |
 | [`menu-api-integration.md`](modules/menu-api-integration.md) | 菜单与 API 权限码联动 |
 | [`api-metadata-management.md`](modules/api-metadata-management.md) | API 元数据、漂移治理和运行时策略 |
-| [`organization-management.md`](modules/organization-management.md) | 组织单位和组织成员 |
-| [`dictionary-management.md`](modules/dictionary-management.md) | 字典类型和字典条目 |
+| [`organization-management.md`](modules/organization-management.md) | 组织单位、人事成员归属、删前绑定引用保护与子树移树失效 |
+| [`dictionary-management.md`](modules/dictionary-management.md) | 字典类型、字典条目及默认 Seed 枚举（含 `binding_scope`、`role_scope_level`） |
 
-> **模块覆盖说明**：`messaging`、`files`、`audit` 不在 `modules/` 另建重复副本，统一见对应运维手册（[`runbooks/messaging.md`](runbooks/messaging.md)、[`runbooks/file-management.md`](runbooks/file-management.md)、[`runbooks/audit-logging.md`](runbooks/audit-logging.md)）与主规格（[`openspec/specs/internal-messaging/spec.md`](../openspec/specs/internal-messaging/spec.md)、[`openspec/specs/file-management/spec.md`](../openspec/specs/file-management/spec.md)、[`openspec/specs/file-access-contract/spec.md`](../openspec/specs/file-access-contract/spec.md)、[`openspec/specs/logging/spec.md`](../openspec/specs/logging/spec.md)）。授权总览与风险读模型见 [`modules/permission-management.md`](modules/permission-management.md)、[`openspec/specs/authorization-overview/spec.md`](../openspec/specs/authorization-overview/spec.md) 与 [ADR 0013](adr/0013-authorization-overview-as-scope-aware-read-model.md)。
+> **模块覆盖说明**：`messaging`、`files`、`audit` 不在 `modules/` 另建重复副本，统一见对应运维手册（[`runbooks/messaging.md`](runbooks/messaging.md)、[`runbooks/file-management.md`](runbooks/file-management.md)、[`runbooks/audit-logging.md`](runbooks/audit-logging.md)）与主规格（[`openspec/specs/internal-messaging/spec.md`](../openspec/specs/internal-messaging/spec.md)、[`openspec/specs/file-management/spec.md`](../openspec/specs/file-management/spec.md)、[`openspec/specs/file-access-contract/spec.md`](../openspec/specs/file-access-contract/spec.md)、[`openspec/specs/logging/spec.md`](../openspec/specs/logging/spec.md)）。授权总览与风险读模型见 [`modules/permission-management.md`](modules/permission-management.md)、[`openspec/specs/authorization-overview/spec.md`](../openspec/specs/authorization-overview/spec.md)、[ADR 0013](adr/0013-authorization-overview-as-scope-aware-read-model.md) 与 [ADR 0017](adr/0017-scoped-rbac-role-bindings.md)。
+
+## 架构决策（ADR）索引
+
+完整长期架构决策位于 [`adr/`](adr/)，关键演进记录包括：
+
+- [ADR 0001 — OpenSpec 作为行为事实来源](adr/0001-openspec-as-behavior-source-of-truth.md)
+- [ADR 0002 — 开发期 AutoMigrate 与幂等 Seed](adr/0002-development-database-evolution-with-automigrate-and-seed.md)
+- [ADR 0003 — 权限码统一菜单与 API 授权](adr/0003-permission-code-unifies-menu-and-api-authorization.md)
+- [ADR 0004 — Authorization 拥有授权版本存储](adr/0004-authorization-owns-access-version-storage.md)
+- [ADR 0006 — 模块化分层单体契约与组合根](adr/0006-modular-layered-monolith-contracts-and-composition-root.md)
+- [ADR 0011 — React 工作台与可定制 UI 技术栈](adr/0011-react-frontend-and-customizable-ui-stack.md)
+- [ADR 0012 — 面向用户的归属关系维护](adr/0012-user-oriented-membership-management.md)
+- [ADR 0013 — 授权总览作为作用域感知只读模型](adr/0013-authorization-overview-as-scope-aware-read-model.md)
+- [ADR 0014 — 浏览器会话恢复协议](adr/0014-browser-session-recovery.md)
+- [ADR 0016 — 薄组合根与模块演进所有权](adr/0016-thin-composition-root-and-module-evolution-ownership.md)
+- [ADR 0017 — 迁移至按权限码求解的作用域角色绑定（Scoped RBAC）](adr/0017-scoped-rbac-role-bindings.md)
 
 ## 运维手册
 
@@ -56,7 +72,7 @@
 | [`api-documentation.md`](runbooks/api-documentation.md) | Swagger UI 和 OpenAPI 维护 |
 | [`ui-acceptance-test-accounts.md`](runbooks/ui-acceptance-test-accounts.md) | UI 验收测试账号用途、数据边界与使用规则 |
 
-工作台 npm 命令、开发代理、同源生产部署、内存 Access／HttpOnly Refresh Cookie 与 API Client 原生入口见 [根 README](../README.md#管理工作台)。可信外部 Origin、回环开发例外及同窗口切换／回滚边界见 [配置手册](runbooks/configuration.md#浏览器会话与反向代理)；Cookie 控制命令、退出待确认及故障恢复见 [登录安全策略](runbooks/login-security.md)。隔离 MySQL／Redis／MinIO 与真实数据准备边界见 [配置手册](runbooks/configuration.md#工作台隔离联调环境)，用户定向编辑及 409 处理见 [用户管理](modules/user-management.md)；架构取舍见 [ADR 0011](adr/0011-react-frontend-and-customizable-ui-stack.md) 和 [ADR 0012](adr/0012-user-oriented-membership-management.md)。
+工作台 npm 命令、开发代理、同源生产部署、内存 Access／HttpOnly Refresh Cookie 与 API Client 原生入口见 [根 README](../README.md#管理工作台)。可信外部 Origin、回环开发例外及同窗口切换／回滚边界见 [配置手册](runbooks/configuration.md#浏览器会话与反向代理)；Cookie 控制命令、退出待确认及故障恢复见 [登录安全策略](runbooks/login-security.md)。隔离 MySQL／Redis／MinIO 与真实数据准备边界见 [配置手册](runbooks/configuration.md#工作台隔离联调环境)，用户定向角色绑定／组织编辑及 409 处理见 [用户管理](modules/user-management.md)；架构取舍见 [ADR 0011](adr/0011-react-frontend-and-customizable-ui-stack.md)、[ADR 0012](adr/0012-user-oriented-membership-management.md) 与 [ADR 0017](adr/0017-scoped-rbac-role-bindings.md)。
 
 历史资料与已退役迁移记录（如授权版本停机切换记录 [`archive/access-version-storage-switch.md`](archive/access-version-storage-switch.md)、早期架构演进摘要 [`archive/architecture-evolution.md`](archive/architecture-evolution.md) 与时点评审快照 [`archive/reviews/`](archive/reviews/)）统一收口于 [`archive/`](archive/README.md)，均属只读归档，不作为现行运维或行为依据。
 

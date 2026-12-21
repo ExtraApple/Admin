@@ -14,11 +14,11 @@
 
 本规格的受保护身份 SHALL 依据现存实际admin角色关联判断，不得使用只包含启用角色的运行时有效授权投影；admin角色停用不解除其关联用户的管理保护。
 
-只要普通角色当前custom范围仍引用组织，组织删除 SHALL 拒绝，角色停用或当前无成员不豁免。解除引用须由有相应配置权限者先完成；删除本身不得清空custom、改成self/all或留下空custom。
+只要 `user_role_bindings` 中仍存在指向该组织的 `org` 或 `org_tree` 角色绑定引用，组织删除 SHALL 拒绝（返回 `409 ORG_CONFLICT`），角色停用或目标用户已停用不豁免。解除绑定引用须由有相应配置权限者先完成；组织删除本身不得自动清理角色绑定或变更其作用域。
 
-真正改变parent_id的合法组织移动 SHALL 在受保护的当前父图中识别旧新祖先范围根，仅将后代组织集合因本次移动发生改变的根用于org_and_children层级依赖查询；具有适用org_and_children角色且成员组织命中这些根的用户 SHALL 被去重纳入版本处理，依赖者可能在移动子树内外。移动、依赖事实稳定读取及用户版本 SHALL 在同一最外层事务完成；不得仅使用移动节点成员或逐用户最终有效范围差分，另一角色重复授权或all范围也不豁免已有层级事实依赖。
+真正改变 `parent_id` 的合法组织移动 SHALL 在受保护的当前父图中识别旧新祖先范围根，仅将后代组织集合因本次移动发生改变的根用于 `org_tree` 角色绑定依赖查询；在 `user_role_bindings` 中持有启用非 `admin` 角色且 `scope_type = org_tree` 命中这些根的用户 SHALL 被去重纳入版本处理（不再读取 `user_organizations`），依赖者可能在移动子树内外。移动、依赖事实稳定读取及用户版本 SHALL 在同一最外层事务完成；不得仅使用移动节点成员或逐用户最终有效范围差分，另一绑定提供的重复或 `global` 授权也不豁免已有 `org_tree` 事实依赖。
 
-没有真实parent_id变化、纯名称/排序等展示变化及纯成员变化 SHALL NOT 触发本项层级失效；纯成员变化遵循各成员入口的差量规则，org/self/custom的固定组织ID也不因父边移动自动成为org_and_children依赖。
+没有真实 `parent_id` 变化、纯名称/排序等展示变化及纯成员变化 SHALL NOT 触发本项层级失效；纯成员变化遵循各成员入口的差量规则，`org`、`self` 与 `global` 绑定也不因父边移动自动成为 `org_tree` 层级依赖。
 
 #### Scenario: 查询组织单位列表
 - **WHEN** 管理员请求 `GET /api/admin/organizations`
@@ -37,18 +37,18 @@
 - **WHEN** 合法删除请求的目标组织含本人或受保护身份成员
 - **THEN** 系统 SHALL 拒绝删除，组织、成员与授权版本保持不变
 
-#### Scenario: 残留custom引用阻止组织删除
-- **WHEN** 目标组织仍被普通角色当前custom配置引用，不论该角色启用状态或成员数量
-- **THEN** 系统 SHALL 拒绝整次删除，组织、范围、关系与版本无本请求变化
+#### Scenario: 残留角色绑定引用阻止组织删除
+- **WHEN** 目标组织仍被 `user_role_bindings` 中的 `org` 或 `org_tree` 绑定引用，不论对应角色启用状态
+- **THEN** 系统 SHALL 返回 `409 ORG_CONFLICT` 并拒绝整次删除，组织、角色绑定、成员关系与版本无本请求变化
 
-#### Scenario: 解除引用后合法删除
-- **WHEN** 有权限者已解除custom引用或切换范围，且其他组织删除前提满足
+#### Scenario: 解除绑定引用后合法删除
+- **WHEN** 有权限者已移除指向该组织的全部 `org` / `org_tree` 角色绑定，且其他组织删除前提满足
 - **THEN** 系统 SHALL 允许按既有删除契约继续，不删除无关角色或配置
 
-#### Scenario: 树外祖先范围依赖者失效
-- **WHEN** 组织移动改变旧或新祖先根的org_and_children覆盖，某用户在移动子树外但通过其成员根和角色依赖该层级
-- **THEN** 系统 SHALL 将该用户纳入版本处理，提交后旧Access/Refresh失效
-- **AND** 不得因其另有all角色或重复授权使最终有效范围未变而遗漏该依赖
+#### Scenario: 树外祖先子树绑定依赖者失效
+- **WHEN** 组织移动改变旧或新祖先根的 `org_tree` 后代覆盖，某用户在移动子树外但持有命中该祖先根的启用非 `admin` `org_tree` 角色绑定
+- **THEN** 系统 SHALL 将该用户纳入版本处理，提交后旧 Access/Refresh 失效
+- **AND** 不得因其另有 `global` 绑定或重复授权使最终有效范围未变而遗漏该依赖
 
 #### Scenario: 移动事实和多个用户版本共同回滚
 - **WHEN** 组织移动后处理第一个或后续依赖用户版本失败
@@ -67,7 +67,7 @@
 - **AND** 同级节点按 sort asc, id asc 排序
 
 ### Requirement: 组织树节点可管理标志
-`GET /api/admin/organizations/tree` SHALL 在现有按 `parent_id` 组装、同级按 `sort asc, id asc` 排序的组织树中，为每个返回节点提供 `manageable: boolean`；操作者数据范围内的节点为 true，范围外仅为展示树结构保留的祖先为 false。仅用于定位的祖先 SHALL NOT 作为组织详情、移动或成员写入的目标。
+`GET /api/admin/organizations/tree` SHALL 在现有按 `parent_id` 组装、同级按 `sort asc, id asc` 排序的组织树中，按操作者在 `admin.organizations.tree.get` 权限码下求得的数据范围为每个返回节点提供 `manageable: boolean`；操作者数据范围内的节点为 true，范围外仅为展示树结构保留的祖先为 false。仅用于定位的祖先 SHALL NOT 作为组织详情、移动或成员写入的目标。
 
 #### Scenario: 范围内节点与范围外祖先
 - **WHEN** 管理员读取组织树，数据范围内的组织有范围外祖先
@@ -86,7 +86,7 @@
 逐人组织无变化判断 SHALL 只比较本入口承诺的可管理关系，保留隐藏归属及原joined_at；仍须先锁定/按既有规则初始化比较版本并完成全部校验。合法无变化返回当前版本，不执行EnsureAndIncrement；真实修改仅提升目标用户一次，关系差量及版本共同提交。
 
 #### Scenario: 修改单个普通用户的组织归属
-- **WHEN** 有权限的管理员为范围内非本人、且未拥有 `admin` 角色的用户提交完整可管理组织 ID 集合和当前 `expected_access_version`
+- **WHEN** 有权限的管理员为范围内非本人、且未持有现存 `admin` 角色绑定的用户提交完整可管理组织 ID 集合和当前 `expected_access_version`
 - **THEN** 系统仅为该用户增加新选择的组织关系并移除未提交的可管理组织关系，保留所有范围外关系及其他用户成员关系
 - **AND** 仅可管理关系真实变化时，系统提升目标用户的授权版本，返回新的 `access_version` 并使旧 Access Token 和 Refresh Token 失效；合法无变化返回当前版本
 
@@ -109,13 +109,13 @@
 - **AND** 系统不修改任何成员关系或授权版本，客户端须重新读取详情后才能提交新选择，不得静默覆盖并发变更
 
 #### Scenario: 组织写入受保护或越权
-- **WHEN** 请求试图修改操作者本人、已有 `admin` 角色的用户或操作者数据范围外的用户，或操作者缺少 `admin.users.id.organizations.put` 权限
+- **WHEN** 请求试图修改操作者本人、持有现存 `admin` 角色绑定的用户或操作者数据范围外的用户，或操作者缺少 `admin.users.id.organizations.put` 权限
 - **THEN** 系统拒绝整个请求，组织关系和授权版本保持不变
 
 #### Scenario: 并发编辑两个归属维度
-- **WHEN** 两次角色或组织归属写入基于同一目标用户的 `expected_access_version` 并发提交
+- **WHEN** 逐人角色绑定写入（`PUT /api/admin/users/:id/role-bindings`）与逐人组织归属写入（`PUT /api/admin/users/:id/organizations`）基于同一目标用户的 `expected_access_version` 并发提交
 - **THEN** 两种写入均在各自事务中锁定该用户版本并先比较再变更，基于同一旧版本最多一项真实修改成功提交；合法无变化不提升版本
-- **AND** 真实修改已提升版本后，仍携旧版本的另一项返回对应模块HTTP 409且无部分提交；无变化先完成则不阻止随后合法真实修改
+- **AND** 真实修改已提升版本后，仍携旧版本的另一项返回对应模块HTTP 409（`AUTHZ_CONFLICT` 或 `ORG_CONFLICT`）且无部分提交；无变化先完成则不阻止随后合法真实修改
 
 #### Scenario: 组织删除先于归属写入
 - **WHEN** 目标组织已合法删除，逐人归属请求随后提交
@@ -143,22 +143,22 @@
 - **AND** 非登录Token认证仍不得借此初始化缺行
 
 ### Requirement: 组织数据范围过滤
-系统 SHALL 基于当前用户角色的数据范围过滤组织和用户查询结果。
+系统 SHALL 按每次查询或写入对应的精确权限码，合并当前用户拥有该权限码的全部启用角色绑定（`user_role_bindings`）求解组织或用户数据范围并过滤结果；`user_organizations` 成员归属不再决定操作者自身的管理范围。
 
 #### Scenario: 查询组织列表时应用数据范围
 - **WHEN** 管理员请求 `GET /api/admin/organizations`
-- **THEN** 系统只返回当前用户数据范围内的组织
-- **AND** 如果用户拥有全部数据范围，系统返回全部组织
+- **THEN** 系统按 `admin.organizations.get` 权限码求解组织作用域，仅返回匹配绑定（`org` 单组织与 `org_tree` 子树）覆盖的组织
+- **AND** 若存在匹配的 `global` 绑定或启用的 `admin(global, 0)` 绑定，系统返回全部组织；仅持有 `self` 绑定或无匹配绑定时返回空列表
 
 #### Scenario: 查询组织树时应用数据范围
 - **WHEN** 管理员请求 `GET /api/admin/organizations/tree`
-- **THEN** 系统只返回当前用户数据范围内的组织节点
-- **AND** 系统保留可见节点的祖先节点，保证树形结构可展示
+- **THEN** 系统按 `admin.organizations.tree.get` 权限码求解组织作用域，仅将覆盖范围内的节点标记为可管理
+- **AND** 系统保留可见节点的祖先节点（`manageable = false`），保证树形结构可展示
 
 #### Scenario: 查询用户列表时应用数据范围
 - **WHEN** 管理员请求 `GET /api/admin/users`
-- **THEN** 系统只返回当前用户数据范围内的用户
-- **AND** `self` 数据范围至少允许用户看到自己
+- **THEN** 系统按 `admin.users.get` 权限码求解用户作用域，仅返回可见组织下的成员用户及（在存在任意匹配绑定时）操作者本人
+- **AND** 仅持有 `self` 绑定时只返回操作者本人；无匹配绑定时返回空列表
 
 ### Requirement: 防止组织循环
 系统 SHALL 防止组织父子关系形成循环。
@@ -189,7 +189,7 @@
 - **THEN** 系统 SHALL 允许合法移到根节点，不将层级根哨兵套成成员目标非法ID
 
 ### Requirement: 组织成员绑定
-系统 SHALL 支持管理员将用户绑定到组织。
+系统 SHALL 支持管理员将用户绑定到组织作为人事与目录成员归属（`user_organizations`），用于组织成员展示、界定组织下包含哪些用户以及消息动态受众；组织成员关系与用户角色绑定解耦，不再隐式决定操作者自身的数据管理范围。
 
 组织整组覆盖 SHALL 对原始目标及实际移除用户完整校验存在和适用范围；本人或受保护关系的真实新增/移除 SHALL 整次拒绝。满足其他前提的原有本人/受保护关系可以原样保留，不能仅因出现在目标集合而拒绝维护其他合法成员。
 

@@ -38,10 +38,10 @@ RABBITMQ_VHOST=admin
 
 Linux、Docker、Kubernetes 部署时不必依赖 `.env` 文件，可以直接注入同名环境变量，详细示例见 [docs/runbooks/configuration.md](docs/runbooks/configuration.md)。
 
-超级管理员会在启动时按新 RBAC 体系自动兜底创建，管理员身份只看：
+超级管理员会在启动时按 Scoped RBAC 体系自动兜底创建，全局超级管理员身份只看启用的 `admin` 全局绑定：
 
 ```text
-users -> user_roles -> roles.code = "admin"
+users -> user_role_bindings (scope_type = "global", organization_id = 0) -> roles.code = "admin"
 ```
 
 ## 启动

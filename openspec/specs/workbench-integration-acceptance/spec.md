@@ -26,7 +26,7 @@
 - **WHEN** 验收执行页面矩阵
 - **THEN** 每个可见路由至少验证加载、权限渲染、读取结果和空／错误状态
 - **AND** 每个模块至少验证一条真实写链路
-- **AND** 高影响操作（权限、数据范围、菜单／API 同步、用户角色／组织、邮箱、头像）全部覆盖
+- **AND** 高影响操作（角色模板权限／菜单、菜单／API 同步、用户作用域角色绑定 `/users/:id/role-bindings`、用户组织归属、邮箱、头像）全部覆盖
 
 #### Scenario: API contract coverage
 
@@ -37,13 +37,13 @@
 
 ### Requirement: Role, permission, and data-scope coverage
 
-验收 SHALL 使用超级管理员、受限管理员、无管理权限用户、停用用户，以及组织范围内／范围外两类数据。
+验收 SHALL 使用持有 `admin(global, 0)` 绑定的超级管理员、按角色绑定受限的组织管理员（含单组织 `org` 与子树 `org_tree` 绑定）、无管理权限用户、停用用户，以及组织范围内／范围外两类数据。
 
 #### Scenario: Permission mismatch detection
 
-- **WHEN** 受限管理员访问未授权页面或 API
+- **WHEN** 受限管理员访问未授权页面或 API，或尝试超出 Scope Ceiling／Grant Ceiling 的角色绑定写入
 - **THEN** 导航隐藏未授权入口，直接访问被页面守卫和 API 403 同时拒绝
-- **AND** 范围内数据可见，范围外数据不可见或被拒绝
+- **AND** 按操作权限码求得范围内的数据可见，范围外数据不可见或被拒绝，跨组织绑定不串联
 - **AND** 停用用户的登录和旧会话在后续请求失效
 
 ### Requirement: Failure and weak-network recovery

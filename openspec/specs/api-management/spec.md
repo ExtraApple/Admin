@@ -310,12 +310,12 @@ API 管理维护后台接口元数据，用于接口分组、启停、权限码�
 - **THEN** 系统拒绝请求
 
 #### Scenario: 超级管理员兜底
-- **WHEN** 已认证用户拥有 `admin` 角色
+- **WHEN** 已认证用户持有启用的 `admin(global, 0)` 角色绑定
 - **AND** 请求不是被禁用的 API
 - **THEN** 系统允许请求继续
 
 #### Scenario: 首次同步例外
-- **WHEN** `admin` 角色用户调用 `POST /api/admin/apis/sync` 或 `POST /api/admin/apis/sync-permissions`
+- **WHEN** 持有启用 `admin(global, 0)` 绑定的超级管理员调用 `POST /api/admin/apis/sync` 或 `POST /api/admin/apis/sync-permissions`
 - **THEN** 系统允许请求用于初始化 API 元数据
 
 ### Requirement: API 生成按钮菜单
@@ -380,20 +380,20 @@ API 管理维护后台接口元数据，用于接口分组、启停、权限码�
 
 #### Scenario: 死信 Outbox 重放权限
 - **WHEN** 请求 `GET /api/admin/message-outboxes` 或 `POST /api/admin/message-outboxes/:id/replay`
-- **THEN** API Metadata SHALL 将接口限制为超级管理员
+- **THEN** 接口 SHALL 要求对应权限码并在业务层要求全量作用域（`scope.All`）
 - **AND** 重放接口 SHALL 声明默认 Permission Code `admin.messages.outbox.replay`
 - **AND** 重放接口 SHALL 仅接受 `dead` 状态的 Outbox
 
 #### Scenario: Consumer 死信管理权限
 - **WHEN** 请求 Consumer DLQ 查询、重放或丢弃入口
-- **THEN** API Metadata SHALL 将接口限制为超级管理员
+- **THEN** 接口 SHALL 要求对应权限码并在业务层要求全量作用域（`scope.All`）
 - **AND** 接口 SHALL 声明默认 Permission Code `admin.messages.dead-letter.manage`
 
 #### Scenario: 消息接口动态授权
 - **WHEN** 非超级管理员请求消息、公告、消息分类或死信管理入口
 - **AND** API Metadata 已启用且用户拥有对应消息 Permission Code
 - **THEN** 系统 SHALL 允许请求进入 Messaging Handler
-- **AND** 用户缺少权限或超出组织数据范围时 SHALL 拒绝请求
+- **AND** 用户缺少权限或超出该权限码由角色绑定求得的组织数据范围时 SHALL 拒绝请求
 
 #### Scenario: WebSocket 成功帧不创建 API 权限
 - **WHEN** 权限同步处理消息 WebSocket 路由

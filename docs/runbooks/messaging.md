@@ -60,8 +60,8 @@ Files 在短数据库事务中先登记 `message_image_cleanup_jobs`，提交后
 - `GET /ping` 只表示进程存活。
 - `GET /api/ready` 只返回应用状态、RabbitMQ 受控状态、Outbox pending 数量和 `last_error_code`。
 - Consumer DLQ pending 数量、最旧年龄和告警状态不加入 `/api/ready`，通过注入的 `MessagingMetrics.RecordConsumerDLQPending` 交给部署监控。
-- `admin.messages.outbox.replay` 只允许超级管理员重放死信 Outbox。
-- `admin.messages.dead-letter.manage` 只允许超级管理员查询、重放或丢弃 Consumer DLQ 投影。
+- `admin.messages.outbox.replay` 仅允许在该权限码下具备全局作用域（`scope.All`，即活跃 `admin(global, 0)` 或对应 `global` 绑定）的管理员重放死信 Outbox。
+- `admin.messages.dead-letter.manage` 仅允许在该权限码下具备全局作用域（`scope.All`）的管理员查询、重放或丢弃 Consumer DLQ 投影。
 
 ## 日常检查
 
@@ -88,7 +88,7 @@ Recorder 写入 Consumer DLQ 投影失败时，消息保持未 ACK，由 Broker 
 
 ## 死信 Outbox 处置
 
-超级管理员且具备 `admin.messages.outbox.replay` 权限时，使用 `GET /api/admin/message-outboxes` 查询，使用 `POST /api/admin/message-outboxes/:id/replay` 重放原 dead 记录。重放保留原事件 ID 与聚合版本，不创建第二次公告发布事件。
+在 `admin.messages.outbox.replay` 权限码下具备全局作用域（`scope.All`）的管理员，使用 `GET /api/admin/message-outboxes` 查询，使用 `POST /api/admin/message-outboxes/:id/replay` 重放原 dead 记录。重放保留原事件 ID 与聚合版本，不创建第二次公告发布事件。
 
 Outbox 第五次发布失败进入 dead；网络恢复不会自动复活 dead，且该记录可阻挡同副本的更高版本事件。公告 published 状态不因投递失败回滚，自动公告维护不会重新发布它。此入口与 Consumer DLQ 重放不同。
 
