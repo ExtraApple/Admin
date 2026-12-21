@@ -250,3 +250,26 @@ describe('email verification client contract', () => {
     expect(errorMessage(stale)).toContain('待验证邮箱已变化');
   });
 });
+
+describe('scoped RBAC error translations', () => {
+  it('maps authorization and organization permission/validation codes to localized copy', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(response(403, 'AUTHZ_PERMISSION_DENIED', null, 'denied'))
+      .mockResolvedValueOnce(response(403, 'ORG_PERMISSION_DENIED', null, 'denied'))
+      .mockResolvedValueOnce(response(422, 'AUTHZ_VALIDATION_INVALID', {
+        fields: [
+          { field: 'bindings', error_code: 'AUTHZ_BINDINGS_INVALID', message: 'invalid bindings' },
+          { field: 'expected_access_version', error_code: 'AUTHZ_ACCESS_VERSION_INVALID', message: 'invalid version' },
+        ],
+      }, 'validation failed')));
+    const authzDenied = await api.put('/api/admin/users/7/role-bindings', {}).catch(value => value);
+    const orgDenied = await api.delete('/api/admin/organizations/7').catch(value => value);
+    const invalidBindings = await api.put('/api/admin/users/7/role-bindings', {}).catch(value => value);
+    expect(errorMessage(authzDenied)).toBe('当前账号无权授予所选角色或作用域。');
+    expect(errorMessage(orgDenied)).toBe('没有权限操作目标组织。');
+    expect(fieldMessages(invalidBindings)).toEqual({
+      bindings: ['角色绑定配置不合法，请检查角色、作用域与组织选择。'],
+      expected_access_version: ['授权版本无效，请重新读取用户资料后重试。'],
+    });
+  });
+});

@@ -94,7 +94,7 @@ describe('Cookie-backed browser session lifecycle', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(state.getSnapshot()).toMatchObject({ phase: 'recovery-required', context, sessionId: sid });
     const count = fetch.mock.calls.length;
-    await expect(api.put('/api/admin/users/8/roles', { role_ids: [] })).rejects.toMatchObject({ errorCode: 'CLIENT_SESSION_RECOVERY_REQUIRED' });
+    await expect(api.put('/api/admin/users/8/role-bindings', { bindings: [], expected_access_version: 1 })).rejects.toMatchObject({ errorCode: 'CLIENT_SESSION_RECOVERY_REQUIRED' });
     expect(fetch).toHaveBeenCalledTimes(count);
     await state.refresh();
     expect(state.getSnapshot()).toMatchObject({ phase: 'authenticated', context, sessionId: sid });
@@ -108,9 +108,9 @@ describe('Cookie-backed browser session lifecycle', () => {
     await state.refresh();
     expect(state.getSnapshot()).toMatchObject({ phase: 'authenticated', context, sessionId: sid });
     fetch.mockResolvedValueOnce(envelope(403, null, 'API_META_PERMISSION_DENIED'));
-    await expect(api.put('/api/admin/users/8/roles', {})).rejects.toMatchObject({ status: 403 });
+    await expect(api.put('/api/admin/users/8/role-bindings', {})).rejects.toMatchObject({ status: 403 });
     expect(state.getSnapshot().phase).toBe('authenticated');
-    expect(fetch.mock.calls.filter(([path]) => path === '/api/admin/users/8/roles')).toHaveLength(1);
+    expect(fetch.mock.calls.filter(([path]) => path === '/api/admin/users/8/role-bindings')).toHaveLength(1);
   });
 
   it('does not let a late protected 401 clear a newer explicit login', async () => {
@@ -205,10 +205,10 @@ describe('Cookie-backed browser session lifecycle', () => {
   it('clears a definitively invalid identity without replay or automatic renewal', async () => {
     const { state, api, fetch } = await setup(); await state.login(input);
     fetch.mockResolvedValueOnce(envelope(401, null, 'AUTHN_TOKEN_INVALID'));
-    await expect(api.put('/api/admin/users/8/roles', {})).rejects.toMatchObject({ status: 401 });
+    await expect(api.put('/api/admin/users/8/role-bindings', {})).rejects.toMatchObject({ status: 401 });
     expect(state.getSnapshot()).toMatchObject({ phase: 'anonymous', context: null });
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(fetch.mock.calls.filter(([path]) => path === '/api/admin/users/8/roles')).toHaveLength(1);
+    expect(fetch.mock.calls.filter(([path]) => path === '/api/admin/users/8/role-bindings')).toHaveLength(1);
     expect(fetch.mock.calls.filter(([path]) => path === '/api/refresh')).toHaveLength(0);
   });
 

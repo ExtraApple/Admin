@@ -14,7 +14,7 @@ describe('real menus and permissions jointly authorize entry', () => {
   });
   it('recognizes backend admin fallback from real roles, never legacy user.role or invented menus', () => {
     const administrator = { ...context, roles: ['admin'], permissions: [] };
-    expect(hasPermission(administrator, 'admin.users.id.roles.put')).toBe(true);
+    expect(hasPermission(administrator, 'admin.users.id.role-bindings.put')).toBe(true);
     expect(canAccessModule(administrator, 'users')).toBe(true);
     expect(canAccessModule({ ...administrator, menus: [] }, 'users')).toBe(false);
     expect(hasPermission({ ...context, roles: [], permissions: [] }, 'admin.users.get')).toBe(false);
@@ -76,7 +76,7 @@ describe('authorization overview entry points', () => {
 });
 describe('login destination', () => {
   it('preserves direct detail/editor URLs including filters and hash', () => {
-    expect(safeDestination('/users/7/roles?source=users#selection')).toBe('/users/7/roles?source=users#selection');
+    expect(safeDestination('/users/7/role-bindings?source=users#selection')).toBe('/users/7/role-bindings?source=users#selection');
   });
   it.each([undefined, 'https://example.com', '//example.com', '/\\example.com', '/login', '/register?from=users'])('rejects external or auth-loop destinations: %s', value => {
     expect(safeDestination(value)).toBe('/');

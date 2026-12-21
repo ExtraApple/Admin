@@ -190,6 +190,7 @@ describe('OrganizationPages create and delete', () => {
     const deleteBtn = Array.from(container.querySelectorAll('button')).find(btn => btn.textContent === '删除组织')!;
     await act(async () => { deleteBtn.click(); });
     await flush();
+    expect(document.body.textContent).toContain('角色绑定引用');
     const confirmBtn = Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent === '确认删除')!;
     await act(async () => { confirmBtn.click(); });
     await flush();

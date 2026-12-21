@@ -62,17 +62,17 @@
 .mg-table-desktop td > small { display: block; margin-top: 2px; color: var(--mg-muted); font-size: 12px; }
 .management .mg-table-desktop .ui-button { min-height: 32px; padding: 4px 10px; font-size: 13px; }
 .mg-user-list .mg-table-desktop td { font-size: 13.5px; }
-.mg-user-list th:first-child { width: 19%; }
-.mg-user-list th:nth-child(2) { width: 17%; }
-.mg-user-list th:nth-child(3) { width: 25%; }
+.mg-user-list th:first-child { width: 18%; }
+.mg-user-list th:nth-child(2) { width: 24%; }
+.mg-user-list th:nth-child(3) { width: 21%; }
 .mg-user-list th:nth-child(4) { width: 100px; }
 .mg-user-list th:last-child { width: 136px; text-align: right; }
 .mg-user-list td:last-child { text-align: right; }
 .mg-deleted-user-list .mg-table-desktop td { font-size: 13.5px; }
-.mg-deleted-user-list th:first-child { width: 25%; }
+.mg-deleted-user-list th:first-child { width: 23%; }
 .mg-deleted-user-list th:nth-child(2) { width: 175px; }
-.mg-deleted-user-list th:nth-child(3) { width: 17%; }
-.mg-deleted-user-list th:nth-child(4) { width: 18%; }
+.mg-deleted-user-list th:nth-child(3) { width: 22%; }
+.mg-deleted-user-list th:nth-child(4) { width: 16%; }
 .mg-deleted-user-list th:last-child { width: 190px; text-align: right; }
 .mg-deleted-user-list td:last-child { text-align: right; }
 .mg-deleted-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
@@ -371,9 +371,20 @@
   .mg-audit-actions .ui-button { flex: 1; }
   .mg-audit-sheet.ui-sheet-content { width: 100vw; padding: 20px; }
 }
-@media (max-width: 520px) {
-  .mg-audit-meta > div { grid-template-columns: 1fr; gap: 3px; }
-}
+.mg-role-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.mg-radio-copy { display: grid; gap: 2px; min-width: 0; }
+.mg-radio-copy strong { font-weight: 600; color: var(--mg-ink); }
+.mg-radio-copy small { color: var(--mg-muted); font-size: 12px; font-weight: 400; }
+.mg-binding-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.mg-binding-toolbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mg-binding-list { display: grid; gap: 10px; margin: 12px 0; }
+.mg-binding-row { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--mg-line); border-radius: 7px; background: var(--mg-surface); }
+.mg-binding-row-invalid { border-color: var(--mg-warning-line); background: var(--mg-warning-bg); }
+.mg-binding-fields { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.9fr) minmax(0, 1.25fr) auto; gap: 10px; align-items: end; }
+.mg-binding-field { display: grid; gap: 4px; min-width: 0; color: var(--mg-muted); font-size: 12.5px; font-weight: 600; }
+.mg-binding-field select { width: 100%; min-width: 0; }
+.mg-binding-row-actions { display: flex; align-items: center; justify-content: flex-end; }
+.mg-binding-readonly { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--mg-line); }
 .mg-overview-risk-results { margin-top: 18px; }
 @media (max-width: 850px) {
   .management button, .management select, .management input { min-height: 44px; }
@@ -381,4 +392,11 @@
   .management .mg-back, .management .mg-list-link, .management .mg-tree-node, .management .mg-audit-tabs button, .management .mg-audit-filters input, .management .mg-pagination select { min-height: 44px; }
   .management .mg-table-desktop .ui-button, .management .mg-pagination .ui-button, .management .mg-risk-pager .ui-button, .management .mg-audit-presets .ui-button { min-height: 44px; padding: 8px 14px; font-size: 14px; }
   .mg-audit-sheet .mg-audit-block-actions .ui-button-sm { min-height: 44px; padding: 8px 14px; font-size: 14px; }
+  .mg-binding-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .mg-audit-meta > div { grid-template-columns: 1fr; gap: 3px; }
+  .mg-binding-fields { grid-template-columns: 1fr; }
+  .mg-binding-row-actions { justify-content: stretch; }
+  .mg-binding-row-actions .ui-button { width: 100%; }
 }

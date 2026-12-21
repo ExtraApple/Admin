@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Link, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
 import { api, ApiError, errorMessage, fieldMessages } from '@/lib/api';
-import type { AdminUser, ApiImpactTargetDetails, ImpactPreview, ManagementConflictCode, Organization, Page } from '@/lib/models';
+import type { AdminUser, ApiImpactTargetDetails, BindingScopeType, ImpactPreview, ManagementConflictCode, Organization, OverviewScopeMode, Page, RoleScopeLevel, UserRoleBinding } from '@/lib/models';
 import { useSession } from '@/lib/session';
 import { authorizationOverviewPermission, authorizationRisksPermission, canAccessAuthorizationOverview, canAccessAuthorizationRisks, canAccessModule } from '@/lib/navigation';
 import { Button } from '@/components/ui/button';
@@ -79,10 +79,45 @@ export function PageHeading({ title, intro, eyebrow, back, actions }: { title: s
   return <header className="mg-heading">{back && <Link className="mg-back" to={back.to}>← {back.label}</Link>}<div className="mg-heading-row"><div className="mg-heading-main">{eyebrow && <span className="mg-eyebrow">{eyebrow}</span>}<h1 ref={heading} tabIndex={-1}>{title}</h1>{intro && <p>{intro}</p>}</div>{actions && <div className="mg-heading-actions">{actions}</div>}</div>{message && <p className="mg-success" role="status">{message}</p>}</header>;
 }
 export function Status({ value }: { value: number }) { return <span className={`mg-status ${value === 1 ? '' : 'mg-off'}`}>{value === 1 ? '已启用' : '已停用'}</span>; }
-export const scopeLabels: Record<string, string> = { all: '全部组织', self: '仅本人', org: '本组织', org_and_children: '本组织及下级', custom: '指定组织单位' };
+export const roleScopeLevelLabels: Record<RoleScopeLevel, string> = {
+  global: '全局模板',
+  scoped: '作用域模板',
+};
+export const bindingScopeLabels: Record<BindingScopeType, string> = {
+  global: '全局',
+  self: '仅本人',
+  org: '指定组织',
+  org_tree: '组织及下级',
+};
+export const overviewScopeLabels: Record<OverviewScopeMode, string> = {
+  global: '全局范围',
+  scoped: '受限组织范围',
+  self: '仅本人范围',
+};
+export function formatBindingScope(scopeType: BindingScopeType, organizationId: number, organizationName?: string): string {
+  const base = bindingScopeLabels[scopeType] || scopeType;
+  if (scopeType === 'org' || scopeType === 'org_tree') {
+    return `${base} · ${organizationName || `组织 ID ${organizationId}`}`;
+  }
+  return base;
+}
+export function formatUserRoleBinding(binding: UserRoleBinding): string {
+  const scopeText = formatBindingScope(binding.scope_type, binding.organization_id, binding.organization_name);
+  return `${binding.role_name}（${scopeText}${binding.role_status !== 1 ? ' · 已停用' : ''}）`;
+}
 export function sameIds(a: number[], b: number[]) { return a.length === b.length && a.every(id => b.includes(id)); }
 export function toggleId(ids: number[], id: number, checked: boolean) { return checked ? [...ids.filter(value => value !== id), id] : ids.filter(value => value !== id); }
-export function protectedReason(user: AdminUser, self: number | undefined) { return user.id === self ? '本人受保护，不能通过管理端修改自己的授权、状态或会话。' : user.roles.some(role => role.code === 'admin') ? '具有 admin 角色的用户受保护，不允许管理端修改。' : ''; }
+export function protectedReason(user: Pick<AdminUser, 'id' | 'protected'>, self: number | undefined) {
+  return user.id === self
+    ? '本人受保护，不能通过管理端修改自己的授权、状态或会话。'
+    : user.protected
+      ? '具有 admin 角色的用户受保护，不允许管理端修改。'
+      : '';
+}
+export function RoleBindingsText({ bindings, hasUnmanaged = false, emptyLabel = '未分配角色绑定' }: { bindings: UserRoleBinding[]; hasUnmanaged?: boolean; emptyLabel?: string }) {
+  const text = bindings.map(formatUserRoleBinding).join('、');
+  return <><span>{text || (hasUnmanaged ? '当前范围内无可见角色绑定' : emptyLabel)}</span>{hasUnmanaged && <small className="mg-warning-inline">另有不可管辖或范围外的角色绑定</small>}</>;
+}
 export function OrganizationsText({ user }: { user: AdminUser }) {
   return <><span>{user.organizations.map(org => org.name).join('、') || (user.has_unmanaged_organizations ? '当前范围内无可见归属' : '未分配组织')}</span>{user.has_unmanaged_organizations && <small className="mg-warning-inline">另有不可见的组织归属</small>}</>;
 }

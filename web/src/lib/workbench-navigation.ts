@@ -97,10 +97,9 @@ const moduleCatalog: Record<WorkbenchModuleKey, { label: string; rootPath: strin
 const roleEditLabels: Record<string, string> = {
   permissions: '编辑权限',
   menus: '编辑菜单',
-  'data-scope': '编辑数据范围',
 };
 const userEditLabels: Record<string, string> = {
-  roles: '编辑角色',
+  'role-bindings': '编辑角色绑定',
   organizations: '编辑组织',
 };
 
@@ -290,7 +289,7 @@ function matchWorkbenchRoute(pathname: string): MatchedRoute {
     }
     if (segments.length === 3 && segments[2] in userEditLabels) {
       const kind = segments[2];
-      const required = ['admin.users.id.get', `admin.users.id.${kind}.put`, kind === 'roles' ? 'admin.roles.get' : 'admin.organizations.tree.get'];
+      const required = ['admin.users.id.get', `admin.users.id.${kind}.put`, kind === 'role-bindings' ? 'admin.roles.get' : 'admin.organizations.tree.get'];
       return {
         key: 'users',
         breadcrumbs: [root, { label: '用户管理', to: '/users' }, { label: `用户详情 #${id}`, to: detailPath }, { label: userEditLabels[kind] }],

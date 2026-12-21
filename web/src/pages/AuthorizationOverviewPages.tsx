@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { PageHeading, scopeLabels, useResource } from '@/components/management/shared';
+import { overviewScopeLabels, PageHeading, useResource } from '@/components/management/shared';
 import '@/management.css';
 
 const riskLabels: Record<AuthorizationRiskKind, string> = {
@@ -36,8 +36,8 @@ function displayRiskName(risk: AuthorizationRisk): string {
 }
 
 function ScopeBand({ scope }: { scope: AuthorizationOverview['scope'] }) {
-  const label = scopeLabels[scope.data_scope] || scope.data_scope;
-  return <Card className="mg-overview-scope" aria-label="当前授权影响范围"><CardContent><div><span className="mg-eyebrow">当前查看范围</span><strong>{label}</strong><p>只读范围事实，不是临时筛选器，也不等同于最终有效权限清单。</p></div><Badge variant={scope.data_scope === 'all' ? 'default' : 'secondary'}>{scope.organization_count} 个可见组织</Badge></CardContent></Card>;
+  const label = overviewScopeLabels[scope.scope_mode] || scope.scope_mode;
+  return <Card className="mg-overview-scope" aria-label="当前授权影响范围"><CardContent><div><span className="mg-eyebrow">当前查看范围</span><strong>{label}</strong><p>只读范围事实，不是临时筛选器，也不等同于最终有效权限清单。</p></div><Badge variant={scope.scope_mode === 'global' ? 'default' : 'secondary'}>{scope.organization_count} 个可见组织</Badge></CardContent></Card>;
 }
 
 function SummaryCard({ title, total, details, icon }: { title: string; total: number; details: string[]; icon: ReactNode }) {

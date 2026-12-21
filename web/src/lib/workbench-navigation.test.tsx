@@ -135,11 +135,12 @@ describe('workbench initialization, breadcrumbs, and route resolution', () => {
     ['/roles/3', [{ label: '工作台', to: '/' }, { label: '角色管理', to: '/roles' }, { label: '角色详情 #3' }]],
     ['/roles/3/permissions', [{ label: '工作台', to: '/' }, { label: '角色管理', to: '/roles' }, { label: '角色详情 #3', to: '/roles/3' }, { label: '编辑权限' }]],
     ['/roles/3/menus', [{ label: '工作台', to: '/' }, { label: '角色管理', to: '/roles' }, { label: '角色详情 #3', to: '/roles/3' }, { label: '编辑菜单' }]],
-    ['/roles/3/data-scope', [{ label: '工作台', to: '/' }, { label: '角色管理', to: '/roles' }, { label: '角色详情 #3', to: '/roles/3' }, { label: '编辑数据范围' }]],
+    ['/roles/3/data-scope', [{ label: '工作台', to: '/' }, { label: '页面不存在' }]],
     ['/users/new', [{ label: '工作台', to: '/' }, { label: '用户管理', to: '/users' }, { label: '新建用户' }]],
     ['/users/deleted', [{ label: '工作台', to: '/' }, { label: '用户管理', to: '/users' }, { label: '已删除用户' }]],
     ['/users/12', [{ label: '工作台', to: '/' }, { label: '用户管理', to: '/users' }, { label: '用户详情 #12' }]],
-    ['/users/12/roles', [{ label: '工作台', to: '/' }, { label: '用户管理', to: '/users' }, { label: '用户详情 #12', to: '/users/12' }, { label: '编辑角色' }]],
+    ['/users/12/role-bindings', [{ label: '工作台', to: '/' }, { label: '用户管理', to: '/users' }, { label: '用户详情 #12', to: '/users/12' }, { label: '编辑角色绑定' }]],
+    ['/users/12/roles', [{ label: '工作台', to: '/' }, { label: '页面不存在' }]],
     ['/users/12/organizations', [{ label: '工作台', to: '/' }, { label: '用户管理', to: '/users' }, { label: '用户详情 #12', to: '/users/12' }, { label: '编辑组织' }]],
     ['/organizations/new', [{ label: '工作台', to: '/' }, { label: '组织管理', to: '/organizations' }, { label: '新建组织' }]],
     ['/organizations/5', [{ label: '工作台', to: '/' }, { label: '组织管理', to: '/organizations' }, { label: '组织详情 #5' }]],
@@ -164,6 +165,10 @@ describe('workbench initialization, breadcrumbs, and route resolution', () => {
     expect(resolveWorkbenchModule('/roles', listOnlyRoles)?.key).toBe('roles');
     expect(resolveWorkbenchModule('/roles/3', listOnlyRoles)).toBeNull();
     expect(resolveWorkbenchModule('/roles/3/unknown', administrator)).toBeNull();
+    expect(resolveWorkbenchModule('/roles/3/data-scope', administrator)).toBeNull();
+    expect(resolveWorkbenchModule('/users/12/roles', administrator)).toBeNull();
+    expect(resolveWorkbenchModule('/users/12/role-bindings', { ...restrictedContext, permissions: ['admin.users.get', 'admin.users.id.get', 'admin.users.id.role-bindings.put'], menus: [moduleMenu('users')] })).toBeNull();
+    expect(resolveWorkbenchModule('/users/12/role-bindings', { ...restrictedContext, permissions: ['admin.users.get', 'admin.users.id.get', 'admin.users.id.role-bindings.put', 'admin.roles.get'], menus: [moduleMenu('users')] })?.key).toBe('users');
     expect(resolveWorkbenchModule('/apis/42', configurationAdministrator)).toBeNull();
     expect(resolveWorkbenchModule('/profile', restrictedContext)?.key).toBe('profile');
     expect(resolveWorkbenchModule('/messages', restrictedContext)?.key).toBe('messages');

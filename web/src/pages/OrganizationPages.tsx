@@ -39,7 +39,7 @@ export function OrganizationCreate() {
   const validRequested = requestedParentId && all.some(item => item.id === requestedParentId && item.manageable) ? requestedParentId : 0;
   const back = validRequested ? { to: `/organizations/${validRequested}`, label: '返回组织详情' } : { to: '/organizations', label: '返回组织列表' };
   return <>
-    <PageHeading title="新建组织" back={back} intro="填写组织名称、编码及上级位置；仅可挂在当前可管理组织下（全量数据范围可创建根组织）。" />
+    <PageHeading title="新建组织" back={back} intro="填写组织名称、编码及上级位置；仅可挂在当前可管理组织下（全局范围可创建根组织）。" />
     <ResourceState {...resource} />
     {resource.data && <OrganizationCreateForm key={`create:${validRequested}`} tree={resource.data} requestedParentId={validRequested} cancelTo={back.to} />}
   </>;
@@ -160,7 +160,7 @@ function OrganizationDeleteSection({ node, all }: { node: Organization; all: Org
     {childCount > 0 ? <p className="mg-warning">当前组织下仍有 {childCount} 个可见下级组织，无法直接删除。请先调整下级组织的上级或删除下级组织。</p> : <div className="mg-detail-actions"><Button variant="outline" className="mg-danger" disabled={busy} onClick={() => setConfirmOpen(true)}>删除组织</Button></div>}
     <Confirm open={confirmOpen} onOpenChange={open => { if (!busy) setConfirmOpen(open); }} busy={busy} title={`确认删除组织「${node.name}」？`} label="确认删除" onConfirm={remove}>
       <p>对象：{path} · <code>{node.code}</code></p>
-      <p>删除将解除该组织现有成员绑定，并使受影响成员的旧会话在后续请求失效；若存在角色自定义数据范围引用、受保护或范围外成员、或并发新增下级组织，服务端将拒绝删除。此操作无法在界面撤销。</p>
+      <p>删除将解除该组织现有成员绑定，并使受影响成员的旧会话在后续请求失效；若存在角色绑定引用、受保护或范围外成员、或并发新增下级组织，服务端将拒绝删除。此操作无法在界面撤销。</p>
     </Confirm>
   </>;
 }

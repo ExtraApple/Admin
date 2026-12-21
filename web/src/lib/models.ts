@@ -228,10 +228,57 @@ export interface EmailVerificationPolicy { enabled: boolean }
 export interface EmailVerificationInput { token: string }
 export interface CancelEmailVerificationInput { pending_email: string }
 export interface AvatarUploadPolicy { max_bytes: number }
-export interface Role { id: number; name: string; code: string; description: string; sort: number; status: number; data_scope: string }
-export interface RoleSummary { id: number; code: string; name: string; status: number }
+export type RoleScopeLevel = 'global' | 'scoped';
+export type BindingScopeType = 'global' | 'self' | 'org' | 'org_tree';
+export type OverviewScopeMode = 'global' | 'scoped' | 'self';
+export interface Role { id: number; name: string; code: string; description: string; sort: number; status: number; scope_level: RoleScopeLevel }
+export interface UserRoleBinding {
+  role_id: number;
+  role_code: string;
+  role_name: string;
+  role_status: number;
+  role_scope_level: RoleScopeLevel;
+  scope_type: BindingScopeType;
+  organization_id: number;
+  organization_name: string;
+  manageable: boolean;
+}
+export interface UserRoleBindingInput {
+  role_id: number;
+  scope_type: BindingScopeType;
+  organization_id: number;
+}
+export interface RoleBindingItem {
+  user_id: number;
+  username: string;
+  nickname: string;
+  user_status: number;
+  scope_type: BindingScopeType;
+  organization_id: number;
+  organization_name: string;
+}
+export interface RoleBindingsView {
+  role_id: number;
+  binding_count: number;
+  user_count: number;
+  has_unmanaged_bindings: boolean;
+  bindings: RoleBindingItem[];
+}
 export interface OrganizationSummary { id: number; name: string }
-export interface AdminUser { id: number; username: string; nickname: string; avatar: string; email: string; status: number; roles: RoleSummary[]; organizations: OrganizationSummary[]; has_unmanaged_organizations: boolean; access_version: number }
+export interface AdminUser {
+  id: number;
+  username: string;
+  nickname: string;
+  avatar: string;
+  email: string;
+  status: number;
+  role_bindings: UserRoleBinding[];
+  has_unmanaged_role_bindings: boolean;
+  protected: boolean;
+  organizations: OrganizationSummary[];
+  has_unmanaged_organizations: boolean;
+  access_version: number;
+}
 export interface DeletedAdminUser {
   id: number;
   username: string;
@@ -241,7 +288,7 @@ export interface DeletedAdminUser {
   status: number;
   deleted_at: string;
   protected: boolean;
-  roles: RoleSummary[];
+  role_bindings: UserRoleBinding[];
   organizations: OrganizationSummary[];
   access_version: number;
 }
@@ -257,7 +304,7 @@ export interface RoleCreateInput {
   description?: string;
   sort: number;
   status: number;
-  data_scope: 'all' | 'self' | 'org' | 'org_and_children';
+  scope_level: RoleScopeLevel;
 }
 export interface AdminUserCreateInput {
   username: string;
@@ -274,7 +321,6 @@ export interface OrganizationCreateInput {
   sort: number;
   status: number;
 }
-export interface DataScope { role_id: number; data_scope: string; organization_ids: number[] }
 export interface UserContext { user: UserInfo; roles: string[]; permissions: string[]; menus: Menu[] }
 export interface LoginInput { username: string; password: string; captcha_id: string; captcha_code: string }
 export interface SessionGrant { access_token: string; session_id: string }
@@ -283,7 +329,7 @@ export interface Captcha { captcha_id: string; captcha_img: string }
 export type AuthorizationRiskKind = 'disabled_assigned_menu' | 'missing_menu_permission' | 'used_role_without_permissions' | 'managed_user_without_role';
 export type AuthorizationRiskResource = 'role' | 'user';
 export interface AuthorizationSessionPolicy { revalidate_on_next_request: boolean }
-export interface AuthorizationOverviewScope { data_scope: string; organization_count: number }
+export interface AuthorizationOverviewScope { scope_mode: OverviewScopeMode; organization_count: number }
 export interface AuthorizationOverviewCount { total: number; enabled: number; used?: number; without_role?: number; manageable?: number }
 export interface AuthorizationOverviewSummary { roles: AuthorizationOverviewCount; users: AuthorizationOverviewCount; organizations: AuthorizationOverviewCount }
 export interface AuthorizationRisk {

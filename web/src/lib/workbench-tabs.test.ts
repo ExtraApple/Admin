@@ -262,8 +262,8 @@ describe('workbench opened-page tab state machine', () => {
     ]);
 
     // Updating URL on a pinned module keeps pinned status and position intact.
-    tabs = syncVisitedTab(tabs, resolveWorkbenchTab('/users/9/roles', '', fullAdmin));
-    expect(tabs[0]).toEqual({ key: 'users', label: '用户管理', rootPath: '/users', url: '/users/9/roles', pinned: true });
+    tabs = syncVisitedTab(tabs, resolveWorkbenchTab('/users/9/role-bindings', '', fullAdmin));
+    expect(tabs[0]).toEqual({ key: 'users', label: '用户管理', rootPath: '/users', url: '/users/9/role-bindings', pinned: true });
 
     // Pinned tabs cannot be closed individually.
     expect(canCloseTab(tabs, 'users')).toBe(false);
