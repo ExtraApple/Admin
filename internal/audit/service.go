@@ -202,7 +202,10 @@ func Classify(method, path string) string {
 		if strings.HasPrefix(normalized, "/api/admin/permissions") || strings.HasPrefix(normalized, "/api/admin/permission-groups") || strings.HasPrefix(normalized, "/api/admin/menus") || strings.HasPrefix(normalized, "/api/admin/apis") {
 			return AuditCategoryPermission
 		}
-		if strings.HasPrefix(normalized, "/api/admin/roles/") && (strings.HasSuffix(normalized, "/permissions") || strings.HasSuffix(normalized, "/menus") || strings.HasSuffix(normalized, "/users")) {
+		if strings.HasPrefix(normalized, "/api/admin/roles/") && (strings.HasSuffix(normalized, "/permissions") || strings.HasSuffix(normalized, "/menus")) {
+			return AuditCategoryPermission
+		}
+		if strings.HasPrefix(normalized, "/api/admin/users/") && strings.HasSuffix(normalized, "/role-bindings") {
 			return AuditCategoryPermission
 		}
 		return AuditCategoryOperation

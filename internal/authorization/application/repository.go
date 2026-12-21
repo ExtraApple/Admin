@@ -9,19 +9,21 @@ import (
 
 var ErrNotFound = errors.New("authorization record not found")
 
-type UserRoleSummary struct {
-	UserID uint
-	RoleID uint
-	Code   string
-	Name   string
-	Status int
+type UserBindingSummary struct {
+	UserID         uint
+	RoleID         uint
+	RoleCode       string
+	RoleName       string
+	RoleStatus     int
+	RoleScopeLevel domain.ScopeLevel
+	ScopeType      domain.BindingScope
+	OrganizationID uint
 }
 
-// UserRoleReference is an unfiltered current relationship fact. Role eligibility
-// is evaluated only after the referenced role metadata has been locked.
-type UserRoleReference struct {
-	UserID uint
-	RoleID uint
+// ActiveBinding pairs a role binding row with its enabled role metadata.
+type ActiveBinding struct {
+	Binding domain.RoleBinding
+	Role    domain.Role
 }
 
 // RoleCatalogReader is a narrow read-only facet for listing selectable enabled
@@ -37,10 +39,6 @@ type Repository interface {
 	// LockRoles locks existing, nondeleted metadata in ascending role ID order,
 	// including disabled roles. Missing/deleted candidates are omitted.
 	LockRoles(context.Context, []uint) ([]domain.Role, error)
-	// UserRoleRefs returns sorted, unique current references without
-	// filtering role status, scope or existence.
-	UserRoleRefs(context.Context, []uint) ([]UserRoleReference, error)
-	OrgRefRoleIDs(context.Context, uint) ([]uint, error)
 	RoleNameExists(context.Context, string, uint) (bool, error)
 	RoleCodeExists(context.Context, string, uint) (bool, error)
 	CreateRole(context.Context, *domain.Role) error
@@ -49,18 +47,20 @@ type Repository interface {
 	// Relationship ID reads return the complete sorted, unique stored set.
 	UserIDsByRole(context.Context, uint) ([]uint, error)
 	RoleIDsByUser(context.Context, uint) ([]uint, error)
-	UserRoleSummaries(context.Context, []uint) ([]UserRoleSummary, error)
-	RolePermissionFacts(context.Context, []uint) ([]RolePermissionFact, error)
-	// Membership changes contain only normalized additions and removals; retained rows are untouched.
-	ApplyUserRoleChanges(context.Context, uint, []uint, []uint) error
-	ApplyRoleUserChanges(context.Context, uint, []uint, []uint) error
-	DeleteUserRoles(context.Context, uint) error
-	ReplaceRoleDataScope(context.Context, uint, domain.DataScope, []uint) error
-	RoleDataScope(context.Context, uint) (domain.RoleDataScope, error)
+	BindingsForUser(context.Context, uint) ([]ActiveBinding, error)
+	CurrentBindingsForUser(context.Context, uint) ([]ActiveBinding, error)
+	RawUserBindings(context.Context, []uint) ([]domain.RoleBinding, error)
+	LockUserBindings(context.Context, []uint) ([]domain.RoleBinding, error)
+	// ApplyBindingChanges writes only normalized additions and removals; retained rows are untouched.
+	ApplyBindingChanges(context.Context, uint, []domain.RoleBinding, []domain.RoleBinding) error
+	DeleteUserBindings(context.Context, uint) error
+	HasNonGlobalBinding(context.Context, uint) (bool, error)
+	OrgRefBindings(context.Context, uint, bool) ([]domain.RoleBinding, error)
+	OrgTreeRefBindings(context.Context, []uint, bool) ([]domain.RoleBinding, error)
+	RoleBindings(context.Context, uint) ([]domain.RoleBinding, error)
+	UserBindingSummaries(context.Context, []uint) ([]UserBindingSummary, error)
 	RolesForUser(context.Context, uint) ([]domain.Role, error)
-	CurrentRolesForUser(context.Context, uint) ([]domain.Role, error)
-	CustomOrganizationIDs(context.Context, uint) ([]uint, error)
-	CustomOrgIDs(context.Context, uint) ([]uint, error)
+	RolePermissionFacts(context.Context, []uint) ([]RolePermissionFact, error)
 
 	ListPermissions(context.Context, int, int) ([]domain.Permission, int64, error)
 	FindPermission(context.Context, uint) (domain.Permission, error)

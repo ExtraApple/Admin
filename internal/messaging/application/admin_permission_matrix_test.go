@@ -17,7 +17,7 @@ func (reader *permissionMatrixAuthorizationFake) HasPermission(_ context.Context
 	return false, nil
 }
 
-func (reader *permissionMatrixAuthorizationFake) OrganizationScope(context.Context, uint) (application.MessageOrganizationScope, error) {
+func (reader *permissionMatrixAuthorizationFake) OrganizationScope(context.Context, uint, string) (application.MessageOrganizationScope, error) {
 	return application.MessageOrganizationScope{}, nil
 }
 

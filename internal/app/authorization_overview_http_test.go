@@ -18,12 +18,21 @@ func TestAuthorizationOverviewHTTPReturnsScopedReadOnlyData(t *testing.T) {
 	if err := fixture.db.Create(&[]*identitydomain.User{&operator, &unassigned}).Error; err != nil {
 		t.Fatalf("create overview users: %v", err)
 	}
-	role := authdomain.Role{Name: "Overview Admin", Code: "overview-admin", Status: 1, DataScope: authdomain.DataScopeAll}
+	role := authgorm.Role{Name: "Overview Admin", Code: "overview-admin", Status: 1, ScopeLevel: string(authdomain.ScopeLevelGlobal)}
 	if err := fixture.db.Create(&role).Error; err != nil {
 		t.Fatalf("create overview admin role: %v", err)
 	}
-	if err := fixture.db.Create(&authgorm.UserRole{UserID: operator.ID, RoleID: role.ID}).Error; err != nil {
+	if err := fixture.db.Create(&authgorm.UserRoleBinding{UserID: operator.ID, RoleID: role.ID, ScopeType: string(authdomain.BindingGlobal)}).Error; err != nil {
 		t.Fatalf("assign overview admin role: %v", err)
+	}
+	for _, code := range []string{"admin.authorization.overview.get", "admin.authorization.risks.get"} {
+		var perm authgorm.Permission
+		if err := fixture.db.Where("code = ?", code).First(&perm).Error; err != nil {
+			t.Fatalf("find permission %s: %v", code, err)
+		}
+		if err := fixture.db.Create(&authgorm.RolePermission{RoleID: role.ID, PermissionID: perm.ID}).Error; err != nil {
+			t.Fatalf("grant permission %s: %v", code, err)
+		}
 	}
 	fixture.operatorID = operator.ID
 	beforeRoles := int64(0)
@@ -34,7 +43,7 @@ func TestAuthorizationOverviewHTTPReturnsScopedReadOnlyData(t *testing.T) {
 	data := workbenchEnvelope(t, response, http.StatusOK, "")
 	var overview struct {
 		Scope struct {
-			DataScope         string `json:"data_scope"`
+			ScopeMode         string `json:"scope_mode"`
 			OrganizationCount int    `json:"organization_count"`
 		} `json:"scope"`
 		Summary struct {
@@ -51,7 +60,7 @@ func TestAuthorizationOverviewHTTPReturnsScopedReadOnlyData(t *testing.T) {
 	if err := json.Unmarshal(data, &overview); err != nil {
 		t.Fatalf("decode overview: %v", err)
 	}
-	if overview.Scope.DataScope != "all" || overview.Summary.Users.Total < 2 || overview.Summary.Users.WithoutRole < 1 || overview.Risks.Total < 1 || overview.Risks.Items == nil {
+	if overview.Scope.ScopeMode != "global" || overview.Summary.Users.Total < 2 || overview.Summary.Users.WithoutRole < 1 || overview.Risks.Total < 1 || overview.Risks.Items == nil {
 		t.Fatalf("overview = %#v", overview)
 	}
 	var afterRoles int64

@@ -7,30 +7,73 @@ import (
 	"unicode"
 )
 
-type DataScope string
+type ScopeLevel string
 
 const (
-	DataScopeAll            DataScope = "all"
-	DataScopeSelf           DataScope = "self"
-	DataScopeOrg            DataScope = "org"
-	DataScopeOrgAndChildren DataScope = "org_and_children"
-	DataScopeCustom         DataScope = "custom"
+	ScopeLevelGlobal ScopeLevel = "global"
+	ScopeLevelScoped ScopeLevel = "scoped"
 )
 
-func ParseDataScope(value string) (DataScope, error) {
+type BindingScope string
+
+const (
+	BindingGlobal  BindingScope = "global"
+	BindingSelf    BindingScope = "self"
+	BindingOrg     BindingScope = "org"
+	BindingOrgTree BindingScope = "org_tree"
+)
+
+func ParseScopeLevel(value string) (ScopeLevel, error) {
 	if value == "" {
-		return DataScopeAll, nil
+		return ScopeLevelScoped, nil
 	}
-	scope := DataScope(value)
+	level := ScopeLevel(value)
+	switch level {
+	case ScopeLevelGlobal, ScopeLevelScoped:
+		return level, nil
+	default:
+		return "", fmt.Errorf("角色模板层级不合法")
+	}
+}
+
+func ParseBindingScope(value string) (BindingScope, error) {
+	scope := BindingScope(value)
 	switch scope {
-	case DataScopeAll, DataScopeSelf, DataScopeOrg, DataScopeOrgAndChildren, DataScopeCustom:
+	case BindingGlobal, BindingSelf, BindingOrg, BindingOrgTree:
 		return scope, nil
 	default:
-		return "", fmt.Errorf("数据范围不合法")
+		return "", fmt.Errorf("绑定作用域不合法")
+	}
+}
+
+func ValidBinding(level ScopeLevel, scope BindingScope, orgID uint) bool {
+	switch scope {
+	case BindingGlobal, BindingSelf:
+		if orgID != 0 {
+			return false
+		}
+	case BindingOrg, BindingOrgTree:
+		if orgID == 0 {
+			return false
+		}
+	default:
+		return false
+	}
+	switch level {
+	case ScopeLevelGlobal:
+		return scope == BindingGlobal
+	case ScopeLevelScoped:
+		return true
+	default:
+		return false
 	}
 }
 
 func IsProtectedRole(code string) bool { return strings.TrimSpace(code) == "admin" }
+
+func IsGlobalAdmin(roleCode string, scope BindingScope, orgID uint) bool {
+	return IsProtectedRole(roleCode) && scope == BindingGlobal && orgID == 0
+}
 
 type PermissionCode struct{ value string }
 
@@ -56,16 +99,10 @@ type AccessSnapshot struct {
 	Roles       []string
 	Permissions []string
 	Version     int
+	Admin       bool
 }
 
-func (snapshot AccessSnapshot) IsAdmin() bool {
-	for _, role := range snapshot.Roles {
-		if IsProtectedRole(role) {
-			return true
-		}
-	}
-	return false
-}
+func (snapshot AccessSnapshot) IsAdmin() bool { return snapshot.Admin }
 
 type UserScope struct {
 	All     bool

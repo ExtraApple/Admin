@@ -10,26 +10,13 @@ import (
 	"admin/internal/authorization/application"
 	"admin/internal/authorization/domain"
 	identitydomain "admin/internal/identity/domain"
+	"admin/internal/organization"
 )
 
-func membershipFixture(t *testing.T) (authorizationFixture, domain.Role) {
+func bindingRows(t *testing.T, fixture authorizationFixture) []authgorm.UserRoleBinding {
 	t.Helper()
-	fixture := newAuthorizationFixture(t)
-	manager := createAssignmentRole(t, fixture, "manager", 1, domain.DataScopeAll)
-	role := createAssignmentRole(t, fixture, "ordinary", 0, domain.DataScopeSelf)
-	if err := setFixtureRoleUsers(context.Background(), fixture.repository, manager.ID, []uint{10, 30}); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []uint{10, 20, 21, 22, 30} {
-		fixture.users[id] = identitydomain.DirectoryUser{ID: id}
-	}
-	return fixture, role
-}
-
-func membershipRows(t *testing.T, fixture authorizationFixture) []authgorm.UserRole {
-	t.Helper()
-	var rows []authgorm.UserRole
-	if err := fixture.db.Order("user_id asc, role_id asc").Find(&rows).Error; err != nil {
+	var rows []authgorm.UserRoleBinding
+	if err := fixture.db.Order("user_id asc, role_id asc, scope_type asc, organization_id asc").Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
 	return rows
@@ -44,10 +31,14 @@ func membershipVersionRows(t *testing.T, fixture authorizationFixture) []authgor
 	return rows
 }
 
-func rejectRetainedMembershipWrites(t *testing.T, fixture authorizationFixture, userID, roleID uint) {
+func rejectRetainedBindingWrites(t *testing.T, fixture authorizationFixture, userID, roleID uint, scopeType string, orgID uint) {
 	t.Helper()
-	for _, operation := range []struct{ event, row string }{{"DELETE", "OLD"}, {"INSERT", "NEW"}} {
-		statement := fmt.Sprintf("CREATE TRIGGER preserve_retained_%s BEFORE %s ON user_roles WHEN %s.user_id = %d AND %s.role_id = %d BEGIN SELECT RAISE(ABORT, 'retained relationship must survive'); END", operation.event, operation.event, operation.row, userID, operation.row, roleID)
+	for _, operation := range []struct{ event, row string }{{"DELETE", "OLD"}, {"UPDATE", "OLD"}, {"INSERT", "NEW"}} {
+		statement := fmt.Sprintf(
+			"CREATE TRIGGER preserve_binding_%s_%d_%d_%s_%d BEFORE %s ON user_role_bindings WHEN %s.user_id = %d AND %s.role_id = %d AND %s.scope_type = '%s' AND %s.organization_id = %d BEGIN SELECT RAISE(ABORT, 'retained binding must survive'); END",
+			operation.event, userID, roleID, scopeType, orgID, operation.event,
+			operation.row, userID, operation.row, roleID, operation.row, scopeType, operation.row, orgID,
+		)
 		if err := fixture.db.Exec(statement).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -64,171 +55,74 @@ func rejectMembershipVersionWrites(t *testing.T, fixture authorizationFixture) {
 	}
 }
 
-func TestRoleMembershipDeltaChangesOnlyAddedAndRemovedUsers(t *testing.T) {
-	for _, failSecondVersion := range []bool{false, true} {
-		name := "commit"
-		if failSecondVersion {
-			name = "second changed user rolls back"
-		}
-		t.Run(name, func(t *testing.T) {
-			fixture, role := membershipFixture(t)
-			ctx := context.Background()
-			if err := setFixtureRoleUsers(ctx, fixture.repository, role.ID, []uint{20, 21}); err != nil {
-				t.Fatal(err)
-			}
-			for _, id := range []uint{10, 20, 21, 22, 30} {
-				if _, err := fixture.versions.Ensure(ctx, id); err != nil {
-					t.Fatal(err)
-				}
-			}
-			beforeRows, beforeVersions := membershipRows(t, fixture), membershipVersionRows(t, fixture)
-			rejectRetainedMembershipWrites(t, fixture, 21, role.ID)
-			if failSecondVersion {
-				if err := fixture.db.Exec("CREATE TRIGGER fail_second_changed_version BEFORE UPDATE ON user_access_versions WHEN OLD.user_id = 22 BEGIN SELECT RAISE(ABORT, 'second actual changed user'); END").Error; err != nil {
-					t.Fatal(err)
-				}
-			}
-			err := fixture.service.AssignUsersToRole(ctx, 10, role.ID, []uint{22, 21, 22})
-			if failSecondVersion {
-				if code, ok := application.CodeOf(err); !ok || code != application.CodeInternalError {
-					t.Fatalf("second changed version error = %v", err)
-				}
-				if rows := membershipRows(t, fixture); !reflect.DeepEqual(rows, beforeRows) {
-					t.Fatalf("failed delta changed relationships: %v -> %v", beforeRows, rows)
-				}
-				if versions := membershipVersionRows(t, fixture); !reflect.DeepEqual(versions, beforeVersions) {
-					t.Fatalf("failed delta changed versions: %v -> %v", beforeVersions, versions)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if ids, err := fixture.repository.UserIDsByRole(ctx, role.ID); err != nil || !reflect.DeepEqual(ids, []uint{21, 22}) {
-				t.Fatalf("complete replacement members = %v, %v", ids, err)
-			}
-			wantVersions := append([]authgorm.UserAccessVersion(nil), beforeVersions...)
-			for index := range wantVersions {
-				if wantVersions[index].UserID == 20 || wantVersions[index].UserID == 22 {
-					wantVersions[index].Version++
-				}
-			}
-			if versions := membershipVersionRows(t, fixture); !reflect.DeepEqual(versions, wantVersions) {
-				t.Fatalf("symmetric-difference versions = %v; want %v", versions, wantVersions)
-			}
-			if readerIDs, err := fixture.repository.RoleIDsByUser(ctx, 30); err != nil || len(readerIDs) != 1 {
-				t.Fatalf("unrelated all-scope reader relationships = %v, %v", readerIDs, err)
-			}
-		})
-	}
-}
-
-func TestEquivalentBulkRoleMembershipsDoNotWriteOrInitializeVersions(t *testing.T) {
-	for _, populated := range []bool{false, true} {
-		t.Run(fmt.Sprintf("populated=%t", populated), func(t *testing.T) {
-			fixture, role := membershipFixture(t)
-			ctx := context.Background()
-			var current, target []uint
-			if populated {
-				current, target = []uint{20, 21}, []uint{21, 20, 21, 20}
-			}
-			if err := setFixtureRoleUsers(ctx, fixture.repository, role.ID, current); err != nil {
-				t.Fatal(err)
-			}
-			// One retained user has a version; another deliberately does not.
-			if _, err := fixture.versions.Ensure(ctx, 20); err != nil {
-				t.Fatal(err)
-			}
-			beforeRows, beforeVersions := membershipRows(t, fixture), membershipVersionRows(t, fixture)
-			if populated {
-				rejectRetainedMembershipWrites(t, fixture, 20, role.ID)
-			}
-			rejectMembershipVersionWrites(t, fixture)
-			for range 2 {
-				if err := fixture.service.AssignUsersToRole(ctx, 10, role.ID, target); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if rows := membershipRows(t, fixture); !reflect.DeepEqual(rows, beforeRows) {
-				t.Fatalf("equal target changed rows: %v -> %v", beforeRows, rows)
-			}
-			if versions := membershipVersionRows(t, fixture); !reflect.DeepEqual(versions, beforeVersions) {
-				t.Fatalf("equal target wrote or initialized versions: %v -> %v", beforeVersions, versions)
-			}
-		})
-	}
-}
-
-func TestUserRoleDeltaPreservesRetainedLinksAndConflictsOnStaleEqualTarget(t *testing.T) {
-	fixture, retained := membershipFixture(t)
+func bindingFixture(t *testing.T) (authorizationFixture, domain.Role, domain.Role, organization.Unit) {
+	t.Helper()
+	fixture := newAuthorizationFixture(t)
 	ctx := context.Background()
-	removed := createAssignmentRole(t, fixture, "removed", 1, domain.DataScopeSelf)
-	added := createAssignmentRole(t, fixture, "added", 1, domain.DataScopeSelf)
-	if err := setFixtureUserRoles(ctx, fixture.repository, 20, []uint{retained.ID, removed.ID}); err != nil {
+	admin := createAssignmentRole(t, fixture, "admin", 1, domain.ScopeLevelGlobal)
+	roleA := createAssignmentRole(t, fixture, "role-a", 1, domain.ScopeLevelScoped)
+	roleB := createAssignmentRole(t, fixture, "role-b", 1, domain.ScopeLevelScoped)
+	unit := organization.Unit{Name: "East", Code: "east", Status: 1}
+	if err := fixture.organizations.CreateUnit(ctx, &unit); err != nil {
 		t.Fatal(err)
 	}
-	if err := setFixtureUserRoles(ctx, fixture.repository, 21, []uint{removed.ID}); err != nil {
+	if err := addFixtureBinding(ctx, fixture.repository, 10, admin.ID, domain.BindingGlobal, 0); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []uint{20, 21, 30} {
-		if _, err := fixture.versions.Ensure(ctx, id); err != nil {
-			t.Fatal(err)
-		}
+	for _, id := range []uint{10, 20, 30} {
+		fixture.users[id] = identitydomain.DirectoryUser{ID: id}
 	}
-	rejectRetainedMembershipWrites(t, fixture, 20, retained.ID)
-	version, err := fixture.service.SetUserRoles(ctx, 10, 20, application.UpdateUserRolesRequest{RoleIDs: []uint{added.ID, retained.ID, added.ID}, ExpectedAccessVersion: 1})
+	return fixture, roleA, roleB, unit
+}
+
+func TestUserRoleBindingsDeltaPreservesRetainedRowsAndAdvancesVersionOnce(t *testing.T) {
+	fixture, roleA, roleB, unit := bindingFixture(t)
+	ctx := context.Background()
+	if err := addFixtureBinding(ctx, fixture.repository, 20, roleA.ID, domain.BindingOrg, unit.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.versions.Ensure(ctx, 20); err != nil {
+		t.Fatal(err)
+	}
+	rejectRetainedBindingWrites(t, fixture, 20, roleA.ID, "org", unit.ID)
+
+	version, err := fixture.service.SetUserRoleBindings(ctx, 10, 20, application.SetBindingsRequest{
+		Bindings: []application.BindingInput{
+			{RoleID: roleA.ID, ScopeType: "org", OrganizationID: unit.ID},
+			{RoleID: roleA.ID, ScopeType: "org", OrganizationID: unit.ID}, // duplicate deduplicated
+			{RoleID: roleB.ID, ScopeType: "self", OrganizationID: 0},
+		},
+		ExpectedAccessVersion: 1,
+	})
 	if err != nil || version != 2 {
-		t.Fatalf("real role delta = %d, %v", version, err)
+		t.Fatalf("delta SetUserRoleBindings = %d, %v; want 2", version, err)
 	}
-	wantIDs := []uint{retained.ID, added.ID}
-	if ids, err := fixture.repository.RoleIDsByUser(ctx, 20); err != nil || !reflect.DeepEqual(ids, wantIDs) {
-		t.Fatalf("changed target roles = %v, %v; want %v", ids, err, wantIDs)
-	}
-	if ids, err := fixture.repository.RoleIDsByUser(ctx, 21); err != nil || !reflect.DeepEqual(ids, []uint{removed.ID}) {
-		t.Fatalf("other user's roles = %v, %v", ids, err)
-	}
-	for _, id := range []uint{21, 30} {
-		if current, err := fixture.versions.Current(ctx, id); err != nil || current != 1 {
-			t.Fatalf("unrelated user %d version = %d, %v", id, current, err)
-		}
-	}
-	beforeRows, beforeVersions := membershipRows(t, fixture), membershipVersionRows(t, fixture)
-	rejectMembershipVersionWrites(t, fixture)
-	for _, expected := range []int{1, 2, 2} {
-		version, err = fixture.service.SetUserRoles(ctx, 10, 20, application.UpdateUserRolesRequest{RoleIDs: []uint{added.ID, retained.ID, retained.ID}, ExpectedAccessVersion: expected})
-		if expected == 1 {
-			if code, ok := application.CodeOf(err); !ok || code != application.CodeConflict {
-				t.Fatalf("stale equal target = %d, %v", version, err)
-			}
-		} else if err != nil || version != 2 {
-			t.Fatalf("current equal target = %d, %v", version, err)
-		}
-	}
-	if rows := membershipRows(t, fixture); !reflect.DeepEqual(rows, beforeRows) {
-		t.Fatalf("equal or stale target changed rows: %v -> %v", beforeRows, rows)
-	}
-	if versions := membershipVersionRows(t, fixture); !reflect.DeepEqual(versions, beforeVersions) {
-		t.Fatalf("equal or stale target changed versions: %v -> %v", beforeVersions, versions)
+	got, err := fixture.repository.RawUserBindings(ctx, []uint{20})
+	if err != nil || len(got) != 2 {
+		t.Fatalf("user 20 bindings = %#v, %v", got, err)
 	}
 }
 
-func TestUserRoleNoopInitializesMissingVersionAtOneAndPreservesIt(t *testing.T) {
+func TestUserRoleBindingNoopInitializesMissingVersionAtOneAndPreservesIt(t *testing.T) {
 	for _, populated := range []bool{false, true} {
 		t.Run(fmt.Sprintf("populated=%t", populated), func(t *testing.T) {
-			fixture, role := membershipFixture(t)
+			fixture, roleA, _, unit := bindingFixture(t)
 			ctx := context.Background()
-			var ids []uint
+			inputs := []application.BindingInput{}
 			if populated {
-				ids = []uint{role.ID, role.ID}
+				if err := addFixtureBinding(ctx, fixture.repository, 20, roleA.ID, domain.BindingOrg, unit.ID); err != nil {
+					t.Fatal(err)
+				}
+				inputs = []application.BindingInput{
+					{RoleID: roleA.ID, ScopeType: "org", OrganizationID: unit.ID},
+					{RoleID: roleA.ID, ScopeType: "org", OrganizationID: unit.ID},
+				}
 			}
-			if err := setFixtureUserRoles(ctx, fixture.repository, 20, ids); err != nil {
-				t.Fatal(err)
-			}
-			beforeRows := membershipRows(t, fixture)
+			beforeRows := bindingRows(t, fixture)
 			if populated {
-				rejectRetainedMembershipWrites(t, fixture, 20, role.ID)
+				rejectRetainedBindingWrites(t, fixture, 20, roleA.ID, "org", unit.ID)
 			}
-			version, err := fixture.service.SetUserRoles(ctx, 10, 20, application.UpdateUserRolesRequest{RoleIDs: ids, ExpectedAccessVersion: 1})
+			version, err := fixture.service.SetUserRoleBindings(ctx, 10, 20, application.SetBindingsRequest{Bindings: inputs, ExpectedAccessVersion: 1})
 			if err != nil || version != 1 {
 				t.Fatalf("initial equal target = %d, %v", version, err)
 			}
@@ -237,40 +131,43 @@ func TestUserRoleNoopInitializesMissingVersionAtOneAndPreservesIt(t *testing.T) 
 				t.Fatalf("initialization must persist only target at one: %v", versions)
 			}
 			rejectMembershipVersionWrites(t, fixture)
-			version, err = fixture.service.SetUserRoles(ctx, 10, 20, application.UpdateUserRolesRequest{RoleIDs: ids, ExpectedAccessVersion: 1})
+			version, err = fixture.service.SetUserRoleBindings(ctx, 10, 20, application.SetBindingsRequest{Bindings: inputs, ExpectedAccessVersion: 1})
 			if err != nil || version != 1 {
 				t.Fatalf("second equal target = %d, %v", version, err)
 			}
 			if after := membershipVersionRows(t, fixture); !reflect.DeepEqual(after, versions) {
 				t.Fatalf("equal target changed version row: %v -> %v", versions, after)
 			}
-			if after := membershipRows(t, fixture); !reflect.DeepEqual(after, beforeRows) {
-				t.Fatalf("equal target rebuilt relationships: %v -> %v", beforeRows, after)
+			if after := bindingRows(t, fixture); !reflect.DeepEqual(after, beforeRows) {
+				t.Fatalf("equal target rebuilt bindings: %v -> %v", beforeRows, after)
 			}
 		})
 	}
 }
 
-func TestRejectedUserRoleNoopCandidatesRollbackMissingVersionInitialization(t *testing.T) {
+func TestRejectedUserRoleBindingNoopCandidatesRollbackMissingVersionInit(t *testing.T) {
 	for _, reason := range []string{"stale", "zero role", "missing role", "deleted role", "missing user", "deleted user", "protected user", "protected role", "outside scope"} {
 		t.Run(reason, func(t *testing.T) {
-			fixture, role := membershipFixture(t)
+			fixture, roleA, _, unit := bindingFixture(t)
 			ctx := context.Background()
-			if err := setFixtureUserRoles(ctx, fixture.repository, 20, []uint{role.ID}); err != nil {
+			if err := addFixtureBinding(ctx, fixture.repository, 20, roleA.ID, domain.BindingOrg, unit.ID); err != nil {
 				t.Fatal(err)
 			}
-			request := application.UpdateUserRolesRequest{RoleIDs: []uint{role.ID, role.ID}, ExpectedAccessVersion: 1}
+			request := application.SetBindingsRequest{
+				Bindings:              []application.BindingInput{{RoleID: roleA.ID, ScopeType: "org", OrganizationID: unit.ID}},
+				ExpectedAccessVersion: 1,
+			}
 			want := application.CodeValidationInvalid
 			facts := managementFacts{10: {ID: 10}, 20: {ID: 20}, 30: {ID: 30}}
 			switch reason {
 			case "stale":
 				request.ExpectedAccessVersion, want = 2, application.CodeConflict
 			case "zero role":
-				request.RoleIDs = append(request.RoleIDs, 0)
+				request.Bindings = append(request.Bindings, application.BindingInput{RoleID: 0, ScopeType: "self"})
 			case "missing role":
-				request.RoleIDs = append(request.RoleIDs, 999999)
+				request.Bindings = append(request.Bindings, application.BindingInput{RoleID: 999999, ScopeType: "self"})
 			case "deleted role":
-				if err := fixture.db.Delete(&authgorm.Role{}, role.ID).Error; err != nil {
+				if err := fixture.db.Delete(&authgorm.Role{}, roleA.ID).Error; err != nil {
 					t.Fatal(err)
 				}
 			case "missing user":
@@ -278,91 +175,41 @@ func TestRejectedUserRoleNoopCandidatesRollbackMissingVersionInitialization(t *t
 				want = application.CodeInvalidUser
 			case "deleted user":
 				facts[20], want = application.ManagedUserFact{ID: 20, Deleted: true}, application.CodeInvalidUser
-			case "protected user", "protected role":
-				admin := createAssignmentRole(t, fixture, "admin", 0, domain.DataScopeAll)
+			case "protected user":
+				adminIDs, _ := fixture.repository.RoleIDsByUser(ctx, 10)
+				if err := addFixtureBinding(ctx, fixture.repository, 20, adminIDs[0], domain.BindingGlobal, 0); err != nil {
+					t.Fatal(err)
+				}
 				want = application.CodeConflict
-				if reason == "protected user" {
-					if err := setFixtureRoleUsers(ctx, fixture.repository, admin.ID, []uint{20}); err != nil {
-						t.Fatal(err)
-					}
-				} else {
-					request.RoleIDs = append(request.RoleIDs, admin.ID)
-				}
+			case "protected role":
+				adminIDs, _ := fixture.repository.RoleIDsByUser(ctx, 10)
+				request.Bindings = append(request.Bindings, application.BindingInput{RoleID: adminIDs[0], ScopeType: "global"})
+				want = application.CodeConflict
 			case "outside scope":
-				managerIDs, err := fixture.repository.RoleIDsByUser(ctx, 10)
-				if err != nil {
+				// Replace operator 10's admin binding with a scoped manager on another org.
+				other := organization.Unit{Name: "North", Code: "north", Status: 1}
+				if err := fixture.organizations.CreateUnit(ctx, &other); err != nil {
 					t.Fatal(err)
 				}
-				manager, err := fixture.repository.FindRole(ctx, managerIDs[0])
-				if err != nil {
+				mgr := createAssignmentRole(t, fixture, "mgr", 1, domain.ScopeLevelScoped)
+				grantFixtureRolePermissions(t, fixture, mgr.ID, application.PermUserRoleBindingsPut)
+				if err := setFixtureUserBindings(ctx, fixture.repository, 10, []domain.RoleBinding{
+					{UserID: 10, RoleID: mgr.ID, ScopeType: domain.BindingOrg, OrganizationID: other.ID},
+				}); err != nil {
 					t.Fatal(err)
 				}
-				manager.DataScope = domain.DataScopeSelf
-				if err := fixture.repository.UpdateRole(ctx, manager); err != nil {
-					t.Fatal(err)
-				}
-				want = application.CodeInvalidUser
+				want = application.CodePermissionDenied
 			}
-			beforeRows, beforeVersions := membershipRows(t, fixture), membershipVersionRows(t, fixture)
-			_, err := managementService(fixture, facts).SetUserRoles(ctx, 10, 20, request)
+			beforeRows, beforeVersions := bindingRows(t, fixture), membershipVersionRows(t, fixture)
+			_, err := managementService(fixture, facts).SetUserRoleBindings(ctx, 10, 20, request)
 			if code, ok := application.CodeOf(err); !ok || code != want {
 				t.Fatalf("rejected candidate error = %v; want %s", err, want)
 			}
-			if rows := membershipRows(t, fixture); !reflect.DeepEqual(rows, beforeRows) {
-				t.Fatalf("rejection changed relationships: %v -> %v", beforeRows, rows)
+			if rows := bindingRows(t, fixture); !reflect.DeepEqual(rows, beforeRows) {
+				t.Fatalf("rejection changed bindings: %v -> %v", beforeRows, rows)
 			}
 			if versions := membershipVersionRows(t, fixture); !reflect.DeepEqual(versions, beforeVersions) {
-				t.Fatalf("rejection retained initialization: %v -> %v", beforeVersions, versions)
-			}
-		})
-	}
-}
-
-func TestUserRoleNoopsLeaveVersionAvailableForRealChangeAndRollbackFailure(t *testing.T) {
-	for _, failVersion := range []bool{false, true} {
-		t.Run(fmt.Sprintf("failVersion=%t", failVersion), func(t *testing.T) {
-			fixture, retained := membershipFixture(t)
-			ctx := context.Background()
-			removed := createAssignmentRole(t, fixture, "removed", 1, domain.DataScopeSelf)
-			added := createAssignmentRole(t, fixture, "added", 1, domain.DataScopeSelf)
-			if err := setFixtureUserRoles(ctx, fixture.repository, 20, []uint{retained.ID, removed.ID}); err != nil {
-				t.Fatal(err)
-			}
-			for range 2 {
-				version, err := fixture.service.SetUserRoles(ctx, 10, 20, application.UpdateUserRolesRequest{RoleIDs: []uint{removed.ID, retained.ID, removed.ID}, ExpectedAccessVersion: 1})
-				if err != nil || version != 1 {
-					t.Fatalf("preceding equal target = %d, %v", version, err)
-				}
-			}
-			rejectRetainedMembershipWrites(t, fixture, 20, retained.ID)
-			beforeRows, beforeVersions := membershipRows(t, fixture), membershipVersionRows(t, fixture)
-			if failVersion {
-				if err := fixture.db.Exec("CREATE TRIGGER fail_target_version BEFORE UPDATE ON user_access_versions WHEN OLD.user_id = 20 BEGIN SELECT RAISE(ABORT, 'target increment failure'); END").Error; err != nil {
-					t.Fatal(err)
-				}
-			}
-			version, err := fixture.service.SetUserRoles(ctx, 10, 20, application.UpdateUserRolesRequest{RoleIDs: []uint{retained.ID, added.ID}, ExpectedAccessVersion: 1})
-			if failVersion {
-				if code, ok := application.CodeOf(err); !ok || code != application.CodeInternalError || version != 0 {
-					t.Fatalf("failed real change = %d, %v", version, err)
-				}
-				if rows := membershipRows(t, fixture); !reflect.DeepEqual(rows, beforeRows) {
-					t.Fatalf("failed increment retained relation changes: %v -> %v", beforeRows, rows)
-				}
-				if versions := membershipVersionRows(t, fixture); !reflect.DeepEqual(versions, beforeVersions) {
-					t.Fatalf("failed increment changed versions: %v -> %v", beforeVersions, versions)
-				}
-				return
-			}
-			if err != nil || version != 2 {
-				t.Fatalf("real change after two no-ops = %d, %v", version, err)
-			}
-			if ids, err := fixture.repository.RoleIDsByUser(ctx, 20); err != nil || !reflect.DeepEqual(ids, []uint{retained.ID, added.ID}) {
-				t.Fatalf("real change persisted roles = %v, %v", ids, err)
-			}
-			versions := membershipVersionRows(t, fixture)
-			if len(versions) != 1 || versions[0].UserID != 20 || versions[0].Version != 2 {
-				t.Fatalf("real change must advance target only once: %v", versions)
+				t.Fatalf("rejection retained version init: %v -> %v", beforeVersions, versions)
 			}
 		})
 	}

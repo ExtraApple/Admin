@@ -88,7 +88,7 @@ func (reader categoryAuthorizationFake) HasPermission(context.Context, uint, str
 	return reader.allowed, nil
 }
 
-func (reader categoryAuthorizationFake) OrganizationScope(context.Context, uint) (application.MessageOrganizationScope, error) {
+func (reader categoryAuthorizationFake) OrganizationScope(context.Context, uint, string) (application.MessageOrganizationScope, error) {
 	return reader.scope, nil
 }
 
@@ -119,9 +119,19 @@ func (organization adminOrganizationFake) AllOrganizationIDs(context.Context) ([
 
 func TestCategoryServiceManagesOnlyPermittedOrganizationScope(t *testing.T) {
 	store := &categoryStoreFake{categories: make(map[uint]domain.MessageCategory), deleteOK: true}
-	service := application.NewService(application.Dependencies{
+	// Authorization already expands org_tree and keeps org single-node; messaging must not re-expand descendants.
+	singleOrgService := application.NewService(application.Dependencies{
 		Categories:    store,
 		Authorization: categoryAuthorizationFake{allowed: true, scope: application.MessageOrganizationScope{OrganizationIDs: []uint{10}}},
+		Organizations: adminOrganizationFake{descendants: []uint{10, 11}},
+	})
+	if _, err := singleOrgService.CreateCategory(context.Background(), application.CategoryCreateRequest{ActorID: 7, OrganizationID: 11, Code: "notice", Name: "Notice", Sort: 1, Enabled: true}); err != application.ErrOrganizationNotManaged {
+		t.Fatalf("single-org scope must not expand to child org 11: err = %v, want ErrOrganizationNotManaged", err)
+	}
+
+	service := application.NewService(application.Dependencies{
+		Categories:    store,
+		Authorization: categoryAuthorizationFake{allowed: true, scope: application.MessageOrganizationScope{OrganizationIDs: []uint{10, 11}}},
 		Organizations: adminOrganizationFake{descendants: []uint{10, 11}},
 	})
 

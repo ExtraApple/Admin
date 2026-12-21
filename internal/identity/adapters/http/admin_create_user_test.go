@@ -27,10 +27,10 @@ type createUserTestAccess struct {
 	all bool
 }
 
-func (access *createUserTestAccess) UserScope(context.Context, uint) (domain.UserScope, error) {
+func (access *createUserTestAccess) UserScope(context.Context, uint, string) (domain.UserScope, error) {
 	return domain.UserScope{All: access.all}, nil
 }
-func (access *createUserTestAccess) ManagementUserScope(context.Context, uint) (domain.UserScope, error) {
+func (access *createUserTestAccess) ManagementUserScope(context.Context, uint, string) (domain.UserScope, error) {
 	return domain.UserScope{All: access.all}, nil
 }
 

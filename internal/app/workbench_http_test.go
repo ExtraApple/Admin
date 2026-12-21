@@ -38,7 +38,7 @@ type workbenchHTTPFixture struct {
 func newWorkbenchHTTPFixture(t *testing.T) *workbenchHTTPFixture {
 	t.Helper()
 	db := testutil.OpenIsolatedSQLite(t).Session(&gorm.Session{Logger: gormlogger.Default.LogMode(gormlogger.Silent)})
-	fixture := &workbenchHTTPFixture{db: db, operatorID: 1, permissions: []string{"admin.users.get", "admin.users.id.get", "admin.roles.id.get", "admin.users.id.roles.put", "admin.users.id.organizations.put", "admin.organizations.tree.get", "admin.roles.id.menus.get"}}
+	fixture := &workbenchHTTPFixture{db: db, operatorID: 1, permissions: []string{"admin.users.get", "admin.users.id.get", "admin.roles.id.get", "admin.roles.id.bindings.get", "admin.users.id.role-bindings.put", "admin.users.id.organizations.put", "admin.organizations.tree.get", "admin.roles.id.menus.get"}}
 	conf := testAppConfig()
 	conf.Admin.Username = "workbench-admin"
 	conf.Admin.Password = "Str0ng#Bench2026"
@@ -93,6 +93,25 @@ func workbenchEnvelope(t *testing.T, response *httptest.ResponseRecorder, status
 	}
 	return fields["data"]
 }
+func grantWorkbenchPermissions(t *testing.T, db *gorm.DB, roleID uint, codes ...string) {
+	t.Helper()
+	for _, code := range codes {
+		var perm authgorm.Permission
+		if err := db.Where("code = ?", code).Limit(1).Find(&perm).Error; err != nil {
+			t.Fatalf("find permission %s: %v", code, err)
+		}
+		if perm.ID == 0 {
+			perm = authgorm.Permission{Name: code, Code: code, Group: "test"}
+			if err := db.Create(&perm).Error; err != nil {
+				t.Fatalf("create permission %s: %v", code, err)
+			}
+		}
+		if err := db.Create(&authgorm.RolePermission{RoleID: roleID, PermissionID: perm.ID}).Error; err != nil {
+			t.Fatalf("grant permission %s: %v", code, err)
+		}
+	}
+}
+
 func TestWorkbenchHTTPReadsUseScopedSafeMultiRelationProjection(t *testing.T) {
 	fixture := newWorkbenchHTTPFixture(t)
 	db := fixture.db
@@ -107,16 +126,22 @@ func TestWorkbenchHTTPReadsUseScopedSafeMultiRelationProjection(t *testing.T) {
 	if err := db.Create(&[]*organization.Unit{&team, &hidden}).Error; err != nil {
 		t.Fatal(err)
 	}
-	managerRole := authdomain.Role{Name: "Manager", Code: "manager", Status: 1, DataScope: authdomain.DataScopeOrg}
-	reader := authdomain.Role{Name: "Reader", Code: "reader", Sort: 1, Status: 1, DataScope: authdomain.DataScopeSelf}
-	disabled := authdomain.Role{Name: "Disabled", Code: "disabled", Sort: 2, Status: 1, DataScope: authdomain.DataScopeSelf}
-	if err := db.Create(&[]*authdomain.Role{&managerRole, &reader, &disabled}).Error; err != nil {
+	managerRole := authgorm.Role{Name: "Manager", Code: "manager", Status: 1, ScopeLevel: string(authdomain.ScopeLevelScoped)}
+	reader := authgorm.Role{Name: "Reader", Code: "reader", Sort: 1, Status: 1, ScopeLevel: string(authdomain.ScopeLevelScoped)}
+	disabled := authgorm.Role{Name: "Disabled", Code: "disabled", Sort: 2, Status: 1, ScopeLevel: string(authdomain.ScopeLevelScoped)}
+	if err := db.Create(&[]*authgorm.Role{&managerRole, &reader, &disabled}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Model(&disabled).Update("status", 0).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&[]authgorm.UserRole{{UserID: manager.ID, RoleID: managerRole.ID}, {UserID: target.ID, RoleID: reader.ID}, {UserID: target.ID, RoleID: disabled.ID}}).Error; err != nil {
+	grantWorkbenchPermissions(t, db, managerRole.ID, "admin.users.get", "admin.users.id.get", "admin.users.id.role-bindings.put", "admin.users.id.organizations.put")
+	if err := db.Create(&[]authgorm.UserRoleBinding{
+		{UserID: manager.ID, RoleID: managerRole.ID, ScopeType: string(authdomain.BindingOrg), OrganizationID: team.ID},
+		{UserID: target.ID, RoleID: reader.ID, ScopeType: string(authdomain.BindingOrg), OrganizationID: team.ID},
+		{UserID: target.ID, RoleID: disabled.ID, ScopeType: string(authdomain.BindingOrg), OrganizationID: team.ID},
+		{UserID: target.ID, RoleID: reader.ID, ScopeType: string(authdomain.BindingOrg), OrganizationID: hidden.ID},
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&[]organization.Membership{{UserID: manager.ID, OrganizationID: team.ID}, {UserID: target.ID, OrganizationID: team.ID}, {UserID: target.ID, OrganizationID: hidden.ID}, {UserID: outside.ID, OrganizationID: hidden.ID}}).Error; err != nil {
@@ -129,7 +154,7 @@ func TestWorkbenchHTTPReadsUseScopedSafeMultiRelationProjection(t *testing.T) {
 	if err := json.Unmarshal(data, &page); err != nil {
 		t.Fatal(err)
 	}
-	if page.Total != 1 || len(page.List) != 1 || page.List[0].ID != target.ID || len(page.List[0].Roles) != 2 || page.List[0].Roles[1].Status != 0 || len(page.List[0].Organizations) != 1 || page.List[0].Organizations[0].ID != team.ID || !page.List[0].HasUnmanagedOrganizations || page.List[0].AccessVersion != 1 {
+	if page.Total != 1 || len(page.List) != 1 || page.List[0].ID != target.ID || len(page.List[0].RoleBindings) != 2 || page.List[0].RoleBindings[1].RoleStatus != 0 || !page.List[0].HasUnmanagedRoleBindings || len(page.List[0].Organizations) != 1 || page.List[0].Organizations[0].ID != team.ID || !page.List[0].HasUnmanagedOrganizations || page.List[0].AccessVersion != 1 {
 		t.Fatalf("admin page = %#v", page)
 	}
 	var rawPage struct {
@@ -152,7 +177,7 @@ func TestWorkbenchHTTPReadsUseScopedSafeMultiRelationProjection(t *testing.T) {
 	if err := json.Unmarshal(data, &detail); err != nil {
 		t.Fatal(err)
 	}
-	if detail.ID != target.ID || detail.AccessVersion != 1 || len(detail.Roles) != 2 || !detail.HasUnmanagedOrganizations {
+	if detail.ID != target.ID || detail.AccessVersion != 1 || len(detail.RoleBindings) != 2 || !detail.HasUnmanagedRoleBindings || !detail.HasUnmanagedOrganizations {
 		t.Fatalf("admin detail = %#v", detail)
 	}
 	workbenchEnvelope(t, fixture.request(http.MethodGet, fmt.Sprintf("/api/admin/users/%d", outside.ID), "", true), 403, "IDENTITY_PERMISSION_DENIED")
@@ -185,30 +210,35 @@ func TestWorkbenchHTTPIndividualWritesRequireExplicitArraysAndShareAccessVersion
 	if err := db.Create(&[]*organization.Unit{&a, &b, &hidden}).Error; err != nil {
 		t.Fatal(err)
 	}
-	managerRole := authdomain.Role{Name: "Scoped Manager", Code: "scoped-manager", Status: 1, DataScope: authdomain.DataScopeOrg}
-	reader := authdomain.Role{Name: "Reader", Code: "reader", Status: 1, DataScope: authdomain.DataScopeSelf}
-	if err := db.Create(&[]*authdomain.Role{&managerRole, &reader}).Error; err != nil {
+	managerRole := authgorm.Role{Name: "Scoped Manager", Code: "scoped-manager", Status: 1, ScopeLevel: string(authdomain.ScopeLevelScoped)}
+	reader := authgorm.Role{Name: "Reader", Code: "reader", Status: 1, ScopeLevel: string(authdomain.ScopeLevelScoped)}
+	if err := db.Create(&[]*authgorm.Role{&managerRole, &reader}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&authgorm.UserRole{UserID: manager.ID, RoleID: managerRole.ID}).Error; err != nil {
+	grantWorkbenchPermissions(t, db, managerRole.ID, "admin.users.id.role-bindings.put", "admin.users.id.organizations.put")
+	if err := db.Create(&[]authgorm.UserRoleBinding{
+		{UserID: manager.ID, RoleID: managerRole.ID, ScopeType: string(authdomain.BindingOrg), OrganizationID: a.ID},
+		{UserID: manager.ID, RoleID: managerRole.ID, ScopeType: string(authdomain.BindingOrg), OrganizationID: b.ID},
+		{UserID: target.ID, RoleID: reader.ID, ScopeType: string(authdomain.BindingOrg), OrganizationID: hidden.ID},
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&[]organization.Membership{{UserID: manager.ID, OrganizationID: a.ID}, {UserID: manager.ID, OrganizationID: b.ID}, {UserID: target.ID, OrganizationID: a.ID}, {UserID: target.ID, OrganizationID: hidden.ID}, {UserID: other.ID, OrganizationID: b.ID}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	fixture.operatorID = manager.ID
-	rolesPath := fmt.Sprintf("/api/admin/users/%d/roles", target.ID)
+	rolesPath := fmt.Sprintf("/api/admin/users/%d/role-bindings", target.ID)
 	orgsPath := fmt.Sprintf("/api/admin/users/%d/organizations", target.ID)
 	for _, test := range []struct {
 		path, body, errorCode string
 		status                int
 	}{
 		{rolesPath, `{"expected_access_version":1}`, "AUTHZ_VALIDATION_INVALID", 422},
-		{rolesPath, `{"role_ids":null,"expected_access_version":1}`, "AUTHZ_VALIDATION_INVALID", 422},
-		{rolesPath, `{"role_ids":[],"expected_access_version":0}`, "AUTHZ_VALIDATION_INVALID", 422},
-		{rolesPath, `{"role_ids":[0],"expected_access_version":1}`, "AUTHZ_VALIDATION_INVALID", 422},
-		{rolesPath, `{"role_ids":[999999],"expected_access_version":1}`, "AUTHZ_VALIDATION_INVALID", 422},
-		{rolesPath, `{"role_ids":[`, "HTTP_REQUEST_INVALID", 400},
+		{rolesPath, `{"bindings":null,"expected_access_version":1}`, "AUTHZ_VALIDATION_INVALID", 422},
+		{rolesPath, `{"bindings":[],"expected_access_version":0}`, "AUTHZ_VALIDATION_INVALID", 422},
+		{rolesPath, `{"bindings":[{"role_id":0,"scope_type":"self"}],"expected_access_version":1}`, "AUTHZ_VALIDATION_INVALID", 422},
+		{rolesPath, fmt.Sprintf(`{"bindings":[{"role_id":999999,"scope_type":"org","organization_id":%d}],"expected_access_version":1}`, a.ID), "AUTHZ_VALIDATION_INVALID", 422},
+		{rolesPath, `{"bindings":[`, "HTTP_REQUEST_INVALID", 400},
 		{orgsPath, `{"expected_access_version":1}`, "ORG_VALIDATION_INVALID", 422},
 		{orgsPath, `{"organization_ids":null,"expected_access_version":1}`, "ORG_VALIDATION_INVALID", 422},
 		{orgsPath, `{"organization_ids":[],"expected_access_version":0}`, "ORG_VALIDATION_INVALID", 422},
@@ -216,7 +246,7 @@ func TestWorkbenchHTTPIndividualWritesRequireExplicitArraysAndShareAccessVersion
 	} {
 		workbenchEnvelope(t, fixture.request(http.MethodPut, test.path, test.body, true), test.status, test.errorCode)
 	}
-	data := workbenchEnvelope(t, fixture.request(http.MethodPut, rolesPath, fmt.Sprintf(`{"role_ids":[%d],"expected_access_version":1}`, reader.ID), true), 200, "")
+	data := workbenchEnvelope(t, fixture.request(http.MethodPut, rolesPath, fmt.Sprintf(`{"bindings":[{"role_id":%d,"scope_type":"org","organization_id":%d}],"expected_access_version":1}`, reader.ID, a.ID), true), 200, "")
 	var version struct {
 		AccessVersion int `json:"access_version"`
 	}
@@ -234,8 +264,8 @@ func TestWorkbenchHTTPIndividualWritesRequireExplicitArraysAndShareAccessVersion
 	if version.AccessVersion != 3 {
 		t.Fatalf("organization version = %d", version.AccessVersion)
 	}
-	workbenchEnvelope(t, fixture.request(http.MethodPut, rolesPath, `{"role_ids":[],"expected_access_version":2}`, true), 409, "AUTHZ_CONFLICT")
-	workbenchEnvelope(t, fixture.request(http.MethodPut, rolesPath, `{"role_ids":[],"expected_access_version":3}`, true), 200, "")
+	workbenchEnvelope(t, fixture.request(http.MethodPut, rolesPath, `{"bindings":[],"expected_access_version":2}`, true), 409, "AUTHZ_CONFLICT")
+	workbenchEnvelope(t, fixture.request(http.MethodPut, rolesPath, `{"bindings":[],"expected_access_version":3}`, true), 200, "")
 	workbenchEnvelope(t, fixture.request(http.MethodPut, orgsPath, `{"organization_ids":[],"expected_access_version":4}`, true), 200, "")
 	ids, err := organization.NewGORMRepository(db).MemberOrganizationIDs(context.Background(), target.ID)
 	if err != nil || len(ids) != 1 || ids[0] != hidden.ID {
@@ -245,9 +275,9 @@ func TestWorkbenchHTTPIndividualWritesRequireExplicitArraysAndShareAccessVersion
 	if err != nil || len(otherIDs) != 1 || otherIDs[0] != b.ID {
 		t.Fatalf("other memberships = %v, %v", otherIDs, err)
 	}
-	roleIDs, err := authgorm.NewRepository(db).RoleIDsByUser(context.Background(), target.ID)
-	if err != nil || len(roleIDs) != 0 {
-		t.Fatalf("cleared roles = %v, %v", roleIDs, err)
+	retained, err := authgorm.NewRepository(db).RawUserBindings(context.Background(), []uint{target.ID})
+	if err != nil || len(retained) != 1 || retained[0].OrganizationID != hidden.ID {
+		t.Fatalf("unmanaged retained bindings = %#v, %v", retained, err)
 	}
 	current, err := authgorm.NewAccessVersions(db).Current(context.Background(), target.ID)
 	if err != nil || current != 5 {
@@ -310,28 +340,31 @@ func TestWorkbenchOpenAPIDescribesActualQueryReadAndVersionedWriteContracts(t *t
 	}
 	detail := document.Paths["/api/admin/users/{id}"]["get"]
 	user := detail.Responses["200"].Content["application/json"].Schema.Properties["data"]
-	if user.Properties["username"].Type != "string" || user.Properties["roles"].Type != "array" || user.Properties["organizations"].Type != "array" || user.Properties["has_unmanaged_organizations"].Type != "boolean" || user.Properties["access_version"].Type != "integer" {
+	if user.Properties["username"].Type != "string" || user.Properties["role_bindings"].Type != "array" || user.Properties["has_unmanaged_role_bindings"].Type != "boolean" || user.Properties["protected"].Type != "boolean" || user.Properties["organizations"].Type != "array" || user.Properties["has_unmanaged_organizations"].Type != "boolean" || user.Properties["access_version"].Type != "integer" {
 		t.Fatalf("user schema = %#v", user)
 	}
-	if user.Properties["roles"].Items == nil || user.Properties["roles"].Items.Properties["code"].Type != "string" || user.Properties["roles"].Items.Properties["status"].Type != "integer" {
-		t.Fatalf("role summary schema = %#v", user.Properties["roles"])
+	if user.Properties["role_bindings"].Items == nil || user.Properties["role_bindings"].Items.Properties["role_code"].Type != "string" || user.Properties["role_bindings"].Items.Properties["scope_type"].Type != "string" || user.Properties["role_bindings"].Items.Properties["manageable"].Type != "boolean" {
+		t.Fatalf("role bindings schema = %#v", user.Properties["role_bindings"])
 	}
-	for _, dimension := range []string{"roles", "organizations"} {
-		operation := document.Paths["/api/admin/users/{id}/"+dimension]["put"]
-		request := operation.RequestBody.Content["application/json"].Schema
-		field := "role_ids"
-		if dimension == "organizations" {
-			field = "organization_ids"
-		}
-		ids := request.Properties[field]
-		version := request.Properties["expected_access_version"]
-		if len(request.Required) != 2 || ids.Type != "array" || ids.Items == nil || ids.Items.Type != "integer" || ids.Items.Minimum == nil || *ids.Items.Minimum != 1 || version.Type != "integer" || version.Minimum == nil || *version.Minimum != 1 {
-			t.Fatalf("%s request schema = %#v", dimension, request)
-		}
-		success := operation.Responses["200"].Content["application/json"].Schema.Properties["data"]
-		if success.Properties["access_version"].Type != "integer" || len(operation.Security) != 1 || operation.Responses["409"].Content["application/json"].Schema.Type != "object" {
-			t.Fatalf("%s write schema = %#v", dimension, operation)
-		}
+	bindingOp := document.Paths["/api/admin/users/{id}/role-bindings"]["put"]
+	bindingReq := bindingOp.RequestBody.Content["application/json"].Schema
+	bindingsField := bindingReq.Properties["bindings"]
+	bindingVersion := bindingReq.Properties["expected_access_version"]
+	if len(bindingReq.Required) != 2 || bindingsField.Type != "array" || bindingsField.Items == nil || bindingsField.Items.Properties["role_id"].Type != "integer" || bindingsField.Items.Properties["scope_type"].Type != "string" || bindingVersion.Type != "integer" || bindingVersion.Minimum == nil || *bindingVersion.Minimum != 1 {
+		t.Fatalf("role-bindings request schema = %#v", bindingReq)
+	}
+	if bindingOp.Responses["200"].Content["application/json"].Schema.Properties["data"].Properties["access_version"].Type != "integer" || len(bindingOp.Security) != 1 || bindingOp.Responses["409"].Content["application/json"].Schema.Type != "object" {
+		t.Fatalf("role-bindings write schema = %#v", bindingOp)
+	}
+	orgOp := document.Paths["/api/admin/users/{id}/organizations"]["put"]
+	orgReq := orgOp.RequestBody.Content["application/json"].Schema
+	orgIDs := orgReq.Properties["organization_ids"]
+	orgVersion := orgReq.Properties["expected_access_version"]
+	if len(orgReq.Required) != 2 || orgIDs.Type != "array" || orgIDs.Items == nil || orgIDs.Items.Type != "integer" || orgIDs.Items.Minimum == nil || *orgIDs.Items.Minimum != 1 || orgVersion.Type != "integer" || orgVersion.Minimum == nil || *orgVersion.Minimum != 1 {
+		t.Fatalf("organizations request schema = %#v", orgReq)
+	}
+	if orgOp.Responses["200"].Content["application/json"].Schema.Properties["data"].Properties["access_version"].Type != "integer" || len(orgOp.Security) != 1 || orgOp.Responses["409"].Content["application/json"].Schema.Type != "object" {
+		t.Fatalf("organizations write schema = %#v", orgOp)
 	}
 	tree := document.Paths["/api/admin/organizations/tree"]["get"].Responses["200"].Content["application/json"].Schema.Properties["data"]
 	if tree.Type != "array" || tree.Items == nil || tree.Items.Properties["manageable"].Type != "boolean" {
@@ -345,7 +378,7 @@ func TestWorkbenchOpenAPIDescribesActualQueryReadAndVersionedWriteContracts(t *t
 
 func TestWorkbenchHTTPNewRoutesRejectMissingAuthenticationAndPermission(t *testing.T) {
 	fixture := newWorkbenchHTTPFixture(t)
-	routes := []struct{ method, path string }{{http.MethodGet, "/api/admin/roles/1"}, {http.MethodGet, "/api/admin/users/1"}, {http.MethodPut, "/api/admin/users/2/roles"}, {http.MethodPut, "/api/admin/users/2/organizations"}}
+	routes := []struct{ method, path string }{{http.MethodGet, "/api/admin/roles/1"}, {http.MethodGet, "/api/admin/roles/1/bindings"}, {http.MethodGet, "/api/admin/users/1"}, {http.MethodPut, "/api/admin/users/2/role-bindings"}, {http.MethodPut, "/api/admin/users/2/organizations"}}
 	for _, route := range routes {
 		workbenchEnvelope(t, fixture.request(route.method, route.path, "", false), 401, "AUTHN_HEADER_MISSING")
 	}
@@ -370,11 +403,12 @@ func TestWorkbenchHTTPShowsPositioningAncestorsAndCompleteAssignedMenus(t *testi
 	if err := db.Create(&child).Error; err != nil {
 		t.Fatal(err)
 	}
-	role := authdomain.Role{Name: "Scoped", Code: "scoped", Status: 1, DataScope: authdomain.DataScopeOrg}
+	role := authgorm.Role{Name: "Scoped", Code: "scoped", Status: 1, ScopeLevel: string(authdomain.ScopeLevelScoped)}
 	if err := db.Create(&role).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&authgorm.UserRole{UserID: manager.ID, RoleID: role.ID}).Error; err != nil {
+	grantWorkbenchPermissions(t, db, role.ID, "admin.organizations.tree.get", "admin.organizations.id.users.get")
+	if err := db.Create(&authgorm.UserRoleBinding{UserID: manager.ID, RoleID: role.ID, ScopeType: string(authdomain.BindingOrg), OrganizationID: child.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&organization.Membership{UserID: manager.ID, OrganizationID: child.ID}).Error; err != nil {

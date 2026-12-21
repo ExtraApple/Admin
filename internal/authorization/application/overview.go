@@ -22,7 +22,7 @@ const (
 type RiskResource string
 
 type AuthorizationOverviewScope struct {
-	DataScope         string                   `json:"data_scope"`
+	ScopeMode         string                   `json:"scope_mode"`
 	OrganizationCount int                      `json:"organization_count"`
 	User              domain.UserScope         `json:"-"`
 	Organization      domain.OrganizationScope `json:"-"`
@@ -91,13 +91,21 @@ type AuthorizationRiskListRequest struct {
 	Keyword  string
 }
 
+type OverviewRoleBinding struct {
+	UserID         uint
+	ScopeType      domain.BindingScope
+	OrganizationID uint
+	ExpandedOrgIDs []uint
+}
+
 type AuthorizationOverviewRoleFact struct {
 	ID              uint
 	Name            string
 	Code            string
 	Status          int
-	DataScope       string
+	ScopeLevel      string
 	UserIDs         []uint
+	Bindings        []OverviewRoleBinding
 	MenuIDs         []uint
 	PermissionCodes []string
 }
@@ -142,11 +150,12 @@ type OverviewNavigationReader interface {
 	ListMenus(context.Context) ([]AuthorizationOverviewMenuFact, error)
 }
 
-// OverviewOrganizationSummary exposes only organization identity and display
-// name needed for overview aggregation.
+// OverviewOrganizationSummary exposes only organization identity, parent link,
+// and display name needed for overview aggregation.
 type OverviewOrganizationSummary struct {
-	ID   uint
-	Name string
+	ID       uint
+	ParentID uint
+	Name     string
 }
 
 // OverviewUserOrganizationFact records one current user-to-organization link

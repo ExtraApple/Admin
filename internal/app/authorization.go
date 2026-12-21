@@ -87,15 +87,15 @@ type authorizationOrganizationVisibility struct {
 	authorization *authapplication.Service
 }
 
-func (visibility authorizationOrganizationVisibility) Scope(ctx context.Context, operatorID uint) (organization.OrganizationScope, error) {
-	scope, err := visibility.authorization.ResolveOrganizationScope(ctx, authdomain.Principal{UserID: operatorID})
+func (visibility authorizationOrganizationVisibility) Scope(ctx context.Context, operatorID uint, permCode string) (organization.OrganizationScope, error) {
+	scope, err := visibility.authorization.ResolveOrgScope(ctx, authdomain.Principal{UserID: operatorID}, permCode)
 	return organization.OrganizationScope{All: scope.All, OrganizationIDs: scope.OrganizationIDs}, err
 }
 
-func (visibility authorizationOrganizationVisibility) CurrentScope(ctx context.Context, operatorID uint) (organization.OrganizationScope, error) {
+func (visibility authorizationOrganizationVisibility) CurrentScope(ctx context.Context, operatorID uint, permCode string) (organization.OrganizationScope, error) {
 	if _, err := visibility.authorization.ProtectedUserIDs(ctx, []uint{operatorID}); err != nil {
 		return organization.OrganizationScope{}, err
 	}
-	scope, err := visibility.authorization.ResolveOrgManageScope(ctx, authdomain.Principal{UserID: operatorID})
+	scope, err := visibility.authorization.ResolveOrgManageScope(ctx, authdomain.Principal{UserID: operatorID}, permCode)
 	return organization.OrganizationScope{All: scope.All, OrganizationIDs: scope.OrganizationIDs}, err
 }

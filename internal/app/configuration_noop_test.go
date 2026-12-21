@@ -58,9 +58,9 @@ func configurationNoopFacts(t *testing.T, db *gorm.DB) map[string][]map[string]a
 	facts := make(map[string][]map[string]any)
 	for _, table := range []struct{ name, order string }{
 		{"users", "id"}, {"roles", "id"}, {"permissions", "id"}, {"menus", "id"}, {"apis", "id"},
-		{"user_roles", "user_id,role_id"}, {"role_permissions", "role_id,permission_id"},
+		{"user_role_bindings", "user_id,role_id,scope_type,organization_id"}, {"role_permissions", "role_id,permission_id"},
 		{"role_menus", "role_id,menu_id"}, {"menu_apis", "menu_id,api_id"},
-		{"role_data_scopes", "role_id,organization_id"}, {"user_access_versions", "user_id"},
+		{"user_access_versions", "user_id"},
 		{"organizations", "id"}, {"user_organizations", "user_id,organization_id"},
 	} {
 		var rows []map[string]any
@@ -81,16 +81,15 @@ func TestConfigurationNoopsPreservePersistedFactsAndMissingVersions(t *testing.T
 	if err := fixture.db.Create(&identity.User{Model: gorm.Model{ID: 53}, Username: "configuration-never-logged", Email: "never@test.local", Password: "unused", Status: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := fixture.db.Create(&authgorm.UserRole{UserID: 53, RoleID: 41}).Error; err != nil {
+	if err := fixture.db.Create(&authgorm.UserRoleBinding{UserID: 53, RoleID: 41, ScopeType: "self"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
 		name, method, path string
 		body               map[string]any
 	}{
-		{"role fields", http.MethodPut, "/api/admin/roles/41", map[string]any{"name": "Clearing role", "code": "clearing-role", "description": "keep description", "sort": 0, "status": 1, "data_scope": "self"}},
+		{"role fields", http.MethodPut, "/api/admin/roles/41", map[string]any{"name": "Clearing role", "code": "clearing-role", "description": "keep description", "sort": 0, "status": 1, "scope_level": "scoped"}},
 		{"permission set", http.MethodPost, "/api/admin/roles/41/permissions", map[string]any{"permission_ids": []uint{71, 71}}},
-		{"data scope", http.MethodPost, "/api/admin/roles/41/data-scope", map[string]any{"data_scope": "self", "organization_ids": []uint{}}},
 		{"menu set", http.MethodPost, "/api/admin/roles/41/menus", map[string]any{"menu_ids": []uint{31, 31}}},
 		{"menu fields", http.MethodPut, "/api/admin/menus/31", map[string]any{"name": " Clearing menu ", "path": "", "component": "", "icon": "keep-icon", "permission_code": "clearing.permission", "parent_id": 0, "sort": 0, "type": 3, "status": 1}},
 		{"API binding", http.MethodPost, "/api/admin/menus/31/apis", map[string]any{"api_ids": []uint{11, 11}, "permission_code": "clearing.permission"}},
@@ -148,10 +147,10 @@ func TestMenuBindingSameInputsStillRepairRequiredOwnerFacts(t *testing.T) {
 func TestRealBindingGrantMigrationRollsBackOnSecondUserVersionFailure(t *testing.T) {
 	fixture := newClearingFixture(t)
 	for _, record := range []any{
-		&authgorm.Role{Model: gorm.Model{ID: 42}, Name: "Existing target role", Code: "existing-target", Status: 1, DataScope: "self"},
+		&authgorm.Role{Model: gorm.Model{ID: 42}, Name: "Existing target role", Code: "existing-target", Status: 1, ScopeLevel: "scoped"},
 		&authgorm.Permission{Model: gorm.Model{ID: 72}, Name: "Existing target permission", Code: "replacement.permission"},
 		&authgorm.RolePermission{RoleID: 42, PermissionID: 72},
-		&authgorm.UserRole{UserID: 52, RoleID: 42},
+		&authgorm.UserRoleBinding{UserID: 52, RoleID: 42, ScopeType: "self"},
 	} {
 		if err := fixture.db.Create(record).Error; err != nil {
 			t.Fatal(err)

@@ -119,7 +119,7 @@ type OrganizationMembership struct {
 // exposes permission decisions and resource scope, not persistence models.
 type AuthorizationReader interface {
 	HasPermission(context.Context, uint, string) (bool, error)
-	OrganizationScope(context.Context, uint) (MessageOrganizationScope, error)
+	OrganizationScope(context.Context, uint, string) (MessageOrganizationScope, error)
 }
 
 // MessageOrganizationScope is the organization set an operator may manage.

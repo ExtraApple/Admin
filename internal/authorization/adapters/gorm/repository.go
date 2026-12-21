@@ -102,26 +102,89 @@ func (repository *Repository) LockRoles(ctx context.Context, roleIDs []uint) ([]
 	return roles, nil
 }
 
-func (repository *Repository) UserRoleRefs(ctx context.Context, userIDs []uint) ([]application.UserRoleReference, error) {
-	ids := uniqueIDs(userIDs)
-	if len(ids) == 0 {
-		return []application.UserRoleReference{}, nil
-	}
-	references := []application.UserRoleReference{}
-	err := repository.connection(ctx).Model(&UserRole{}).
-		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Select("user_id, role_id").Where("user_id IN ?", ids).
-		Order("user_id asc, role_id asc").Find(&references).Error
-	return references, err
+func (repository *Repository) RawUserBindings(ctx context.Context, userIDs []uint) ([]domain.RoleBinding, error) {
+	return repository.userBindings(ctx, userIDs, false)
 }
 
-func (repository *Repository) OrgRefRoleIDs(ctx context.Context, organizationID uint) ([]uint, error) {
-	var roleIDs []uint
-	err := repository.connection(ctx).Model(&RoleDataScope{}).
+func (repository *Repository) LockUserBindings(ctx context.Context, userIDs []uint) ([]domain.RoleBinding, error) {
+	return repository.userBindings(ctx, userIDs, true)
+}
+
+func (repository *Repository) userBindings(ctx context.Context, userIDs []uint, lock bool) ([]domain.RoleBinding, error) {
+	ids := uniqueIDs(userIDs)
+	if len(ids) == 0 {
+		return []domain.RoleBinding{}, nil
+	}
+	query := repository.connection(ctx).Model(&UserRoleBinding{})
+	if lock {
+		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	var records []UserRoleBinding
+	if err := query.Where("user_id IN ?", ids).
+		Order("user_id asc, role_id asc, scope_type asc, organization_id asc").
+		Find(&records).Error; err != nil {
+		return nil, err
+	}
+	return bindingsToDomain(records)
+}
+
+func (repository *Repository) OrgRefBindings(ctx context.Context, organizationID uint, lock bool) ([]domain.RoleBinding, error) {
+	if organizationID == 0 {
+		return []domain.RoleBinding{}, nil
+	}
+	query := repository.connection(ctx).Model(&UserRoleBinding{})
+	if lock {
+		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	var records []UserRoleBinding
+	if err := query.
+		Where("organization_id = ? AND scope_type IN ?", organizationID, []string{string(domain.BindingOrg), string(domain.BindingOrgTree)}).
+		Order("user_id asc, role_id asc, scope_type asc, organization_id asc").
+		Find(&records).Error; err != nil {
+		return nil, err
+	}
+	return bindingsToDomain(records)
+}
+
+func (repository *Repository) OrgTreeRefBindings(ctx context.Context, organizationIDs []uint, lock bool) ([]domain.RoleBinding, error) {
+	ids := uniqueIDs(organizationIDs)
+	if len(ids) == 0 {
+		return []domain.RoleBinding{}, nil
+	}
+	query := repository.connection(ctx).Model(&UserRoleBinding{})
+	if lock {
+		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	var records []UserRoleBinding
+	if err := query.
+		Where("organization_id IN ? AND scope_type = ?", ids, string(domain.BindingOrgTree)).
+		Order("user_id asc, role_id asc, organization_id asc").
+		Find(&records).Error; err != nil {
+		return nil, err
+	}
+	return bindingsToDomain(records)
+}
+
+func (repository *Repository) HasNonGlobalBinding(ctx context.Context, roleID uint) (bool, error) {
+	var records []UserRoleBinding
+	if err := repository.connection(ctx).Model(&UserRoleBinding{}).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("organization_id = ?", organizationID).
-		Order("role_id asc").Pluck("role_id", &roleIDs).Error
-	return nonNilIDs(roleIDs), err
+		Where("role_id = ? AND (scope_type != ? OR organization_id != 0)", roleID, string(domain.BindingGlobal)).
+		Limit(1).Find(&records).Error; err != nil {
+		return false, err
+	}
+	return len(records) > 0, nil
+}
+
+func (repository *Repository) RoleBindings(ctx context.Context, roleID uint) ([]domain.RoleBinding, error) {
+	var records []UserRoleBinding
+	if err := repository.connection(ctx).Model(&UserRoleBinding{}).
+		Where("role_id = ?", roleID).
+		Order("user_id asc, scope_type asc, organization_id asc").
+		Find(&records).Error; err != nil {
+		return nil, err
+	}
+	return bindingsToDomain(records)
 }
 
 func (repository *Repository) RoleNameExists(ctx context.Context, name string, exceptID uint) (bool, error) {
@@ -163,19 +226,16 @@ func (repository *Repository) CreateRole(ctx context.Context, role *domain.Role)
 func (repository *Repository) UpdateRole(ctx context.Context, role domain.Role) error {
 	return repository.connection(ctx).Model(&Role{}).Where("id = ?", role.ID).Updates(map[string]any{
 		"name": role.Name, "code": role.Code, "description": role.Description,
-		"sort": role.Sort, "status": role.Status, "data_scope": string(role.DataScope),
+		"sort": role.Sort, "status": role.Status, "scope_level": string(role.ScopeLevel),
 	}).Error
 }
 
 func (repository *Repository) DeleteRole(ctx context.Context, roleID uint) error {
 	db := repository.connection(ctx)
-	if err := db.Where("role_id = ?", roleID).Delete(&UserRole{}).Error; err != nil {
+	if err := db.Where("role_id = ?", roleID).Delete(&UserRoleBinding{}).Error; err != nil {
 		return err
 	}
 	if err := db.Where("role_id = ?", roleID).Delete(&RolePermission{}).Error; err != nil {
-		return err
-	}
-	if err := db.Where("role_id = ?", roleID).Delete(&RoleDataScope{}).Error; err != nil {
 		return err
 	}
 	return db.Unscoped().Delete(&Role{}, roleID).Error
@@ -183,36 +243,66 @@ func (repository *Repository) DeleteRole(ctx context.Context, roleID uint) error
 
 func (repository *Repository) UserIDsByRole(ctx context.Context, roleID uint) ([]uint, error) {
 	var ids []uint
-	if err := repository.connection(ctx).Model(&UserRole{}).Clauses(clause.Locking{Strength: "UPDATE"}).Where("role_id = ?", roleID).Order("user_id asc").Pluck("user_id", &ids).Error; err != nil {
+	if err := repository.connection(ctx).Model(&UserRoleBinding{}).Clauses(clause.Locking{Strength: "UPDATE"}).Where("role_id = ?", roleID).Order("user_id asc").Pluck("user_id", &ids).Error; err != nil {
 		return nil, err
 	}
-	return nonNilIDs(ids), nil
+	return uniqueIDs(ids), nil
 }
 
 func (repository *Repository) RoleIDsByUser(ctx context.Context, userID uint) ([]uint, error) {
 	var roleIDs []uint
-	if err := repository.connection(ctx).Model(&UserRole{}).Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", userID).Order("role_id asc").Pluck("role_id", &roleIDs).Error; err != nil {
+	if err := repository.connection(ctx).Model(&UserRoleBinding{}).Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", userID).Order("role_id asc").Pluck("role_id", &roleIDs).Error; err != nil {
 		return nil, err
 	}
-	return nonNilIDs(roleIDs), nil
+	return uniqueIDs(roleIDs), nil
 }
-func (repository *Repository) UserRoleSummaries(ctx context.Context, userIDs []uint) ([]application.UserRoleSummary, error) {
+
+type userBindingSummaryRow struct {
+	UserID         uint
+	RoleID         uint
+	RoleCode       string
+	RoleName       string
+	RoleStatus     int
+	RoleScopeLevel string
+	ScopeType      string
+	OrganizationID uint
+}
+
+func (repository *Repository) UserBindingSummaries(ctx context.Context, userIDs []uint) ([]application.UserBindingSummary, error) {
 	ids := uniqueIDs(userIDs)
 	if len(ids) == 0 {
-		return []application.UserRoleSummary{}, nil
+		return []application.UserBindingSummary{}, nil
 	}
-	var summaries []application.UserRoleSummary
+	var rows []userBindingSummaryRow
 	err := repository.connection(ctx).Model(&Role{}).
-		Select("user_roles.user_id AS user_id, roles.id AS role_id, roles.code AS code, roles.name AS name, roles.status AS status").
-		Joins("JOIN user_roles ON user_roles.role_id = roles.id").
-		Where("user_roles.user_id IN ?", ids).
-		Order("user_roles.user_id asc, roles.sort asc, roles.id asc").
-		Scan(&summaries).Error
+		Select("user_role_bindings.user_id AS user_id, roles.id AS role_id, roles.code AS role_code, roles.name AS role_name, roles.status AS role_status, roles.scope_level AS role_scope_level, user_role_bindings.scope_type AS scope_type, user_role_bindings.organization_id AS organization_id").
+		Joins("JOIN user_role_bindings ON user_role_bindings.role_id = roles.id").
+		Where("user_role_bindings.user_id IN ?", ids).
+		Order("user_role_bindings.user_id asc, roles.sort asc, roles.id asc, user_role_bindings.scope_type asc, user_role_bindings.organization_id asc").
+		Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
-	if summaries == nil {
-		summaries = []application.UserRoleSummary{}
+	summaries := make([]application.UserBindingSummary, 0, len(rows))
+	for _, row := range rows {
+		level, err := domain.ParseScopeLevel(row.RoleScopeLevel)
+		if err != nil {
+			level = domain.ScopeLevelScoped
+		}
+		scopeType, err := domain.ParseBindingScope(row.ScopeType)
+		if err != nil {
+			return nil, err
+		}
+		summaries = append(summaries, application.UserBindingSummary{
+			UserID:         row.UserID,
+			RoleID:         row.RoleID,
+			RoleCode:       row.RoleCode,
+			RoleName:       row.RoleName,
+			RoleStatus:     row.RoleStatus,
+			RoleScopeLevel: level,
+			ScopeType:      scopeType,
+			OrganizationID: row.OrganizationID,
+		})
 	}
 	return summaries, nil
 }
@@ -237,123 +327,123 @@ func (repository *Repository) RolePermissionFacts(ctx context.Context, roleIDs [
 	return facts, nil
 }
 
-func (repository *Repository) ApplyUserRoleChanges(ctx context.Context, userID uint, addedRoleIDs, removedRoleIDs []uint) error {
+func (repository *Repository) ApplyBindingChanges(ctx context.Context, userID uint, added, removed []domain.RoleBinding) error {
 	db := repository.connection(ctx)
-	if len(removedRoleIDs) > 0 {
-		if err := db.Where("user_id = ? AND role_id IN ?", userID, removedRoleIDs).Delete(&UserRole{}).Error; err != nil {
+	for _, item := range removed {
+		if err := db.Where(
+			"user_id = ? AND role_id = ? AND scope_type = ? AND organization_id = ?",
+			userID, item.RoleID, string(item.ScopeType), item.OrganizationID,
+		).Delete(&UserRoleBinding{}).Error; err != nil {
 			return err
 		}
 	}
-	if len(addedRoleIDs) == 0 {
+	if len(added) == 0 {
 		return nil
 	}
-	relations := make([]UserRole, len(addedRoleIDs))
-	for index, roleID := range addedRoleIDs {
-		relations[index] = UserRole{UserID: userID, RoleID: roleID}
-	}
-	return db.Create(&relations).Error
-}
-
-func (repository *Repository) ApplyRoleUserChanges(ctx context.Context, roleID uint, addedUserIDs, removedUserIDs []uint) error {
-	db := repository.connection(ctx)
-	if len(removedUserIDs) > 0 {
-		if err := db.Where("role_id = ? AND user_id IN ?", roleID, removedUserIDs).Delete(&UserRole{}).Error; err != nil {
-			return err
+	records := make([]UserRoleBinding, len(added))
+	for index, item := range added {
+		records[index] = UserRoleBinding{
+			UserID:         userID,
+			RoleID:         item.RoleID,
+			ScopeType:      string(item.ScopeType),
+			OrganizationID: item.OrganizationID,
 		}
-	}
-	if len(addedUserIDs) == 0 {
-		return nil
-	}
-	records := make([]UserRole, len(addedUserIDs))
-	for index, userID := range addedUserIDs {
-		records[index] = UserRole{UserID: userID, RoleID: roleID}
 	}
 	return db.Create(&records).Error
 }
 
-func (repository *Repository) DeleteUserRoles(ctx context.Context, userID uint) error {
-	return repository.connection(ctx).Where("user_id = ?", userID).Delete(&UserRole{}).Error
+func (repository *Repository) DeleteUserBindings(ctx context.Context, userID uint) error {
+	return repository.connection(ctx).Where("user_id = ?", userID).Delete(&UserRoleBinding{}).Error
 }
 
-func (repository *Repository) ReplaceRoleDataScope(ctx context.Context, roleID uint, scope domain.DataScope, organizationIDs []uint) error {
-	db := repository.connection(ctx)
-	if err := db.Model(&Role{}).Where("id = ?", roleID).Update("data_scope", string(scope)).Error; err != nil {
-		return err
-	}
-	if err := db.Where("role_id = ?", roleID).Delete(&RoleDataScope{}).Error; err != nil {
-		return err
-	}
-	ids := uniqueIDs(organizationIDs)
-	if scope != domain.DataScopeCustom || len(ids) == 0 {
-		return nil
-	}
-	records := make([]RoleDataScope, len(ids))
-	for index, organizationID := range ids {
-		records[index] = RoleDataScope{RoleID: roleID, OrganizationID: organizationID}
-	}
-	return db.Create(&records).Error
+type activeBindingRow struct {
+	UserID         uint
+	RoleID         uint
+	ScopeType      string
+	OrganizationID uint
+	RoleName       string
+	RoleCode       string
+	RoleDesc       string
+	RoleSort       int
+	RoleStatus     int
+	RoleScopeLevel string
 }
 
-func (repository *Repository) RoleDataScope(ctx context.Context, roleID uint) (domain.RoleDataScope, error) {
-	role, err := repository.FindRole(ctx, roleID)
-	if err != nil {
-		return domain.RoleDataScope{}, err
-	}
-	ids, err := repository.CustomOrganizationIDs(ctx, roleID)
-	if err != nil {
-		return domain.RoleDataScope{}, err
-	}
-	return domain.RoleDataScope{RoleID: roleID, DataScope: role.DataScope, OrganizationIDs: ids}, nil
+func (repository *Repository) BindingsForUser(ctx context.Context, userID uint) ([]application.ActiveBinding, error) {
+	return repository.bindingsForUser(ctx, userID, false)
 }
 
-func (repository *Repository) RolesForUser(ctx context.Context, userID uint) ([]domain.Role, error) {
-	return repository.rolesForUser(ctx, userID, false)
+func (repository *Repository) CurrentBindingsForUser(ctx context.Context, userID uint) ([]application.ActiveBinding, error) {
+	return repository.bindingsForUser(ctx, userID, true)
 }
 
-func (repository *Repository) CurrentRolesForUser(ctx context.Context, userID uint) ([]domain.Role, error) {
-	return repository.rolesForUser(ctx, userID, true)
-}
-
-func (repository *Repository) rolesForUser(ctx context.Context, userID uint, current bool) ([]domain.Role, error) {
-	var records []Role
-	query := repository.connection(ctx).Model(&Role{})
+func (repository *Repository) bindingsForUser(ctx context.Context, userID uint, current bool) ([]application.ActiveBinding, error) {
+	query := repository.connection(ctx).Model(&Role{}).
+		Select("user_role_bindings.user_id AS user_id, user_role_bindings.role_id AS role_id, user_role_bindings.scope_type AS scope_type, user_role_bindings.organization_id AS organization_id, roles.name AS role_name, roles.code AS role_code, roles.description AS role_desc, roles.sort AS role_sort, roles.status AS role_status, roles.scope_level AS role_scope_level").
+		Joins("JOIN user_role_bindings ON user_role_bindings.role_id = roles.id").
+		Where("user_role_bindings.user_id = ? AND roles.status = ?", userID, 1)
 	if current {
-		query = query.Clauses(clause.Locking{Strength: "UPDATE"}).Order("roles.id asc")
+		query = query.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Order("roles.id asc, user_role_bindings.scope_type asc, user_role_bindings.organization_id asc")
 	} else {
-		query = query.Order("roles.sort asc, roles.id asc")
+		query = query.Order("roles.sort asc, roles.id asc, user_role_bindings.scope_type asc, user_role_bindings.organization_id asc")
 	}
-	if err := query.
-		Joins("JOIN user_roles ON user_roles.role_id = roles.id").
-		Where("user_roles.user_id = ? AND roles.status = ?", userID, 1).
-		Find(&records).Error; err != nil {
+	var rows []activeBindingRow
+	if err := query.Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-	result := make([]domain.Role, len(records))
-	for index := range records {
-		result[index] = roleToDomain(records[index])
+	result := make([]application.ActiveBinding, 0, len(rows))
+	for _, row := range rows {
+		scopeType, err := domain.ParseBindingScope(row.ScopeType)
+		if err != nil {
+			return nil, err
+		}
+		level, err := domain.ParseScopeLevel(row.RoleScopeLevel)
+		if err != nil {
+			level = domain.ScopeLevelScoped
+		}
+		result = append(result, application.ActiveBinding{
+			Binding: domain.RoleBinding{
+				UserID:         row.UserID,
+				RoleID:         row.RoleID,
+				ScopeType:      scopeType,
+				OrganizationID: row.OrganizationID,
+			},
+			Role: domain.Role{
+				ID:          row.RoleID,
+				Name:        row.RoleName,
+				Code:        row.RoleCode,
+				Description: row.RoleDesc,
+				Sort:        row.RoleSort,
+				Status:      row.RoleStatus,
+				ScopeLevel:  level,
+			},
+		})
 	}
 	return result, nil
 }
 
-func (repository *Repository) CustomOrganizationIDs(ctx context.Context, roleID uint) ([]uint, error) {
-	return repository.customOrganizationIDs(ctx, roleID, false)
-}
-
-func (repository *Repository) CustomOrgIDs(ctx context.Context, roleID uint) ([]uint, error) {
-	return repository.customOrganizationIDs(ctx, roleID, true)
-}
-
-func (repository *Repository) customOrganizationIDs(ctx context.Context, roleID uint, current bool) ([]uint, error) {
-	var ids []uint
-	query := repository.connection(ctx).Model(&RoleDataScope{})
-	if current {
-		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
-	}
-	if err := query.Where("role_id = ?", roleID).Order("organization_id asc").Pluck("organization_id", &ids).Error; err != nil {
+func (repository *Repository) RolesForUser(ctx context.Context, userID uint) ([]domain.Role, error) {
+	var records []Role
+	if err := repository.connection(ctx).Model(&Role{}).
+		Joins("JOIN user_role_bindings ON user_role_bindings.role_id = roles.id").
+		Where("user_role_bindings.user_id = ? AND roles.status = ?", userID, 1).
+		Order("roles.sort asc, roles.id asc").
+		Find(&records).Error; err != nil {
 		return nil, err
 	}
-	return nonNilIDs(ids), nil
+	result := make([]domain.Role, 0, len(records))
+	seen := make(map[uint]struct{}, len(records))
+	for index := range records {
+		if _, exists := seen[records[index].ID]; exists {
+			continue
+		}
+		seen[records[index].ID] = struct{}{}
+		result = append(result, roleToDomain(records[index]))
+	}
+	return result, nil
 }
+
 func (repository *Repository) UserIDsByRoleIDs(ctx context.Context, roleIDs []uint) ([]uint, error) {
 	roleIDs = uniqueIDs(roleIDs)
 	if len(roleIDs) == 0 {
@@ -365,7 +455,7 @@ func (repository *Repository) UserIDsByRoleIDs(ctx context.Context, roleIDs []ui
 		return nil, err
 	}
 	var ids []uint
-	err := repository.connection(ctx).Model(&UserRole{}).Clauses(clause.Locking{Strength: "UPDATE"}).Where("role_id IN ?", uniqueIDs(roleIDs)).Order("role_id asc, user_id asc").Pluck("user_id", &ids).Error
+	err := repository.connection(ctx).Model(&UserRoleBinding{}).Clauses(clause.Locking{Strength: "UPDATE"}).Where("role_id IN ?", roleIDs).Order("role_id asc, user_id asc").Pluck("user_id", &ids).Error
 	return uniqueIDs(ids), err
 }
 
@@ -622,8 +712,8 @@ func (repository *Repository) PermissionCodesForUser(ctx context.Context, userID
 		Distinct("permissions.code").
 		Joins("JOIN role_permissions ON role_permissions.permission_id = permissions.id").
 		Joins("JOIN roles ON roles.id = role_permissions.role_id AND roles.deleted_at IS NULL AND roles.status = 1").
-		Joins("JOIN user_roles ON user_roles.role_id = roles.id").
-		Where("user_roles.user_id = ?", userID).
+		Joins("JOIN user_role_bindings ON user_role_bindings.role_id = roles.id").
+		Where("user_role_bindings.user_id = ?", userID).
 		Order("permissions.code asc").Pluck("permissions.code", &codes).Error; err != nil {
 		return nil, err
 	}
@@ -693,15 +783,36 @@ func (repository *Repository) DeletePermissionGroup(ctx context.Context, groupID
 }
 
 func roleToDomain(record Role) domain.Role {
-	scope, err := domain.ParseDataScope(record.DataScope)
+	level, err := domain.ParseScopeLevel(record.ScopeLevel)
 	if err != nil {
-		scope = domain.DataScopeAll
+		level = domain.ScopeLevelScoped
 	}
-	return domain.Role{ID: record.ID, Name: record.Name, Code: record.Code, Description: record.Description, Sort: record.Sort, Status: record.Status, DataScope: scope}
+	return domain.Role{ID: record.ID, Name: record.Name, Code: record.Code, Description: record.Description, Sort: record.Sort, Status: record.Status, ScopeLevel: level}
 }
 
 func roleFromDomain(role domain.Role) Role {
-	return Role{Name: role.Name, Code: role.Code, Description: role.Description, Sort: role.Sort, Status: role.Status, DataScope: string(role.DataScope)}
+	level := role.ScopeLevel
+	if level == "" {
+		level = domain.ScopeLevelScoped
+	}
+	return Role{Name: role.Name, Code: role.Code, Description: role.Description, Sort: role.Sort, Status: role.Status, ScopeLevel: string(level)}
+}
+
+func bindingsToDomain(records []UserRoleBinding) ([]domain.RoleBinding, error) {
+	result := make([]domain.RoleBinding, 0, len(records))
+	for _, record := range records {
+		scopeType, err := domain.ParseBindingScope(record.ScopeType)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, domain.RoleBinding{
+			UserID:         record.UserID,
+			RoleID:         record.RoleID,
+			ScopeType:      scopeType,
+			OrganizationID: record.OrganizationID,
+		})
+	}
+	return result, nil
 }
 
 func permissionToDomain(record Permission) (domain.Permission, error) {

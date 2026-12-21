@@ -218,7 +218,7 @@ func (service *UserService) CreateByAdmin(ctx context.Context, operatorID uint, 
 	if operatorID == 0 {
 		return AdminUser{}, NewError(CodePermissionDenied, nil)
 	}
-	scope, err := service.access.UserScope(ctx, operatorID)
+	scope, err := service.access.UserScope(ctx, operatorID, PermUserCreate)
 	if err != nil {
 		return AdminUser{}, NewError(CodeInternalError, err)
 	}
@@ -248,7 +248,7 @@ func (service *UserService) CreateByAdmin(ctx context.Context, operatorID uint, 
 	var created domain.User
 	var accessVersion int
 	err = service.transactions.Run(ctx, func(tx context.Context) error {
-		currentScope, err := service.access.ManagementUserScope(tx, operatorID)
+		currentScope, err := service.access.ManagementUserScope(tx, operatorID, PermUserCreate)
 		if err != nil {
 			return NewError(CodeInternalError, err)
 		}
@@ -298,7 +298,9 @@ func (service *UserService) CreateByAdmin(ctx context.Context, operatorID uint, 
 		Avatar:                    "/api/avatars/default",
 		Email:                     created.Email,
 		Status:                    created.Status,
-		Roles:                     []RoleSummary{},
+		RoleBindings:              []RoleBindingSummary{},
+		HasUnmanagedRoleBindings:  false,
+		Protected:                 false,
 		Organizations:             []OrganizationSummary{},
 		HasUnmanagedOrganizations: false,
 		AccessVersion:             accessVersion,
@@ -313,7 +315,7 @@ func (service *UserService) classifyCreateConflict(ctx context.Context, username
 }
 
 func (service *UserService) UpdateByAdmin(ctx context.Context, operatorID, targetID uint, request AdminUpdateUserRequest) (domain.User, error) {
-	err := service.mutateManagedTarget(ctx, operatorID, targetID, func(tx context.Context, user domain.User) error {
+	err := service.mutateManagedTarget(ctx, operatorID, targetID, PermUserUpdate, func(tx context.Context, user domain.User) error {
 		if request.Email != "" {
 			return NewValidationError([]FieldError{{Field: "email", ErrorCode: "IDENTITY_ADMIN_EMAIL_NOT_WRITABLE", Message: "administrator email changes use the identity email flow"}}, nil)
 		}
@@ -348,7 +350,7 @@ func (service *UserService) UpdateByAdmin(ctx context.Context, operatorID, targe
 }
 
 func (service *UserService) Delete(ctx context.Context, operatorID, targetID uint) error {
-	return service.mutateManagedTarget(ctx, operatorID, targetID, func(tx context.Context, user domain.User) error {
+	return service.mutateManagedTarget(ctx, operatorID, targetID, PermUserDelete, func(tx context.Context, user domain.User) error {
 		if user.PendingEmail != "" {
 			empty := ""
 			if err := service.users.Update(tx, targetID, UserChanges{PendingEmail: &empty}); err != nil {
@@ -372,7 +374,7 @@ func (service *UserService) Restore(ctx context.Context, operatorID, targetID ui
 	if targetID == 0 || operatorID == targetID {
 		return AdminUser{}, NewError(CodeValidationInvalid, nil)
 	}
-	scope, err := service.access.UserScope(ctx, operatorID)
+	scope, err := service.access.UserScope(ctx, operatorID, PermUserRestore)
 	if err != nil {
 		return AdminUser{}, NewError(CodeInternalError, err)
 	}
@@ -393,7 +395,7 @@ func (service *UserService) Restore(ctx context.Context, operatorID, targetID ui
 			}
 			return NewError(CodeInternalError, err)
 		}
-		currentScope, err := service.access.ManagementUserScope(tx, operatorID)
+		currentScope, err := service.access.ManagementUserScope(tx, operatorID, PermUserRestore)
 		if err != nil {
 			return NewError(CodeInternalError, err)
 		}
@@ -417,7 +419,7 @@ func (service *UserService) Restore(ctx context.Context, operatorID, targetID ui
 		return AdminUser{}, NewError(CodeInternalError, err)
 	}
 	if service.adminProjector != nil {
-		return service.adminProjector.ProjectUser(ctx, operatorID, restored)
+		return service.adminProjector.ProjectUser(ctx, operatorID, PermUserRestore, restored)
 	}
 	versions, err := service.access.EnsureVersions(ctx, []uint{restored.ID})
 	if err != nil {
@@ -438,7 +440,9 @@ func (service *UserService) Restore(ctx context.Context, operatorID, targetID ui
 		Avatar:                    avatar,
 		Email:                     restored.Email,
 		Status:                    restored.Status,
-		Roles:                     []RoleSummary{},
+		RoleBindings:              []RoleBindingSummary{},
+		HasUnmanagedRoleBindings:  false,
+		Protected:                 false,
 		Organizations:             []OrganizationSummary{},
 		HasUnmanagedOrganizations: false,
 		AccessVersion:             version,
@@ -455,7 +459,7 @@ func (service *UserService) Anonymize(ctx context.Context, operatorID, targetID 
 	if service.roleCleaner == nil || service.organizationCleaner == nil {
 		return NewError(CodeInternalError, errors.New("lifecycle cleanup dependencies not configured"))
 	}
-	scope, err := service.access.UserScope(ctx, operatorID)
+	scope, err := service.access.UserScope(ctx, operatorID, PermUserAnonymize)
 	if err != nil {
 		return NewError(CodeInternalError, err)
 	}
@@ -478,7 +482,7 @@ func (service *UserService) Anonymize(ctx context.Context, operatorID, targetID 
 			}
 			return NewError(CodeInternalError, err)
 		}
-		currentScope, err := service.access.ManagementUserScope(tx, operatorID)
+		currentScope, err := service.access.ManagementUserScope(tx, operatorID, PermUserAnonymize)
 		if err != nil {
 			return NewError(CodeInternalError, err)
 		}
@@ -496,7 +500,7 @@ func (service *UserService) Anonymize(ctx context.Context, operatorID, targetID 
 			}}, nil)
 		}
 		trustedAvatarObject, hasTrustedAvatar = domain.TrustedAvatarObjectName(user, targetID)
-		if err := service.roleCleaner.ClearUserRoles(tx, targetID); err != nil {
+		if err := service.roleCleaner.ClearUserBindings(tx, targetID); err != nil {
 			return err
 		}
 		if err := service.organizationCleaner.ClearUserOrganizations(tx, targetID); err != nil {
@@ -534,7 +538,7 @@ func (service *UserService) Anonymize(ctx context.Context, operatorID, targetID 
 
 func (service *UserService) ToggleStatus(ctx context.Context, operatorID, targetID uint) (int, error) {
 	var status int
-	err := service.mutateManagedTarget(ctx, operatorID, targetID, func(tx context.Context, user domain.User) error {
+	err := service.mutateManagedTarget(ctx, operatorID, targetID, PermUserStatus, func(tx context.Context, user domain.User) error {
 		status = 1
 		if user.Status == 1 {
 			status = 0
@@ -551,17 +555,17 @@ func (service *UserService) ToggleStatus(ctx context.Context, operatorID, target
 }
 
 func (service *UserService) Kick(ctx context.Context, operatorID, targetID uint) error {
-	return service.mutateManagedTarget(ctx, operatorID, targetID, func(tx context.Context, _ domain.User) error {
+	return service.mutateManagedTarget(ctx, operatorID, targetID, PermUserKick, func(tx context.Context, _ domain.User) error {
 		return service.access.IncrementVersions(tx, []uint{targetID})
 	})
 }
 
-func (service *UserService) mutateManagedTarget(ctx context.Context, operatorID, targetID uint, mutate func(context.Context, domain.User) error) error {
+func (service *UserService) mutateManagedTarget(ctx context.Context, operatorID, targetID uint, permCode string, mutate func(context.Context, domain.User) error) error {
 	if operatorID == targetID {
 		return NewError(CodeValidationInvalid, nil)
 	}
 	err := service.transactions.Run(ctx, func(tx context.Context) error {
-		user, err := service.ensureManagedTarget(tx, operatorID, targetID)
+		user, err := service.ensureManagedTarget(tx, operatorID, targetID, permCode)
 		if err != nil {
 			return err
 		}
@@ -576,7 +580,7 @@ func (service *UserService) mutateManagedTarget(ctx context.Context, operatorID,
 	return nil
 }
 
-func (service *UserService) ensureManagedTarget(ctx context.Context, operatorID, targetID uint) (domain.User, error) {
+func (service *UserService) ensureManagedTarget(ctx context.Context, operatorID, targetID uint, permCode string) (domain.User, error) {
 	if _, err := service.Get(ctx, targetID); err != nil {
 		return domain.User{}, err
 	}
@@ -593,7 +597,7 @@ func (service *UserService) ensureManagedTarget(ctx context.Context, operatorID,
 		}
 		return domain.User{}, NewError(CodeInternalError, err)
 	}
-	scope, err := service.access.ManagementUserScope(ctx, operatorID)
+	scope, err := service.access.ManagementUserScope(ctx, operatorID, permCode)
 	if err != nil {
 		return domain.User{}, NewError(CodeInternalError, err)
 	}

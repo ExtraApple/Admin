@@ -16,16 +16,16 @@ type membershipVisibility struct {
 	scope organization.OrganizationScope
 }
 
-func (fake membershipVisibility) Scope(context.Context, uint) (organization.OrganizationScope, error) {
+func (fake membershipVisibility) Scope(context.Context, uint, string) (organization.OrganizationScope, error) {
 	return fake.scope, nil
 }
-func (fake membershipVisibility) CurrentScope(context.Context, uint) (organization.OrganizationScope, error) {
+func (fake membershipVisibility) CurrentScope(context.Context, uint, string) (organization.OrganizationScope, error) {
 	return fake.scope, nil
 }
 
 type membershipTargetPolicy struct{ target organization.ManagedUser }
 
-func (fake membershipTargetPolicy) ManagedUsers(_ context.Context, _ uint, ids []uint) (map[uint]organization.ManagedUser, error) {
+func (fake membershipTargetPolicy) ManagedUsers(_ context.Context, _ uint, _ string, ids []uint) (map[uint]organization.ManagedUser, error) {
 	facts := make(map[uint]organization.ManagedUser, len(ids))
 	for _, id := range ids {
 		facts[id] = fake.target
@@ -55,7 +55,7 @@ func TestUserMembershipsPreserveHiddenAndUnchangedJoinedAtAndUseOneVersion(t *te
 	}
 	versions := authgorm.NewAccessVersions(db)
 	service := organization.NewUserMembershipService(repository, membershipVisibility{organization.OrganizationScope{OrganizationIDs: []uint{a.ID, b.ID}}}, membershipTargetPolicy{organization.ManagedUser{Exists: true, Visible: true}}, versions, platformdatabase.NewTransactionRunner(db))
-	facts, err := service.UserOrganizations(ctx, 7, []uint{20, 30})
+	facts, err := service.UserOrganizations(ctx, 7, "admin.users.get", []uint{20, 30})
 	if err != nil || len(facts) != 3 {
 		t.Fatalf("user organizations = %#v, %v", facts, err)
 	}

@@ -37,7 +37,7 @@ func AdminUserRoutes(users *application.AdminUserService) []routecatalog.Descrip
 	handler := &adminUserHandler{users: users}
 	deletedUsers := permissionIdentityRoute(http.MethodGet, "/api/admin/deleted-users", "List Deleted Users", "admin.deleted-users.get", handler.listDeleted, nil, deletedAdminUserListResponse{})
 	deletedUsers.OpenAPI.QuerySchema = reflect.TypeOf(DeletedAdminUserListQuery{})
-	deletedUsers.OpenAPI.Description = "仅允许 all 数据范围管理员分页查询处于可恢复软删除状态的用户（deleted_at IS NOT NULL AND anonymized_at IS NULL），按删除时间倒序返回脱敏资料、删除时间、当前保留角色/组织、受保护标识与授权版本；不包含活跃用户与已匿名化墓碑。"
+	deletedUsers.OpenAPI.Description = "仅允许具备全局作用域的管理员分页查询处于可恢复软删除状态的用户（deleted_at IS NOT NULL AND anonymized_at IS NULL），按删除时间倒序返回脱敏资料、删除时间、当前保留角色绑定/组织、受保护标识与授权版本；不包含活跃用户与已匿名化墓碑。"
 	routes := []routecatalog.Descriptor{
 		permissionIdentityRoute(http.MethodGet, "/api/admin/users", "List Users", "admin.users.get", handler.list, nil, adminUserListResponse{}),
 		deletedUsers,

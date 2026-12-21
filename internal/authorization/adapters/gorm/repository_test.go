@@ -21,7 +21,7 @@ func TestRepositoryPersistsAuthorizationRelationsAndScopes(t *testing.T) {
 	repository := authgorm.NewRepository(db)
 	ctx := context.Background()
 
-	role := authdomain.Role{Name: "Operator", Code: "operator", Status: 1, DataScope: authdomain.DataScopeCustom}
+	role := authdomain.Role{Name: "Operator", Code: "operator", Status: 1, ScopeLevel: authdomain.ScopeLevelScoped}
 	if err := repository.CreateRole(ctx, &role); err != nil {
 		t.Fatalf("create role: %v", err)
 	}
@@ -42,31 +42,56 @@ func TestRepositoryPersistsAuthorizationRelationsAndScopes(t *testing.T) {
 	if err != nil || len(page) != 1 || total != 2 {
 		t.Fatalf("permission page = %#v, total = %d, err = %v; want one of two", page, total, err)
 	}
-	if err := repository.ApplyRoleUserChanges(ctx, role.ID, []uint{7, 8}, nil); err != nil {
-		t.Fatalf("replace role users: %v", err)
+	if err := repository.ApplyBindingChanges(ctx, 7, []authdomain.RoleBinding{
+		{UserID: 7, RoleID: role.ID, ScopeType: authdomain.BindingOrg, OrganizationID: 11},
+		{UserID: 7, RoleID: role.ID, ScopeType: authdomain.BindingOrgTree, OrganizationID: 12},
+	}, nil); err != nil {
+		t.Fatalf("apply user 7 bindings: %v", err)
+	}
+	if err := repository.ApplyBindingChanges(ctx, 8, []authdomain.RoleBinding{
+		{UserID: 8, RoleID: role.ID, ScopeType: authdomain.BindingOrg, OrganizationID: 11},
+	}, nil); err != nil {
+		t.Fatalf("apply user 8 bindings: %v", err)
 	}
 	if err := repository.ReplaceRolePermissions(ctx, role.ID, []uint{permission.ID, permission.ID}); err != nil {
 		t.Fatalf("replace role permissions: %v", err)
 	}
-	if err := repository.ReplaceRoleDataScope(ctx, role.ID, authdomain.DataScopeCustom, []uint{11, 11}); err != nil {
-		t.Fatalf("replace role scope: %v", err)
-	}
 
 	userIDs, err := repository.UserIDsByRole(ctx, role.ID)
 	if err != nil || len(userIDs) != 2 || userIDs[0] != 7 || userIDs[1] != 8 {
-		t.Fatalf("role user IDs = %#v, %v", userIDs, err)
+		t.Fatalf("deduplicated role user IDs = %#v, %v", userIDs, err)
+	}
+	rolesForUser7, err := repository.RolesForUser(ctx, 7)
+	if err != nil || len(rolesForUser7) != 1 || rolesForUser7[0].ID != role.ID {
+		t.Fatalf("deduplicated RolesForUser(7) = %#v, %v", rolesForUser7, err)
+	}
+	roleIDsForUser7, err := repository.RoleIDsByUser(ctx, 7)
+	if err != nil || len(roleIDsForUser7) != 1 || roleIDsForUser7[0] != role.ID {
+		t.Fatalf("deduplicated RoleIDsByUser(7) = %#v, %v", roleIDsForUser7, err)
+	}
+	permCodes, err := repository.PermissionCodesForUser(ctx, 7)
+	if err != nil || len(permCodes) != 1 || permCodes[0] != "operator.read" {
+		t.Fatalf("deduplicated PermissionCodesForUser(7) = %#v, %v", permCodes, err)
 	}
 	permissions, err := repository.PermissionsByRole(ctx, role.ID)
 	if err != nil || len(permissions) != 1 || permissions[0].Code.String() != "operator.read" {
 		t.Fatalf("role permissions = %#v, %v", permissions, err)
 	}
-	scope, err := repository.RoleDataScope(ctx, role.ID)
-	if err != nil || scope.DataScope != authdomain.DataScopeCustom || len(scope.OrganizationIDs) != 1 || scope.OrganizationIDs[0] != 11 {
-		t.Fatalf("role scope = %#v, %v", scope, err)
+	hasNonGlobal, err := repository.HasNonGlobalBinding(ctx, role.ID)
+	if err != nil || !hasNonGlobal {
+		t.Fatalf("HasNonGlobalBinding = %v, %v; want true", hasNonGlobal, err)
+	}
+	orgRefs, err := repository.OrgRefBindings(ctx, 11, false)
+	if err != nil || len(orgRefs) != 2 {
+		t.Fatalf("OrgRefBindings(11) = %#v, %v; want 2", orgRefs, err)
+	}
+	treeRefs, err := repository.OrgTreeRefBindings(ctx, []uint{11, 12}, false)
+	if err != nil || len(treeRefs) != 1 || treeRefs[0].UserID != 7 || treeRefs[0].OrganizationID != 12 {
+		t.Fatalf("OrgTreeRefBindings(11,12) = %#v, %v; want only org_tree on 12", treeRefs, err)
 	}
 
 	runner := platformdatabase.NewTransactionRunner(db)
-	rollbackRole := authdomain.Role{Name: "Rollback", Code: "rollback", Status: 1, DataScope: authdomain.DataScopeAll}
+	rollbackRole := authdomain.Role{Name: "Rollback", Code: "rollback", Status: 1, ScopeLevel: authdomain.ScopeLevelGlobal}
 	if err := runner.Run(ctx, func(tx context.Context) error {
 		if err := repository.CreateRole(tx, &rollbackRole); err != nil {
 			return err
@@ -86,10 +111,10 @@ func TestRepositoryListsAllAssignedRoleSummariesAndReplacesOnlyOneUser(t *testin
 	}
 	repository := authgorm.NewRepository(db)
 	ctx := context.Background()
-	first := authdomain.Role{Name: "First", Code: "first", Sort: 1, Status: 1, DataScope: authdomain.DataScopeSelf}
-	second := authdomain.Role{Name: "Second", Code: "second", Sort: 2, Status: 1, DataScope: authdomain.DataScopeSelf}
-	disabled := authdomain.Role{Name: "Disabled", Code: "disabled", Sort: 3, Status: 0, DataScope: authdomain.DataScopeSelf}
-	replacement := authdomain.Role{Name: "Replacement", Code: "replacement", Sort: 4, Status: 1, DataScope: authdomain.DataScopeSelf}
+	first := authdomain.Role{Name: "First", Code: "first", Sort: 1, Status: 1, ScopeLevel: authdomain.ScopeLevelScoped}
+	second := authdomain.Role{Name: "Second", Code: "second", Sort: 2, Status: 1, ScopeLevel: authdomain.ScopeLevelScoped}
+	disabled := authdomain.Role{Name: "Disabled", Code: "disabled", Sort: 3, Status: 0, ScopeLevel: authdomain.ScopeLevelScoped}
+	replacement := authdomain.Role{Name: "Replacement", Code: "replacement", Sort: 4, Status: 1, ScopeLevel: authdomain.ScopeLevelScoped}
 	for _, role := range []*authdomain.Role{&first, &second, &disabled, &replacement} {
 		if err := repository.CreateRole(ctx, role); err != nil {
 			t.Fatalf("create role %q: %v", role.Code, err)
@@ -99,37 +124,47 @@ func TestRepositoryListsAllAssignedRoleSummariesAndReplacesOnlyOneUser(t *testin
 	if err := repository.UpdateRole(ctx, disabled); err != nil {
 		t.Fatalf("disable role: %v", err)
 	}
-	if err := repository.ApplyRoleUserChanges(ctx, first.ID, []uint{7}, nil); err != nil {
-		t.Fatalf("assign first role: %v", err)
+	if err := repository.ApplyBindingChanges(ctx, 7, []authdomain.RoleBinding{
+		{UserID: 7, RoleID: first.ID, ScopeType: authdomain.BindingSelf},
+		{UserID: 7, RoleID: second.ID, ScopeType: authdomain.BindingOrg, OrganizationID: 10},
+		{UserID: 7, RoleID: disabled.ID, ScopeType: authdomain.BindingSelf},
+	}, nil); err != nil {
+		t.Fatalf("assign user 7 bindings: %v", err)
 	}
-	if err := repository.ApplyRoleUserChanges(ctx, second.ID, []uint{7, 8}, nil); err != nil {
-		t.Fatalf("assign second role: %v", err)
-	}
-	if err := repository.ApplyRoleUserChanges(ctx, disabled.ID, []uint{7}, nil); err != nil {
-		t.Fatalf("assign disabled role: %v", err)
+	if err := repository.ApplyBindingChanges(ctx, 8, []authdomain.RoleBinding{
+		{UserID: 8, RoleID: second.ID, ScopeType: authdomain.BindingOrg, OrganizationID: 10},
+	}, nil); err != nil {
+		t.Fatalf("assign user 8 bindings: %v", err)
 	}
 
-	summaries, err := repository.UserRoleSummaries(ctx, []uint{8, 7, 7})
+	summaries, err := repository.UserBindingSummaries(ctx, []uint{8, 7, 7})
 	if err != nil {
-		t.Fatalf("list role summaries: %v", err)
+		t.Fatalf("list binding summaries: %v", err)
 	}
-	want := []authapp.UserRoleSummary{
-		{UserID: 7, RoleID: first.ID, Code: first.Code, Name: first.Name, Status: first.Status},
-		{UserID: 7, RoleID: second.ID, Code: second.Code, Name: second.Name, Status: second.Status},
-		{UserID: 7, RoleID: disabled.ID, Code: disabled.Code, Name: disabled.Name, Status: disabled.Status},
-		{UserID: 8, RoleID: second.ID, Code: second.Code, Name: second.Name, Status: second.Status},
+	want := []authapp.UserBindingSummary{
+		{UserID: 7, RoleID: first.ID, RoleCode: first.Code, RoleName: first.Name, RoleStatus: first.Status, RoleScopeLevel: first.ScopeLevel, ScopeType: authdomain.BindingSelf},
+		{UserID: 7, RoleID: second.ID, RoleCode: second.Code, RoleName: second.Name, RoleStatus: second.Status, RoleScopeLevel: second.ScopeLevel, ScopeType: authdomain.BindingOrg, OrganizationID: 10},
+		{UserID: 7, RoleID: disabled.ID, RoleCode: disabled.Code, RoleName: disabled.Name, RoleStatus: disabled.Status, RoleScopeLevel: disabled.ScopeLevel, ScopeType: authdomain.BindingSelf},
+		{UserID: 8, RoleID: second.ID, RoleCode: second.Code, RoleName: second.Name, RoleStatus: second.Status, RoleScopeLevel: second.ScopeLevel, ScopeType: authdomain.BindingOrg, OrganizationID: 10},
 	}
 	if len(summaries) != len(want) {
-		t.Fatalf("role summaries = %#v; want %d rows including disabled assignments", summaries, len(want))
+		t.Fatalf("binding summaries = %#v; want %d rows including disabled assignments", summaries, len(want))
 	}
 	for index := range want {
 		if summaries[index] != want[index] {
-			t.Fatalf("role summary[%d] = %#v; want %#v", index, summaries[index], want[index])
+			t.Fatalf("binding summary[%d] = %#v; want %#v", index, summaries[index], want[index])
 		}
 	}
 
-	if err := repository.ApplyUserRoleChanges(ctx, 7, []uint{replacement.ID}, []uint{first.ID, second.ID, disabled.ID}); err != nil {
-		t.Fatalf("replace user 7 roles: %v", err)
+	if err := repository.ApplyBindingChanges(ctx, 7,
+		[]authdomain.RoleBinding{{UserID: 7, RoleID: replacement.ID, ScopeType: authdomain.BindingSelf}},
+		[]authdomain.RoleBinding{
+			{UserID: 7, RoleID: first.ID, ScopeType: authdomain.BindingSelf},
+			{UserID: 7, RoleID: second.ID, ScopeType: authdomain.BindingOrg, OrganizationID: 10},
+			{UserID: 7, RoleID: disabled.ID, ScopeType: authdomain.BindingSelf},
+		},
+	); err != nil {
+		t.Fatalf("replace user 7 bindings: %v", err)
 	}
 	firstUserRoles, err := repository.RoleIDsByUser(ctx, 7)
 	if err != nil || len(firstUserRoles) != 1 || firstUserRoles[0] != replacement.ID {
@@ -149,11 +184,11 @@ func TestRepositoryListsRolePagesInSortAndIDOrder(t *testing.T) {
 	repository := authgorm.NewRepository(db)
 	ctx := context.Background()
 	roles := []authdomain.Role{
-		{Name: "Last", Code: "last", Sort: 30, Status: 1, DataScope: authdomain.DataScopeSelf},
-		{Name: "First tie", Code: "first-tie", Sort: 10, Status: 1, DataScope: authdomain.DataScopeSelf},
-		{Name: "Second tie", Code: "second-tie", Sort: 10, Status: 1, DataScope: authdomain.DataScopeSelf},
-		{Name: "Middle", Code: "middle", Sort: 20, Status: 1, DataScope: authdomain.DataScopeSelf},
-		{Name: "Third tie", Code: "third-tie", Sort: 10, Status: 1, DataScope: authdomain.DataScopeSelf},
+		{Name: "Last", Code: "last", Sort: 30, Status: 1, ScopeLevel: authdomain.ScopeLevelScoped},
+		{Name: "First tie", Code: "first-tie", Sort: 10, Status: 1, ScopeLevel: authdomain.ScopeLevelScoped},
+		{Name: "Second tie", Code: "second-tie", Sort: 10, Status: 1, ScopeLevel: authdomain.ScopeLevelScoped},
+		{Name: "Middle", Code: "middle", Sort: 20, Status: 1, ScopeLevel: authdomain.ScopeLevelScoped},
+		{Name: "Third tie", Code: "third-tie", Sort: 10, Status: 1, ScopeLevel: authdomain.ScopeLevelScoped},
 	}
 	for index := range roles {
 		if err := repository.CreateRole(ctx, &roles[index]); err != nil {
@@ -251,8 +286,8 @@ func TestRepositoryListsAssignedPermissionsInSortAndIDOrder(t *testing.T) {
 	}
 	repository := authgorm.NewRepository(db)
 	ctx := context.Background()
-	role := authdomain.Role{Name: "Ordered", Code: "ordered", Status: 1, DataScope: authdomain.DataScopeSelf}
-	emptyRole := authdomain.Role{Name: "Empty", Code: "empty", Status: 1, DataScope: authdomain.DataScopeSelf}
+	role := authdomain.Role{Name: "Ordered", Code: "ordered", Status: 1, ScopeLevel: authdomain.ScopeLevelScoped}
+	emptyRole := authdomain.Role{Name: "Empty", Code: "empty", Status: 1, ScopeLevel: authdomain.ScopeLevelScoped}
 	for _, fixture := range []*authdomain.Role{&role, &emptyRole} {
 		if err := repository.CreateRole(ctx, fixture); err != nil {
 			t.Fatalf("create role %q: %v", fixture.Code, err)

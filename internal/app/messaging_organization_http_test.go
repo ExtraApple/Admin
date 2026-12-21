@@ -121,11 +121,11 @@ func seedMessagingSystemWideFixture(t *testing.T, db *gorm.DB) {
 	if err := db.Create(&user).Error; err != nil {
 		t.Fatalf("create messaging admin: %v", err)
 	}
-	role := authgorm.Role{Name: "Messaging all", Code: "messaging-all", Status: 1, DataScope: string(authdomain.DataScopeAll)}
+	role := authgorm.Role{Name: "Messaging all", Code: "messaging-all", Status: 1, ScopeLevel: string(authdomain.ScopeLevelGlobal)}
 	if err := db.Create(&role).Error; err != nil {
 		t.Fatalf("create messaging role: %v", err)
 	}
-	if err := db.Create(&authgorm.UserRole{UserID: user.ID, RoleID: role.ID}).Error; err != nil {
+	if err := db.Create(&authgorm.UserRoleBinding{UserID: user.ID, RoleID: role.ID, ScopeType: string(authdomain.BindingGlobal)}).Error; err != nil {
 		t.Fatalf("assign messaging role: %v", err)
 	}
 	for _, code := range []string{
@@ -378,10 +378,10 @@ func TestMessagingAppHTTPAdminOptionsMetadataAndLifecycleFlow(t *testing.T) {
 		t.Fatalf("create memberships: %v", err)
 	}
 	roles := []authgorm.Role{
-		{Name: "全量公告角色", Code: "super-role", Sort: 1, Status: 1, DataScope: string(authdomain.DataScopeAll)},
-		{Name: "仅公告角色", Code: "ann-role", Sort: 2, Status: 1, DataScope: string(authdomain.DataScopeOrg)},
-		{Name: "仅分类角色", Code: "cat-role", Sort: 3, Status: 1, DataScope: string(authdomain.DataScopeOrg)},
-		{Name: "停用角色", Code: "disabled-role", Sort: 4, Status: 0, DataScope: string(authdomain.DataScopeSelf)},
+		{Name: "全量公告角色", Code: "super-role", Sort: 1, Status: 1, ScopeLevel: string(authdomain.ScopeLevelGlobal)},
+		{Name: "仅公告角色", Code: "ann-role", Sort: 2, Status: 1, ScopeLevel: string(authdomain.ScopeLevelScoped)},
+		{Name: "仅分类角色", Code: "cat-role", Sort: 3, Status: 1, ScopeLevel: string(authdomain.ScopeLevelScoped)},
+		{Name: "停用角色", Code: "disabled-role", Sort: 4, Status: 0, ScopeLevel: string(authdomain.ScopeLevelScoped)},
 	}
 	if err := db.Create(&roles).Error; err != nil {
 		t.Fatalf("create roles: %v", err)
@@ -389,10 +389,10 @@ func TestMessagingAppHTTPAdminOptionsMetadataAndLifecycleFlow(t *testing.T) {
 	if err := db.Model(&authgorm.Role{}).Where("id = ?", roles[3].ID).Update("status", 0).Error; err != nil {
 		t.Fatalf("disable role: %v", err)
 	}
-	if err := db.Create(&[]authgorm.UserRole{
-		{UserID: 1, RoleID: roles[0].ID},
-		{UserID: 2, RoleID: roles[1].ID},
-		{UserID: 3, RoleID: roles[2].ID},
+	if err := db.Create(&[]authgorm.UserRoleBinding{
+		{UserID: 1, RoleID: roles[0].ID, ScopeType: string(authdomain.BindingGlobal)},
+		{UserID: 2, RoleID: roles[1].ID, ScopeType: string(authdomain.BindingOrg), OrganizationID: orgs[0].ID},
+		{UserID: 3, RoleID: roles[2].ID, ScopeType: string(authdomain.BindingOrg), OrganizationID: orgs[0].ID},
 	}).Error; err != nil {
 		t.Fatalf("assign roles: %v", err)
 	}

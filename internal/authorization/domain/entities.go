@@ -7,7 +7,7 @@ type Role struct {
 	Description string
 	Sort        int
 	Status      int
-	DataScope   DataScope
+	ScopeLevel  ScopeLevel
 }
 
 type Permission struct {
@@ -24,10 +24,11 @@ type PermissionGroup struct {
 	Sort int
 }
 
-type RoleDataScope struct {
-	RoleID          uint
-	DataScope       DataScope
-	OrganizationIDs []uint
+type RoleBinding struct {
+	UserID         uint
+	RoleID         uint
+	ScopeType      BindingScope
+	OrganizationID uint
 }
 
 type RouteFact struct {

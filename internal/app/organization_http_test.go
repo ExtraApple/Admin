@@ -34,11 +34,11 @@ func TestNewAssemblesOrganizationHTTPContract(t *testing.T) {
 	if err := db.Create(&admin).Error; err != nil {
 		t.Fatalf("create organization admin: %v", err)
 	}
-	role := authgorm.Role{Name: "Organization Admin", Code: "admin", Status: 1, DataScope: string(authdomain.DataScopeAll)}
+	role := authgorm.Role{Name: "Organization Admin", Code: "admin", Status: 1, ScopeLevel: string(authdomain.ScopeLevelGlobal)}
 	if err := db.Create(&role).Error; err != nil {
 		t.Fatalf("create organization admin role: %v", err)
 	}
-	if err := db.Create(&authgorm.UserRole{UserID: admin.ID, RoleID: role.ID}).Error; err != nil {
+	if err := db.Create(&authgorm.UserRoleBinding{UserID: admin.ID, RoleID: role.ID, ScopeType: string(authdomain.BindingGlobal)}).Error; err != nil {
 		t.Fatalf("assign organization admin role: %v", err)
 	}
 	if err := db.Create(&authgorm.UserAccessVersion{UserID: admin.ID, Version: 1}).Error; err != nil {

@@ -89,3 +89,22 @@ func TestSanitizeQueryKeepsUsernameAndDropsSecrets(t *testing.T) {
 		t.Fatalf("sanitized query = %q", got)
 	}
 }
+
+func TestClassifyPermissionCategoryForScopedRBAC(t *testing.T) {
+	cases := []struct {
+		method string
+		path   string
+		want   string
+	}{
+		{"PUT", "/api/admin/users/7/role-bindings", AuditCategoryPermission},
+		{"POST", "/api/admin/roles/3/permissions", AuditCategoryPermission},
+		{"POST", "/api/admin/roles/3/menus", AuditCategoryPermission},
+		{"GET", "/api/admin/roles/3/bindings", AuditCategoryDataAccess},
+		{"PUT", "/api/admin/users/7/organizations", AuditCategoryOperation},
+	}
+	for _, tc := range cases {
+		if got := Classify(tc.method, tc.path); got != tc.want {
+			t.Fatalf("Classify(%q, %q) = %q, want %q", tc.method, tc.path, got, tc.want)
+		}
+	}
+}

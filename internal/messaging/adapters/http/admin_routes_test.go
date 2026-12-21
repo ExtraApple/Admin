@@ -111,7 +111,7 @@ func (authorization *adminAuthorizationFake) HasPermission(_ context.Context, _ 
 	authorization.permissions = append(authorization.permissions, permission)
 	return true, nil
 }
-func (authorization *adminAuthorizationFake) OrganizationScope(context.Context, uint) (application.MessageOrganizationScope, error) {
+func (authorization *adminAuthorizationFake) OrganizationScope(context.Context, uint, string) (application.MessageOrganizationScope, error) {
 	return authorization.scope, nil
 }
 

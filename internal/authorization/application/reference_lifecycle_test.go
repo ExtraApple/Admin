@@ -40,12 +40,9 @@ func TestRoleDeletionAtomicallyClearsAllMappingsAndPreservesSharedResources(t *t
 		t.Run(name, func(t *testing.T) {
 			fixture := newAuthorizationFixture(t)
 			ctx := context.Background()
-			role := createAssignmentRole(t, fixture, "ordinary", 0, domain.DataScopeSelf)
+			role := createAssignmentRole(t, fixture, "ordinary", 0, domain.ScopeLevelScoped)
 			unit := organization.Unit{Name: "Scope", Code: "scope", Status: 1}
 			if err := fixture.organizations.CreateUnit(ctx, &unit); err != nil {
-				t.Fatal(err)
-			}
-			if err := fixture.service.AssignRoleDataScope(ctx, role.ID, "custom", []uint{unit.ID}); err != nil {
 				t.Fatal(err)
 			}
 			code, _ := domain.NewPermissionCode("shared.read")
@@ -62,9 +59,9 @@ func TestRoleDeletionAtomicallyClearsAllMappingsAndPreservesSharedResources(t *t
 				if _, err := fixture.versions.Ensure(ctx, id); err != nil {
 					t.Fatal(err)
 				}
-			}
-			if err := setFixtureRoleUsers(ctx, fixture.repository, role.ID, []uint{21, 20}); err != nil {
-				t.Fatal(err)
+				if err := addFixtureBinding(ctx, fixture.repository, id, role.ID, domain.BindingOrg, unit.ID); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := fixture.repository.ReplaceRolePermissions(ctx, role.ID, []uint{permission.ID}); err != nil {
 				t.Fatal(err)
@@ -84,7 +81,7 @@ func TestRoleDeletionAtomicallyClearsAllMappingsAndPreservesSharedResources(t *t
 			if failVersion && err != nil || !failVersion && !errors.Is(err, application.ErrNotFound) {
 				t.Fatalf("role after deletion = %v", err)
 			}
-			for _, model := range []any{&authgorm.UserRole{}, &authgorm.RolePermission{}, &authgorm.RoleDataScope{}, &navigation.RoleMenuModel{}} {
+			for _, model := range []any{&authgorm.UserRoleBinding{}, &authgorm.RolePermission{}, &navigation.RoleMenuModel{}} {
 				var count int64
 				if err := fixture.db.Model(model).Where("role_id = ?", role.ID).Count(&count).Error; err != nil {
 					t.Fatal(err)
@@ -92,7 +89,7 @@ func TestRoleDeletionAtomicallyClearsAllMappingsAndPreservesSharedResources(t *t
 				want := int64(0)
 				if failVersion {
 					want = 1
-					if _, ok := model.(*authgorm.UserRole); ok {
+					if _, ok := model.(*authgorm.UserRoleBinding); ok {
 						want = 2
 					}
 				}
@@ -119,139 +116,37 @@ func TestRoleDeletionAtomicallyClearsAllMappingsAndPreservesSharedResources(t *t
 	}
 }
 
-func TestBothRoleScopeEntrypointsReleaseInactiveMemberlessCustomReferences(t *testing.T) {
-	for _, ordinaryUpdate := range []bool{false, true} {
-		for _, scope := range []string{"all", "self", "org", "org_and_children"} {
-			name := "scope/" + scope
-			if ordinaryUpdate {
-				name = "update/" + scope
-			}
-			t.Run(name, func(t *testing.T) {
-				fixture := newAuthorizationFixture(t)
-				ctx := context.Background()
-				role := createAssignmentRole(t, fixture, "inactive", 0, domain.DataScopeSelf)
-				unit := organization.Unit{Name: "Scope", Code: "scope", Status: 1}
-				if err := fixture.organizations.CreateUnit(ctx, &unit); err != nil {
-					t.Fatal(err)
-				}
-				if err := fixture.service.AssignRoleDataScope(ctx, role.ID, "custom", []uint{unit.ID}); err != nil {
-					t.Fatal(err)
-				}
-				if referenced, err := fixture.service.HasCustomOrgRefs(ctx, unit.ID); err != nil || !referenced {
-					t.Fatalf("inactive memberless custom reference = %v, %v", referenced, err)
-				}
-				if ordinaryUpdate {
-					if _, err := fixture.service.UpdateRole(ctx, role.ID, application.UpdateRoleRequest{DataScope: scope}); err != nil {
-						t.Fatal(err)
-					}
-				} else if err := fixture.service.AssignRoleDataScope(ctx, role.ID, scope, nil); err != nil {
-					t.Fatal(err)
-				}
-				actual, err := fixture.service.RoleDataScope(ctx, role.ID)
-				if err != nil || string(actual.DataScope) != scope || len(actual.OrganizationIDs) != 0 {
-					t.Fatalf("scope after exit = %#v, %v", actual, err)
-				}
-				if referenced, err := fixture.service.HasCustomOrgRefs(ctx, unit.ID); err != nil || referenced {
-					t.Fatalf("released reference = %v, %v", referenced, err)
-				}
-				if err := fixture.service.AssignRoleDataScope(ctx, role.ID, "custom", nil); err == nil {
-					t.Fatal("custom reentry reused removed configuration")
-				}
-			})
-		}
-	}
-}
-
-func TestDeletedOrdinaryOldRoleMemberCanOnlyBeActuallyRemoved(t *testing.T) {
-	for _, blocked := range []string{"", "outside scope", "protected", "self", "missing identity"} {
-		name := blocked
-		if name == "" {
-			name = "allowed removal"
-		}
-		t.Run(name, func(t *testing.T) {
-			fixture := newAuthorizationFixture(t)
-			ctx := context.Background()
-			managerScope := domain.DataScopeAll
-			if blocked == "outside scope" {
-				managerScope = domain.DataScopeSelf
-			}
-			manager := createAssignmentRole(t, fixture, "manager", 1, managerScope)
-			role := createAssignmentRole(t, fixture, "ordinary", 0, domain.DataScopeSelf)
-			if err := setFixtureRoleUsers(ctx, fixture.repository, manager.ID, []uint{10}); err != nil {
-				t.Fatal(err)
-			}
-			target := uint(20)
-			if blocked == "self" {
-				target = 10
-			}
-			if err := setFixtureRoleUsers(ctx, fixture.repository, role.ID, []uint{target}); err != nil {
-				t.Fatal(err)
-			}
-			if blocked == "protected" {
-				admin := createAssignmentRole(t, fixture, "admin", 0, domain.DataScopeAll)
-				if err := setFixtureRoleUsers(ctx, fixture.repository, admin.ID, []uint{target}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			facts := managementFacts{target: {ID: target, Deleted: true}}
-			if blocked == "missing identity" {
-				delete(facts, target)
-			}
-			if _, err := fixture.versions.Ensure(ctx, target); err != nil {
-				t.Fatal(err)
-			}
-			err := managementService(fixture, facts).AssignUsersToRole(ctx, 10, role.ID, nil)
-			if (err != nil) != (blocked != "") {
-				t.Fatalf("cleanup error = %v", err)
-			}
-			wantIDs, wantVersion := []uint{}, 2
-			if blocked != "" {
-				wantIDs, wantVersion = []uint{target}, 1
-			}
-			ids, err := fixture.repository.UserIDsByRole(ctx, role.ID)
-			if err != nil || !reflect.DeepEqual(ids, wantIDs) {
-				t.Fatalf("cleanup members = %v, %v; want %v", ids, err, wantIDs)
-			}
-			if version, err := fixture.versions.Current(ctx, target); err != nil || version != wantVersion {
-				t.Fatalf("preserved version = %d, %v; want %d", version, err, wantVersion)
-			}
-			if blocked == "" {
-				facts[target] = application.ManagedUserFact{ID: target}
-				fixture.users[target] = identitydomain.DirectoryUser{ID: target}
-				if roles, err := fixture.repository.RoleIDsByUser(ctx, target); err != nil || len(roles) != 0 {
-					t.Fatalf("restored identity revived role = %v, %v", roles, err)
-				}
-			}
-		})
-	}
-}
-
 func TestRoleBindingThenDeletionIncludesNewMemberAndReverseOrderRejects(t *testing.T) {
 	fixture := newAuthorizationFixture(t)
 	ctx := context.Background()
-	manager := createAssignmentRole(t, fixture, "manager", 1, domain.DataScopeAll)
-	role := createAssignmentRole(t, fixture, "ordinary", 0, domain.DataScopeSelf)
-	if err := setFixtureRoleUsers(ctx, fixture.repository, manager.ID, []uint{10}); err != nil {
+	admin := createAssignmentRole(t, fixture, "admin", 1, domain.ScopeLevelGlobal)
+	role := createAssignmentRole(t, fixture, "ordinary", 0, domain.ScopeLevelScoped)
+	if err := addFixtureBinding(ctx, fixture.repository, 10, admin.ID, domain.BindingGlobal, 0); err != nil {
 		t.Fatal(err)
 	}
+	fixture.users[10] = identitydomain.DirectoryUser{ID: 10}
 	fixture.users[20] = identitydomain.DirectoryUser{ID: 20}
 	if _, err := fixture.versions.Ensure(ctx, 20); err != nil {
 		t.Fatal(err)
 	}
 	transactions := revokingScopeTransaction{base: fixture.transactions, revoke: func(ctx context.Context) error {
-		return fixture.service.AssignUsersToRole(ctx, 10, role.ID, []uint{20})
+		_, err := fixture.service.SetUserRoleBindings(ctx, 10, 20, application.SetBindingsRequest{
+			Bindings:              []application.BindingInput{{RoleID: role.ID, ScopeType: "self"}},
+			ExpectedAccessVersion: 1,
+		})
+		return err
 	}}
 	if err := lifecycleService(fixture, transactions, fixture.versions, fixture.users).DeleteRole(ctx, role.ID); err != nil {
 		t.Fatal(err)
 	}
 	if version, err := fixture.versions.Current(ctx, 20); err != nil || version != 3 {
-		t.Fatalf("new member deletion version = %d, %v", version, err)
+		t.Fatalf("new member deletion version = %d, %v; want 3", version, err)
 	}
-	if err := fixture.service.AssignUsersToRole(ctx, 10, role.ID, []uint{20}); err == nil {
-		t.Fatal("member assignment recreated a deleted role reference")
-	}
-	if _, err := fixture.service.SetUserRoles(ctx, 10, 20, application.UpdateUserRolesRequest{RoleIDs: []uint{role.ID}, ExpectedAccessVersion: 3}); err == nil {
-		t.Fatal("per-user assignment recreated a deleted role reference")
+	if _, err := fixture.service.SetUserRoleBindings(ctx, 10, 20, application.SetBindingsRequest{
+		Bindings:              []application.BindingInput{{RoleID: role.ID, ScopeType: "self"}},
+		ExpectedAccessVersion: 3,
+	}); err == nil {
+		t.Fatal("per-user binding recreated a deleted role reference")
 	}
 	if ids, err := fixture.repository.RoleIDsByUser(ctx, 20); err != nil || len(ids) != 0 {
 		t.Fatalf("failed binding left references = %v, %v", ids, err)
@@ -264,13 +159,13 @@ func TestRoleBindingThenDeletionIncludesNewMemberAndReverseOrderRejects(t *testi
 func TestDeletedPermissionCannotBeBoundAndDeletionInvalidatesCurrentDependents(t *testing.T) {
 	fixture := newAuthorizationFixture(t)
 	ctx := context.Background()
-	role := createAssignmentRole(t, fixture, "ordinary", 0, domain.DataScopeSelf)
+	role := createAssignmentRole(t, fixture, "ordinary", 0, domain.ScopeLevelScoped)
 	code, _ := domain.NewPermissionCode("ordinary.read")
 	permission := domain.Permission{Name: "Read", Code: code}
 	if err := fixture.repository.CreatePermission(ctx, &permission); err != nil {
 		t.Fatal(err)
 	}
-	if err := setFixtureRoleUsers(ctx, fixture.repository, role.ID, []uint{20}); err != nil {
+	if err := addFixtureBinding(ctx, fixture.repository, 20, role.ID, domain.BindingSelf, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fixture.versions.Ensure(ctx, 20); err != nil {
@@ -293,5 +188,8 @@ func TestDeletedPermissionCannotBeBoundAndDeletionInvalidatesCurrentDependents(t
 	}
 	if version, err := fixture.versions.Current(ctx, 20); err != nil || version != 3 {
 		t.Fatalf("rejected permission binding version = %d, %v", version, err)
+	}
+	if ids, err := fixture.repository.UserIDsByRole(ctx, role.ID); err != nil || !reflect.DeepEqual(ids, []uint{20}) {
+		t.Fatalf("role bindings after permission delete = %v, %v", ids, err)
 	}
 }

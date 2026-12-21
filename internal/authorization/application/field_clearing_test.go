@@ -9,20 +9,23 @@ import (
 )
 
 func TestRoleApplicationRejectsExplicitEmptyIdentifiersBeforeClearing(t *testing.T) {
-	for _, field := range []string{"name", "code"} {
+	for _, field := range []string{"name", "code", "scope_level"} {
 		t.Run(field, func(t *testing.T) {
 			fixture := newAuthorizationFixture(t)
 			ctx := context.Background()
-			role, err := fixture.service.CreateRole(ctx, application.CreateRoleRequest{Name: "Keep name", Code: "keep-code", Description: "Keep description", Status: 1, DataScope: "self"})
+			role, err := fixture.service.CreateRole(ctx, application.CreateRoleRequest{Name: "Keep name", Code: "keep-code", Description: "Keep description", Status: 1, ScopeLevel: "scoped"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			empty := ""
 			request := application.UpdateRoleRequest{Description: &empty}
-			if field == "name" {
+			switch field {
+			case "name":
 				request.Name = &empty
-			} else {
+			case "code":
 				request.Code = &empty
+			case "scope_level":
+				request.ScopeLevel = &empty
 			}
 			if _, err := fixture.service.UpdateRole(ctx, role.ID, request); !isClearingValidation(err) {
 				t.Fatalf("direct explicit empty %s error=%v", field, err)

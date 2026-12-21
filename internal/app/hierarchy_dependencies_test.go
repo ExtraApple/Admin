@@ -16,7 +16,7 @@ import (
 type hierarchyTransactionFacts struct {
 	Units       []organization.Unit
 	Memberships []organization.Membership
-	Roles       []authgorm.UserRole
+	Bindings    []authgorm.UserRoleBinding
 	Versions    []authgorm.UserAccessVersion
 }
 
@@ -28,7 +28,7 @@ func hierarchyFacts(t *testing.T, fixture *organizationJWTFixture) hierarchyTran
 		rows  any
 	}{
 		{"id", &facts.Units}, {"user_id, organization_id", &facts.Memberships},
-		{"user_id, role_id", &facts.Roles}, {"user_id", &facts.Versions},
+		{"user_id, role_id, scope_type, organization_id", &facts.Bindings}, {"user_id", &facts.Versions},
 	} {
 		if err := fixture.db.Order(query.order).Find(query.rows).Error; err != nil {
 			t.Fatal(err)
@@ -86,11 +86,26 @@ func TestHierarchyMoveHTTPCommitsFiniteDependenciesOrRollsBackEveryOwner(t *test
 			newRoot := createUnit("hier-new", common.ID)
 			moving := createUnit("hier-moving", oldRoot.ID)
 			createUnit("hier-descendant", moving.ID)
-			child := authgorm.Role{Name: "Hierarchy children", Code: "hier-children", Status: 1, DataScope: "org_and_children"}
-			all := authgorm.Role{Name: "Hierarchy all", Code: "hier-all", Status: 1, DataScope: "all"}
-			fixed := authgorm.Role{Name: "Hierarchy fixed", Code: "hier-fixed", Status: 1, DataScope: "org"}
+			child := authgorm.Role{Name: "Hierarchy children", Code: "hier-children", Status: 1, ScopeLevel: "scoped"}
+			all := authgorm.Role{Name: "Hierarchy all", Code: "hier-all", Status: 1, ScopeLevel: "global"}
+			fixed := authgorm.Role{Name: "Hierarchy fixed", Code: "hier-fixed", Status: 1, ScopeLevel: "scoped"}
 			for _, role := range []*authgorm.Role{&child, &all, &fixed} {
 				if err := fixture.db.Create(role).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			var treePerm authgorm.Permission
+			if err := fixture.db.Where("code = ?", "admin.organizations.tree.get").Limit(1).Find(&treePerm).Error; err != nil {
+				t.Fatal(err)
+			}
+			if treePerm.ID == 0 {
+				treePerm = authgorm.Permission{Name: "Org tree", Code: "admin.organizations.tree.get", Group: "organization"}
+				if err := fixture.db.Create(&treePerm).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, roleID := range []uint{child.ID, all.ID, fixed.ID} {
+				if err := fixture.db.Create(&authgorm.RolePermission{RoleID: roleID, PermissionID: treePerm.ID}).Error; err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -113,12 +128,18 @@ func TestHierarchyMoveHTTPCommitsFiniteDependenciesOrRollsBackEveryOwner(t *test
 			if err := fixture.db.Create(&memberships).Error; err != nil {
 				t.Fatal(err)
 			}
-			var roleRows []authgorm.UserRole
-			for _, userID := range []uint{oldUser.ID, newUser.ID, allUser.ID, bothUser.ID, commonUser.ID, movedUser.ID} {
-				roleRows = append(roleRows, authgorm.UserRole{UserID: userID, RoleID: child.ID})
+			bindings := []authgorm.UserRoleBinding{
+				{UserID: oldUser.ID, RoleID: child.ID, ScopeType: "org_tree", OrganizationID: oldRoot.ID},
+				{UserID: newUser.ID, RoleID: child.ID, ScopeType: "org_tree", OrganizationID: newRoot.ID},
+				{UserID: allUser.ID, RoleID: child.ID, ScopeType: "org_tree", OrganizationID: oldRoot.ID},
+				{UserID: allUser.ID, RoleID: all.ID, ScopeType: "global"},
+				{UserID: bothUser.ID, RoleID: child.ID, ScopeType: "org_tree", OrganizationID: oldRoot.ID},
+				{UserID: bothUser.ID, RoleID: child.ID, ScopeType: "org_tree", OrganizationID: newRoot.ID},
+				{UserID: commonUser.ID, RoleID: child.ID, ScopeType: "org_tree", OrganizationID: common.ID},
+				{UserID: movedUser.ID, RoleID: child.ID, ScopeType: "org_tree", OrganizationID: moving.ID},
+				{UserID: fixedUser.ID, RoleID: fixed.ID, ScopeType: "org", OrganizationID: oldRoot.ID},
 			}
-			roleRows = append(roleRows, authgorm.UserRole{UserID: allUser.ID, RoleID: all.ID}, authgorm.UserRole{UserID: fixedUser.ID, RoleID: fixed.ID})
-			if err := fixture.db.Create(&roleRows).Error; err != nil {
+			if err := fixture.db.Create(&bindings).Error; err != nil {
 				t.Fatal(err)
 			}
 			oldBothToken := fixture.token(bothUser)
@@ -154,8 +175,8 @@ func TestHierarchyMoveHTTPCommitsFiniteDependenciesOrRollsBackEveryOwner(t *test
 			if stored.ParentID != newRoot.ID {
 				t.Fatalf("stored parent %d, want %d", stored.ParentID, newRoot.ID)
 			}
-			if !reflect.DeepEqual(after.Memberships, before.Memberships) || !reflect.DeepEqual(after.Roles, before.Roles) {
-				t.Fatal("move changed membership/role rows or retained join times")
+			if !reflect.DeepEqual(after.Memberships, before.Memberships) || !reflect.DeepEqual(after.Bindings, before.Bindings) {
+				t.Fatal("move changed membership/binding rows or retained join times")
 			}
 			dependents := map[uint]bool{oldUser.ID: true, newUser.ID: true, allUser.ID: true, bothUser.ID: true}
 			for _, version := range after.Versions {

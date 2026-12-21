@@ -20,7 +20,7 @@ func (reader revocationAuthorizationFake) HasPermission(context.Context, uint, s
 	return true, nil
 }
 
-func (reader revocationAuthorizationFake) OrganizationScope(_ context.Context, userID uint) (application.MessageOrganizationScope, error) {
+func (reader revocationAuthorizationFake) OrganizationScope(_ context.Context, userID uint, _ string) (application.MessageOrganizationScope, error) {
 	return reader.scopes[userID], nil
 }
 
@@ -96,6 +96,19 @@ func TestManagedRevocationAllowsAnnouncementPublisherOnlyInManagedScope(t *testi
 	unmanagedOrg := persistAnnouncementForRevocation(t, repository, "unmanaged-org-announcement", 20, 7, domain.MessageStatusPublished, now)
 	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: unmanagedOrg.ID}); err != application.ErrOrganizationNotManaged {
 		t.Fatalf("organization-admin revoke unmanaged org announcement error = %v, want ErrOrganizationNotManaged", err)
+	}
+
+	// Single-org scope must not expand to child org even if DescendantIDs includes it.
+	childOnlyService := application.NewService(application.Dependencies{
+		Messages:      repository,
+		Authorization: revocationAuthorizationFake{scopes: map[uint]application.MessageOrganizationScope{7: {OrganizationIDs: []uint{10}}}},
+		Organizations: adminOrganizationFake{descendants: []uint{10, 11}},
+		Transactions:  platformdatabase.NewTransactionRunner(db),
+		Clock:         application.ClockFunc(func() time.Time { return now }),
+	})
+	childOrgMsg := persistAnnouncementForRevocation(t, repository, "child-org-announcement", 11, 7, domain.MessageStatusPublished, now)
+	if _, err := childOnlyService.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: childOrgMsg.ID}); err != application.ErrOrganizationNotManaged {
+		t.Fatalf("single-org revoke child org announcement error = %v, want ErrOrganizationNotManaged", err)
 	}
 }
 

@@ -78,7 +78,7 @@ func TestUserServiceCreateByAdminPersistsIdentityAndInitialVersionWithoutEmailVe
 	if created.ID == 0 || created.Username != "alice_ops" || created.Nickname != "运维甲" || created.Email != "alice.ops@example.test" || created.Status != 1 {
 		t.Fatalf("created = %#v", created)
 	}
-	if created.Avatar != "/api/avatars/default" || created.AccessVersion != 1 || created.HasUnmanagedOrganizations || created.Roles == nil || len(created.Roles) != 0 || created.Organizations == nil || len(created.Organizations) != 0 {
+	if created.Avatar != "/api/avatars/default" || created.AccessVersion != 1 || created.HasUnmanagedOrganizations || created.HasUnmanagedRoleBindings || created.Protected || created.RoleBindings == nil || len(created.RoleBindings) != 0 || created.Organizations == nil || len(created.Organizations) != 0 {
 		t.Fatalf("created projection = %#v", created)
 	}
 	if issuer.called || sender.called {

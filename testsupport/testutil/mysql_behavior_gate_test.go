@@ -42,6 +42,20 @@ func TestMySQLAppMigrationUsesOnlyCurrentAuthorizationSchema(t *testing.T) {
 	if db.Migrator().HasTable("access_version_migration_states") {
 		t.Fatal("App migration restored retired access_version_migration_states")
 	}
+	if !db.Migrator().HasTable(&authgorm.UserRoleBinding{}) {
+		t.Fatal("App migration did not create user_role_bindings")
+	}
+	if !db.Migrator().HasColumn(&authgorm.Role{}, "scope_level") {
+		t.Fatal("App migration did not create roles.scope_level")
+	}
+	if db.Migrator().HasColumn(&authgorm.Role{}, "data_scope") {
+		t.Fatal("App migration restored retired roles.data_scope")
+	}
+	for _, retired := range []string{"user_roles", "role_data_scopes"} {
+		if db.Migrator().HasTable(retired) {
+			t.Fatalf("App migration restored retired %s", retired)
+		}
+	}
 }
 
 func TestMySQLConcurrentAccessVersionTransactionsSerializeIncrements(t *testing.T) {

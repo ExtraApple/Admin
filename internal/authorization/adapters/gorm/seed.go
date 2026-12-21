@@ -13,7 +13,7 @@ type seedRole struct {
 	Description string
 	Sort        int
 	Status      int
-	DataScope   string
+	ScopeLevel  string
 }
 
 type seedPermissionGroup struct {
@@ -33,8 +33,8 @@ func SeedFoundation(tx *gorm.DB) (roles, permissionGroups int, err error) {
 
 func defaultRoles() []seedRole {
 	return []seedRole{
-		{Name: "超级管理员", Code: "admin", Description: "系统最高权限角色", Sort: 0, Status: 1, DataScope: string(authdomain.DataScopeAll)},
-		{Name: "普通用户", Code: "user", Description: "系统默认普通用户角色", Sort: 100, Status: 1, DataScope: string(authdomain.DataScopeSelf)},
+		{Name: "超级管理员", Code: "admin", Description: "系统最高权限角色", Sort: 0, Status: 1, ScopeLevel: string(authdomain.ScopeLevelGlobal)},
+		{Name: "普通用户", Code: "user", Description: "系统默认普通用户角色", Sort: 100, Status: 1, ScopeLevel: string(authdomain.ScopeLevelScoped)},
 	}
 }
 
@@ -67,8 +67,8 @@ func seedRoles(tx *gorm.DB) (int, error) {
 			if role.Status != item.Status {
 				updates["status"] = item.Status
 			}
-			if role.DataScope == "" {
-				updates["data_scope"] = item.DataScope
+			if role.ScopeLevel == "" || (item.Code == "admin" && role.ScopeLevel != item.ScopeLevel) {
+				updates["scope_level"] = item.ScopeLevel
 			}
 			if len(updates) > 0 {
 				if err := tx.Unscoped().Model(&role).Updates(updates).Error; err != nil {
@@ -77,7 +77,7 @@ func seedRoles(tx *gorm.DB) (int, error) {
 			}
 			continue
 		}
-		role = Role{Name: item.Name, Code: item.Code, Description: item.Description, Sort: item.Sort, Status: item.Status, DataScope: item.DataScope}
+		role = Role{Name: item.Name, Code: item.Code, Description: item.Description, Sort: item.Sort, Status: item.Status, ScopeLevel: item.ScopeLevel}
 		if err := tx.Create(&role).Error; err != nil {
 			return created, err
 		}

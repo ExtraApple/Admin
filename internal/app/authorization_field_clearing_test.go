@@ -33,7 +33,7 @@ func newClearingFixture(t *testing.T) clearingFixture {
 			{Model: gorm.Model{ID: 51}, Username: "clearing-first", Email: "first@test.local", Password: "unused", Status: 1},
 			{Model: gorm.Model{ID: 52}, Username: "clearing-second", Email: "second@test.local", Password: "unused", Status: 1},
 		},
-		&authgorm.Role{Model: gorm.Model{ID: 41}, Name: "Clearing role", Code: "clearing-role", Description: "keep description", Status: 1, DataScope: "self"},
+		&authgorm.Role{Model: gorm.Model{ID: 41}, Name: "Clearing role", Code: "clearing-role", Description: "keep description", Status: 1, ScopeLevel: "scoped"},
 		&authgorm.Permission{Model: gorm.Model{ID: 71}, Name: "Clearing permission", Code: "clearing.permission", Group: "keep group"},
 		&[]navigation.MenuModel{
 			{Model: gorm.Model{ID: 31}, Name: "Clearing menu", Icon: "keep-icon", PermissionCode: "clearing.permission", Type: 3, Status: 1},
@@ -41,7 +41,7 @@ func newClearingFixture(t *testing.T) clearingFixture {
 			{Model: gorm.Model{ID: 33}, Name: "Clearing page", Path: &clearingPath, Type: 2, Status: 1},
 		},
 		&apigorm.API{Model: gorm.Model{ID: 11}, Name: "Linked API", Method: "GET", Path: "/api/clearing", PermissionCode: "clearing.permission", NeedAuth: 1, Status: 1},
-		&[]authgorm.UserRole{{UserID: 51, RoleID: 41}, {UserID: 52, RoleID: 41}},
+		&[]authgorm.UserRoleBinding{{UserID: 51, RoleID: 41, ScopeType: "self"}, {UserID: 52, RoleID: 41, ScopeType: "self"}},
 		&authgorm.RolePermission{RoleID: 41, PermissionID: 71},
 		&navigation.RoleMenuModel{RoleID: 41, MenuID: 31},
 		&navigation.MenuAPIModel{MenuID: 31, APIID: 11},
@@ -146,7 +146,7 @@ type clearingState struct {
 	Menus           []navigation.MenuModel
 	APIs            []apigorm.API
 	Versions        []authgorm.UserAccessVersion
-	UserRoles       []authgorm.UserRole
+	UserBindings    []authgorm.UserRoleBinding
 	RolePermissions []authgorm.RolePermission
 	RoleMenus       []navigation.RoleMenuModel
 	MenuAPIs        []navigation.MenuAPIModel
@@ -164,7 +164,7 @@ func clearingFacts(t *testing.T, db *gorm.DB) clearingState {
 		{"menus", func() error { return db.Order("id").Find(&facts.Menus).Error }},
 		{"APIs", func() error { return db.Order("id").Find(&facts.APIs).Error }},
 		{"versions", func() error { return db.Order("user_id").Find(&facts.Versions).Error }},
-		{"user roles", func() error { return db.Order("user_id, role_id").Find(&facts.UserRoles).Error }},
+		{"user bindings", func() error { return db.Order("user_id, role_id, scope_type, organization_id").Find(&facts.UserBindings).Error }},
 		{"role permissions", func() error { return db.Order("role_id, permission_id").Find(&facts.RolePermissions).Error }},
 		{"role menus", func() error { return db.Order("role_id, menu_id").Find(&facts.RoleMenus).Error }},
 		{"menu APIs", func() error { return db.Order("menu_id, api_id").Find(&facts.MenuAPIs).Error }},
@@ -220,7 +220,7 @@ func TestAuthorizationOptionalFieldsSeparateOmissionEmptyAndReplacement(t *testi
 					if after.Permission.ID != before.Permission.ID || after.Permission.Code != before.Permission.Code || after.Role.Code != before.Role.Code || after.Role.Name != before.Role.Name || after.Permission.Name != before.Permission.Name {
 						t.Fatalf("optional update changed resource identity: %#v", after)
 					}
-					if !reflect.DeepEqual(before.APIs, after.APIs) || !reflect.DeepEqual(before.UserRoles, after.UserRoles) || !reflect.DeepEqual(before.RolePermissions, after.RolePermissions) || !reflect.DeepEqual(before.RoleMenus, after.RoleMenus) || !reflect.DeepEqual(before.MenuAPIs, after.MenuAPIs) {
+					if !reflect.DeepEqual(before.APIs, after.APIs) || !reflect.DeepEqual(before.UserBindings, after.UserBindings) || !reflect.DeepEqual(before.RolePermissions, after.RolePermissions) || !reflect.DeepEqual(before.RoleMenus, after.RoleMenus) || !reflect.DeepEqual(before.MenuAPIs, after.MenuAPIs) {
 						t.Fatalf("optional update changed unrelated API or relation facts: before=%#v after=%#v", before, after)
 					}
 					for position, version := range after.Versions {

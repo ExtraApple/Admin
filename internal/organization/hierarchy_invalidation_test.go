@@ -10,7 +10,7 @@ import (
 	platformdatabase "admin/internal/platform/database"
 )
 
-// Every member in this projection has an applicable org_and_children role.
+// Every member in this projection stands in for a user with an enabled org_tree role binding.
 // Memberships and version updates remain real persisted module-owned facts.
 type hierarchyRoleMemberProjection struct {
 	members organization.ScopeReader

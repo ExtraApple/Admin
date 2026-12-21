@@ -73,6 +73,15 @@ func defaultDictTypes() []seedDictType {
 		{Name: "角色状态", Code: "role_status", Remark: "角色启用状态", Sort: 20, Status: 1, Items: []seedDictItem{{Label: "禁用", Value: "0", Sort: 1, Status: 1}, {Label: "启用", Value: "1", Sort: 2, Status: 1}}},
 		{Name: "菜单类型", Code: "menu_type", Remark: "后台菜单节点类型", Sort: 30, Status: 1, Items: []seedDictItem{{Label: "目录", Value: "1", Sort: 1, Status: 1}, {Label: "菜单", Value: "2", Sort: 2, Status: 1}, {Label: "按钮", Value: "3", Sort: 3, Status: 1}}},
 		{Name: "HTTP 方法", Code: "api_method", Remark: "API 请求方法", Sort: 40, Status: 1, Items: []seedDictItem{{Label: "GET", Value: "GET", Sort: 1, Status: 1}, {Label: "POST", Value: "POST", Sort: 2, Status: 1}, {Label: "PUT", Value: "PUT", Sort: 3, Status: 1}, {Label: "PATCH", Value: "PATCH", Sort: 4, Status: 1}, {Label: "DELETE", Value: "DELETE", Sort: 5, Status: 1}}},
-		{Name: "数据范围", Code: "data_scope", Remark: "角色数据权限范围", Sort: 50, Status: 1, Items: []seedDictItem{{Label: "全部数据", Value: string(authdomain.DataScopeAll), Sort: 1, Status: 1}, {Label: "仅本人数据", Value: string(authdomain.DataScopeSelf), Sort: 2, Status: 1}, {Label: "本组织数据", Value: string(authdomain.DataScopeOrg), Sort: 3, Status: 1}, {Label: "本组织及下级组织", Value: string(authdomain.DataScopeOrgAndChildren), Sort: 4, Status: 1}, {Label: "自定义组织", Value: string(authdomain.DataScopeCustom), Sort: 5, Status: 1}}},
+		{Name: "绑定作用域", Code: "binding_scope", Remark: "用户角色绑定作用域", Sort: 50, Status: 1, Items: []seedDictItem{
+			{Label: "全局", Value: string(authdomain.BindingGlobal), Sort: 1, Status: 1},
+			{Label: "仅本人", Value: string(authdomain.BindingSelf), Sort: 2, Status: 1},
+			{Label: "指定组织", Value: string(authdomain.BindingOrg), Sort: 3, Status: 1},
+			{Label: "指定组织及子组织", Value: string(authdomain.BindingOrgTree), Sort: 4, Status: 1},
+		}},
+		{Name: "角色模板层级", Code: "role_scope_level", Remark: "角色模板允许绑定的作用域层级", Sort: 60, Status: 1, Items: []seedDictItem{
+			{Label: "全局模板", Value: string(authdomain.ScopeLevelGlobal), Sort: 1, Status: 1},
+			{Label: "作用域模板", Value: string(authdomain.ScopeLevelScoped), Sort: 2, Status: 1},
+		}},
 	}
 }

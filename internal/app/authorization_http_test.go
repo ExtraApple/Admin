@@ -13,7 +13,6 @@ import (
 	"admin/internal/app"
 	authgorm "admin/internal/authorization/adapters/gorm"
 	"admin/internal/identity"
-	identitydomain "admin/internal/identity/domain"
 	platformconfig "admin/internal/platform/config"
 	"admin/internal/routecatalog"
 	"admin/testsupport/testutil"
@@ -99,7 +98,7 @@ func TestAuthorizationHTTPRoutesPreserveRBACContracts(t *testing.T) {
 		t.Fatal("App Handler is not a Gin engine")
 	}
 
-	request := httptest.NewRequest(http.MethodPost, "/api/admin/roles", strings.NewReader(`{"name":"Operator","code":"operator","data_scope":"self"}`))
+	request := httptest.NewRequest(http.MethodPost, "/api/admin/roles", strings.NewReader(`{"name":"Operator","code":"operator","scope_level":"scoped"}`))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	engine.ServeHTTP(response, request)
@@ -127,7 +126,7 @@ func TestAuthorizationHTTPRoutesPreserveRBACContracts(t *testing.T) {
 		t.Fatalf("update role status = %d, body = %s", response.Code, response.Body.String())
 	}
 
-	disabledReq := httptest.NewRequest(http.MethodPost, "/api/admin/roles", strings.NewReader(`{"name":"DisabledRole","code":"disabled_role","status":0,"data_scope":"self"}`))
+	disabledReq := httptest.NewRequest(http.MethodPost, "/api/admin/roles", strings.NewReader(`{"name":"DisabledRole","code":"disabled_role","status":0,"scope_level":"scoped"}`))
 	disabledReq.Header.Set("Content-Type", "application/json")
 	disabledResp := httptest.NewRecorder()
 	engine.ServeHTTP(disabledResp, disabledReq)
@@ -155,63 +154,57 @@ func TestAuthorizationHTTPRoutesPreserveRBACContracts(t *testing.T) {
 	}
 }
 
-func TestAuthorizationRoleUsersUseIdentityDirectoryAvatars(t *testing.T) {
-	application, db := newAuthorizationApp(t)
-	trusted := identity.User{Username: "role-trusted", Password: "unused", Email: "role-trusted@test.local", Avatar: "https://legacy.example/trusted.png", Status: 1}
-	untrusted := identity.User{Username: "role-untrusted", Password: "unused", Email: "role-untrusted@test.local", Avatar: "https://legacy.example/untrusted.png", Status: 1}
-	invalidMetadata := identity.User{Username: "role-invalid-metadata", Password: "unused", Email: "role-invalid-metadata@test.local", Avatar: "https://legacy.example/invalid.png", Status: 1}
-	if err := db.Create(&[]*identity.User{&trusted, &untrusted, &invalidMetadata}).Error; err != nil {
-		t.Fatalf("create role users: %v", err)
+func TestAuthorizationRoleBindingsReturnScopedDirectoryItems(t *testing.T) {
+	fixture := newWorkbenchHTTPFixture(t)
+	db := fixture.db
+	u1 := identity.User{Username: "binding-u1", Nickname: "U1", Password: "unused", Email: "binding-u1@test.local", Status: 1}
+	u2 := identity.User{Username: "binding-u2", Nickname: "U2", Password: "unused", Email: "binding-u2@test.local", Status: 1}
+	if err := db.Create(&[]*identity.User{&u1, &u2}).Error; err != nil {
+		t.Fatalf("create binding users: %v", err)
 	}
-	trustedObject := "avatars/" + strconv.FormatUint(uint64(trusted.ID), 10) + "/00000000-0000-4000-8000-000000000007.png"
-	if err := db.Model(&trusted).Updates(map[string]any{
-		"avatar_object_name": trustedObject, "avatar_content_type": "image/png", "avatar_validation_status": identitydomain.AvatarValidationStatusValidated,
-	}).Error; err != nil {
-		t.Fatalf("trust role user avatar: %v", err)
-	}
-	invalidObject := "avatars/" + strconv.FormatUint(uint64(invalidMetadata.ID), 10) + "/00000000-0000-4000-8000-000000000010.png"
-	if err := db.Model(&invalidMetadata).Updates(map[string]any{
-		"avatar_object_name": invalidObject, "avatar_content_type": "image/jpeg", "avatar_validation_status": identitydomain.AvatarValidationStatusValidated,
-	}).Error; err != nil {
-		t.Fatalf("set invalid role user avatar metadata: %v", err)
-	}
-	role := authgorm.Role{Name: "Directory Role", Code: "directory-role", Status: 1}
-	emptyRole := authgorm.Role{Name: "Empty Directory Role", Code: "empty-directory-role", Status: 1}
+	role := authgorm.Role{Name: "Directory Role", Code: "directory-role", Status: 1, ScopeLevel: "scoped"}
+	emptyRole := authgorm.Role{Name: "Empty Directory Role", Code: "empty-directory-role", Status: 1, ScopeLevel: "scoped"}
 	if err := db.Create(&[]*authgorm.Role{&role, &emptyRole}).Error; err != nil {
 		t.Fatalf("create roles: %v", err)
 	}
-	if err := db.Create(&[]authgorm.UserRole{{UserID: trusted.ID, RoleID: role.ID}, {UserID: untrusted.ID, RoleID: role.ID}, {UserID: invalidMetadata.ID, RoleID: role.ID}}).Error; err != nil {
-		t.Fatalf("assign role users: %v", err)
+	if err := db.Create(&[]authgorm.UserRoleBinding{
+		{UserID: u1.ID, RoleID: role.ID, ScopeType: "self"},
+		{UserID: u2.ID, RoleID: role.ID, ScopeType: "self"},
+	}).Error; err != nil {
+		t.Fatalf("assign role bindings: %v", err)
 	}
 
-	response := httptest.NewRecorder()
-	application.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/admin/roles/"+strconv.FormatUint(uint64(role.ID), 10)+"/users", nil))
-	if response.Code != http.StatusOK {
-		t.Fatalf("list role users status = %d body=%s", response.Code, response.Body.String())
+	response := fixture.request(http.MethodGet, "/api/admin/roles/"+strconv.FormatUint(uint64(role.ID), 10)+"/bindings", "", true)
+	data := workbenchEnvelope(t, response, http.StatusOK, "")
+	var view struct {
+		RoleID               uint `json:"role_id"`
+		BindingCount         int  `json:"binding_count"`
+		UserCount            int  `json:"user_count"`
+		HasUnmanagedBindings bool `json:"has_unmanaged_bindings"`
+		Bindings             []struct {
+			UserID    uint   `json:"user_id"`
+			Username  string `json:"username"`
+			ScopeType string `json:"scope_type"`
+		} `json:"bindings"`
 	}
-	var payload struct {
-		Data []struct {
-			ID     uint   `json:"id"`
-			Avatar string `json:"avatar"`
-		} `json:"data"`
+	if err := json.Unmarshal(data, &view); err != nil {
+		t.Fatalf("decode role bindings: %v", err)
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
-		t.Fatalf("decode role users: %v", err)
-	}
-	if len(payload.Data) != 3 || payload.Data[0].ID != trusted.ID || payload.Data[0].Avatar != "/api/avatars/"+strconv.FormatUint(uint64(trusted.ID), 10) || payload.Data[1].ID != untrusted.ID || payload.Data[1].Avatar != "/api/avatars/default" || payload.Data[2].ID != invalidMetadata.ID || payload.Data[2].Avatar != "/api/avatars/default" {
-		t.Fatalf("role users = %#v", payload.Data)
+	if view.RoleID != role.ID || view.BindingCount != 2 || view.UserCount != 2 || view.HasUnmanagedBindings || len(view.Bindings) != 2 || view.Bindings[0].UserID != u1.ID || view.Bindings[1].UserID != u2.ID {
+		t.Fatalf("role bindings view = %#v", view)
 	}
 
-	emptyResponse := httptest.NewRecorder()
-	application.Handler().ServeHTTP(emptyResponse, httptest.NewRequest(http.MethodGet, "/api/admin/roles/"+strconv.FormatUint(uint64(emptyRole.ID), 10)+"/users", nil))
-	var emptyPayload struct {
-		Data []json.RawMessage `json:"data"`
+	emptyData := workbenchEnvelope(t, fixture.request(http.MethodGet, "/api/admin/roles/"+strconv.FormatUint(uint64(emptyRole.ID), 10)+"/bindings", "", true), http.StatusOK, "")
+	var emptyView struct {
+		BindingCount int               `json:"binding_count"`
+		UserCount    int               `json:"user_count"`
+		Bindings     []json.RawMessage `json:"bindings"`
 	}
-	if err := json.Unmarshal(emptyResponse.Body.Bytes(), &emptyPayload); err != nil {
-		t.Fatalf("decode empty role users: %v", err)
+	if err := json.Unmarshal(emptyData, &emptyView); err != nil {
+		t.Fatalf("decode empty role bindings: %v", err)
 	}
-	if emptyResponse.Code != http.StatusOK || emptyPayload.Data == nil || len(emptyPayload.Data) != 0 {
-		t.Fatalf("empty role users status=%d data=%#v body=%s", emptyResponse.Code, emptyPayload.Data, emptyResponse.Body.String())
+	if emptyView.BindingCount != 0 || emptyView.UserCount != 0 || emptyView.Bindings == nil || len(emptyView.Bindings) != 0 {
+		t.Fatalf("empty role bindings = %#v", emptyView)
 	}
 }
 

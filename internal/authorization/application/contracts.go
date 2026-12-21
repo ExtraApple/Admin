@@ -14,16 +14,14 @@ type TransactionRunner interface {
 }
 
 // OrganizationScopeReader is the smallest organization capability required by
-// authorization data-scope evaluation. It intentionally exposes no persistence type.
+// authorization role-binding scope evaluation. It intentionally exposes no persistence type.
 type OrganizationScopeReader interface {
 	WithLockedHierarchy(context.Context, func(context.Context) error) error
-	MemberOrganizationIDs(context.Context, uint) ([]uint, error)
-	MemberOrgIDs(context.Context, uint) ([]uint, error)
 	DescendantIDs(context.Context, []uint) ([]uint, error)
 	ExistingOrganizationIDs(context.Context, []uint) ([]uint, error)
 	MemberUserIDs(context.Context, uint) ([]uint, error)
 	CurrentMemberUserIDs(context.Context, uint) ([]uint, error)
-	CurrentMembersByOrgs(context.Context, []uint) ([]uint, error)
+	OrganizationNames(context.Context, []uint) (map[uint]string, error)
 }
 
 // UserDirectory is the identity capability used for password-free role-user responses.

@@ -79,14 +79,14 @@ type profileAccess struct {
 func (access *profileAccess) IsProtectedUser(context.Context, uint, uint) (bool, error) {
 	return false, nil
 }
-func (access *profileAccess) ManagementUserScope(context.Context, uint) (domain.UserScope, error) {
+func (access *profileAccess) ManagementUserScope(context.Context, uint, string) (domain.UserScope, error) {
 	return domain.UserScope{All: true}, nil
 }
 func (access *profileAccess) IncrementVersions(context.Context, []uint) error {
 	access.increments++
 	return nil
 }
-func (access *profileAccess) UserScope(context.Context, uint) (domain.UserScope, error) {
+func (access *profileAccess) UserScope(context.Context, uint, string) (domain.UserScope, error) {
 	return domain.UserScope{All: true}, nil
 }
 func (access *profileAccess) EnsureVersions(_ context.Context, ids []uint) (map[uint]int, error) {

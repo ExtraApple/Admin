@@ -11,9 +11,20 @@ type OrganizationScope struct {
 	OrganizationIDs []uint
 }
 
+const (
+	PermOrgList     = "admin.organizations.get"
+	PermOrgTree     = "admin.organizations.tree.get"
+	PermOrgCreate   = "admin.organizations.post"
+	PermOrgUpdate   = "admin.organizations.id.put"
+	PermOrgDelete   = "admin.organizations.id.delete"
+	PermOrgUsersSet = "admin.organizations.id.users.post"
+	PermOrgUsersGet = "admin.organizations.id.users.get"
+	PermUserOrgsPut = "admin.users.id.organizations.put"
+)
+
 type VisibilityProvider interface {
-	Scope(context.Context, uint) (OrganizationScope, error)
-	CurrentScope(context.Context, uint) (OrganizationScope, error)
+	Scope(context.Context, uint, string) (OrganizationScope, error)
+	CurrentScope(context.Context, uint, string) (OrganizationScope, error)
 }
 
 type UserDirectory interface {

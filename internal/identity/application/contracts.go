@@ -91,9 +91,9 @@ type AnonymizeUserMutation struct {
 	AnonymizedAt time.Time
 }
 
-// UserRoleCleaner deletes all role links for a user within the caller's transaction.
+// UserRoleCleaner deletes all role bindings for a user within the caller's transaction.
 type UserRoleCleaner interface {
-	ClearUserRoles(context.Context, uint) error
+	ClearUserBindings(context.Context, uint) error
 }
 
 // UserOrganizationCleaner deletes all organization memberships for a user within the caller's transaction.
@@ -108,7 +108,7 @@ type TrustedAvatarCleaner interface {
 
 // AdminUserProjector projects a restored domain.User into the desensitized AdminUser view.
 type AdminUserProjector interface {
-	ProjectUser(context.Context, uint, domain.User) (AdminUser, error)
+	ProjectUser(context.Context, uint, string, domain.User) (AdminUser, error)
 }
 
 // LifecycleLogger records controlled post-commit cleanup warnings without leaking storage metadata.
@@ -125,8 +125,8 @@ type TransactionRunner interface {
 }
 
 type AccessManager interface {
-	UserScope(context.Context, uint) (domain.UserScope, error)
-	ManagementUserScope(context.Context, uint) (domain.UserScope, error)
+	UserScope(context.Context, uint, string) (domain.UserScope, error)
+	ManagementUserScope(context.Context, uint, string) (domain.UserScope, error)
 	IncrementVersions(context.Context, []uint) error
 	EnsureVersions(context.Context, []uint) (map[uint]int, error)
 	IsProtectedUser(context.Context, uint, uint) (bool, error)

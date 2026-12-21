@@ -2,6 +2,7 @@ package gormadapter
 
 import (
 	"errors"
+	"time"
 
 	identitypassword "admin/internal/identity/adapters/password"
 	"admin/internal/identity/domain"
@@ -13,13 +14,18 @@ import (
 
 type seedRoleRecord struct{ gorm.Model }
 
-type seedUserRoleRecord struct {
-	UserID uint `gorm:"primaryKey"`
-	RoleID uint `gorm:"primaryKey"`
+type seedUserRoleBinding struct {
+	ID             uint `gorm:"primaryKey"`
+	UserID         uint
+	RoleID         uint
+	ScopeType      string
+	OrganizationID uint
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
-func (seedRoleRecord) TableName() string     { return "roles" }
-func (seedUserRoleRecord) TableName() string { return "user_roles" }
+func (seedRoleRecord) TableName() string      { return "roles" }
+func (seedUserRoleBinding) TableName() string { return "user_role_bindings" }
 
 // SeedAdminUser provisions the configured Identity-owned administrator without
 // exposing Authorization persistence models to the application composition root.
@@ -78,7 +84,12 @@ func SeedAdminUser(tx *gorm.DB, conf *platformconfig.Config) error {
 	if err := tx.Create(&user).Error; err != nil {
 		return err
 	}
-	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&seedUserRoleRecord{UserID: user.ID, RoleID: adminRole.ID}).Error
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&seedUserRoleBinding{
+		UserID:         user.ID,
+		RoleID:         adminRole.ID,
+		ScopeType:      "global",
+		OrganizationID: 0,
+	}).Error
 }
 
 func restoreSeedAdminUser(tx *gorm.DB, user UserModel, password string) error {
@@ -91,16 +102,20 @@ func restoreSeedAdminUser(tx *gorm.DB, user UserModel, password string) error {
 
 func hasActiveSuperAdmin(tx *gorm.DB, roleID uint) (bool, error) {
 	var count int64
-	if err := tx.Table("users").Joins("JOIN user_roles ON user_roles.user_id = users.id").Where("user_roles.role_id = ? AND users.status = ? AND users.deleted_at IS NULL", roleID, 1).Count(&count).Error; err != nil {
+	if err := tx.Table("users").
+		Joins("JOIN user_role_bindings ON user_role_bindings.user_id = users.id").
+		Where("user_role_bindings.role_id = ? AND user_role_bindings.scope_type = ? AND user_role_bindings.organization_id = 0 AND users.status = ? AND users.deleted_at IS NULL", roleID, "global", 1).
+		Count(&count).Error; err != nil {
 		return false, err
 	}
 	return count > 0, nil
 }
 
 func hasUserRoleInTx(tx *gorm.DB, userID, roleID uint) (bool, error) {
-	var links []seedUserRoleRecord
+	var links []seedUserRoleBinding
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("user_id = ? AND role_id = ?", userID, roleID).Find(&links).Error; err != nil {
+		Where("user_id = ? AND role_id = ? AND scope_type = ? AND organization_id = 0", userID, roleID, "global").
+		Limit(1).Find(&links).Error; err != nil {
 		return false, err
 	}
 	return len(links) != 0, nil

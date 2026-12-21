@@ -113,17 +113,17 @@ type accessManagementFake struct {
 	administrator bool
 }
 
-func (fake *accessManagementFake) UserScope(context.Context, uint) (domain.UserScope, error) {
+func (fake *accessManagementFake) UserScope(context.Context, uint, string) (domain.UserScope, error) {
 	if fake.scope.All || fake.scope.UserIDs != nil {
 		return fake.scope, nil
 	}
 	return domain.UserScope{All: true}, nil
 }
-func (fake *accessManagementFake) ManagementUserScope(ctx context.Context, userID uint) (domain.UserScope, error) {
+func (fake *accessManagementFake) ManagementUserScope(ctx context.Context, userID uint, permCode string) (domain.UserScope, error) {
 	if fake.managementScope != nil {
 		return *fake.managementScope, nil
 	}
-	return fake.UserScope(ctx, userID)
+	return fake.UserScope(ctx, userID, permCode)
 }
 func (fake *accessManagementFake) IncrementVersions(_ context.Context, ids []uint) error {
 	fake.incremented = append([]uint(nil), ids...)

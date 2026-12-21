@@ -32,16 +32,12 @@ func (service *Service) RevokeManagedMessage(ctx context.Context, request Manage
 	if message.Kind != domain.MessageKindAnnouncement {
 		return domain.Message{}, ErrNotFound
 	}
-	actorScope, err := service.authorization.OrganizationScope(ctx, request.ActorID)
+	actorScope, err := service.authorization.OrganizationScope(ctx, request.ActorID, PermissionMessageRevokeAll)
 	if err != nil {
 		return domain.Message{}, err
 	}
 	if !actorScope.All {
-		managedOrganizationIDs, err := service.organizations.DescendantIDs(ctx, actorScope.OrganizationIDs)
-		if err != nil {
-			return domain.Message{}, err
-		}
-		if !containsOrganizationID(managedOrganizationIDs, message.OrganizationID) {
+		if !containsOrganizationID(actorScope.OrganizationIDs, message.OrganizationID) {
 			return domain.Message{}, ErrOrganizationNotManaged
 		}
 		if message.SenderID != request.ActorID {

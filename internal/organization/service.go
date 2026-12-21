@@ -46,7 +46,7 @@ func NewService(
 
 func (service *Service) ListUnits(ctx context.Context, operatorID uint, page, pageSize int, keyword string, status *int) ([]UnitInfo, int64, error) {
 	page, pageSize = normalizePage(page, pageSize)
-	scope, err := service.visibility.Scope(ctx, operatorID)
+	scope, err := service.visibility.Scope(ctx, operatorID, PermOrgList)
 	if err != nil {
 		return nil, 0, NewError(CodeInternalError, err)
 	}
@@ -62,7 +62,7 @@ func (service *Service) ListUnits(ctx context.Context, operatorID uint, page, pa
 }
 
 func (service *Service) Tree(ctx context.Context, operatorID uint) ([]TreeNode, error) {
-	scope, err := service.visibility.Scope(ctx, operatorID)
+	scope, err := service.visibility.Scope(ctx, operatorID, PermOrgTree)
 	if err != nil {
 		return nil, NewError(CodeInternalError, err)
 	}
@@ -85,7 +85,7 @@ func (service *Service) Tree(ctx context.Context, operatorID uint) ([]TreeNode, 
 func (service *Service) CreateUnit(ctx context.Context, operatorID uint, request CreateUnitRequest) (UnitInfo, error) {
 	var result UnitInfo
 	err := service.withLockedTopology(ctx, func(transactionContext context.Context, parents []OrganizationParent) error {
-		scope, err := service.visibility.CurrentScope(transactionContext, operatorID)
+		scope, err := service.visibility.CurrentScope(transactionContext, operatorID, PermOrgCreate)
 		if err != nil {
 			return err
 		}
@@ -161,9 +161,9 @@ func (service *Service) updateUnit(ctx context.Context, operatorID, unitID uint,
 	var scope OrganizationScope
 	var err error
 	if request.ParentID != nil {
-		scope, err = service.visibility.CurrentScope(ctx, operatorID)
+		scope, err = service.visibility.CurrentScope(ctx, operatorID, PermOrgUpdate)
 	} else {
-		scope, err = service.visibility.Scope(ctx, operatorID)
+		scope, err = service.visibility.Scope(ctx, operatorID, PermOrgUpdate)
 	}
 	if err != nil {
 		return UnitInfo{}, NewError(CodeInternalError, err)
@@ -260,7 +260,7 @@ func (service *Service) DeleteUnit(ctx context.Context, operatorID, unitID uint)
 		if err != nil {
 			return err
 		}
-		if err := service.ensureVisible(transactionContext, operatorID, unitID, true); err != nil {
+		if err := service.ensureVisible(transactionContext, operatorID, unitID, PermOrgDelete, true); err != nil {
 			return err
 		}
 		if referenced {
@@ -275,7 +275,7 @@ func (service *Service) DeleteUnit(ctx context.Context, operatorID, unitID uint)
 		if err != nil {
 			return err
 		}
-		users, err := service.policy.ManagedUsers(transactionContext, operatorID, userIDs)
+		users, err := service.policy.ManagedUsers(transactionContext, operatorID, PermOrgDelete, userIDs)
 		if err != nil {
 			return err
 		}
@@ -339,11 +339,11 @@ func (service *Service) SetUsers(ctx context.Context, operatorID, unitID uint, u
 			return err
 		}
 		checkedIDs := uniqueIDs(append(oldUserIDs, userIDs...))
-		users, err := service.policy.ManagedUsers(transactionContext, operatorID, checkedIDs)
+		users, err := service.policy.ManagedUsers(transactionContext, operatorID, PermOrgUsersSet, checkedIDs)
 		if err != nil {
 			return err
 		}
-		if err := service.ensureVisible(transactionContext, operatorID, unitID, true); err != nil {
+		if err := service.ensureVisible(transactionContext, operatorID, unitID, PermOrgUsersSet, true); err != nil {
 			return err
 		}
 		for _, userID := range userIDs {
@@ -426,7 +426,7 @@ func (service *Service) Users(ctx context.Context, operatorID, unitID uint) ([]i
 		}
 		return nil, NewError(CodeInternalError, err)
 	}
-	if err := service.ensureVisible(ctx, operatorID, unitID, false); err != nil {
+	if err := service.ensureVisible(ctx, operatorID, unitID, PermOrgUsersGet, false); err != nil {
 		return nil, err
 	}
 	userIDs, err := service.repository.MemberUserIDs(ctx, unitID)
@@ -443,13 +443,13 @@ func (service *Service) Users(ctx context.Context, operatorID, unitID uint) ([]i
 	return users, nil
 }
 
-func (service *Service) ensureVisible(ctx context.Context, operatorID, unitID uint, current bool) error {
+func (service *Service) ensureVisible(ctx context.Context, operatorID, unitID uint, permCode string, current bool) error {
 	var scope OrganizationScope
 	var err error
 	if current {
-		scope, err = service.visibility.CurrentScope(ctx, operatorID)
+		scope, err = service.visibility.CurrentScope(ctx, operatorID, permCode)
 	} else {
-		scope, err = service.visibility.Scope(ctx, operatorID)
+		scope, err = service.visibility.Scope(ctx, operatorID, permCode)
 	}
 	if err != nil {
 		return NewError(CodeInternalError, err)

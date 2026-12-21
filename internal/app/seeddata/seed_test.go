@@ -34,15 +34,20 @@ func TestRunInitializesRequiredData(t *testing.T) {
 
 	assertCount(t, db.Model(&authgorm.Role{}).Where("code IN ?", []string{"admin", "user"}), 2, "default roles")
 	assertCount(t, db.Model(&authgorm.PermissionGroup{}).Where("name IN ?", []string{"auth", "user", "role", "permission", "menu", "api", "organization", "dict", "file", "audit", "system"}), 11, "permission groups")
-	assertCount(t, db.Model(&dictionary.Type{}).Where("code IN ?", []string{"user_status", "role_status", "menu_type", "api_method", "data_scope"}), 5, "dict types")
+	assertCount(t, db.Model(&dictionary.Type{}).Where("code IN ?", []string{"user_status", "role_status", "menu_type", "api_method", "binding_scope", "role_scope_level"}), 6, "dict types")
+	assertCount(t, db.Model(&dictionary.Type{}).Where("code = ?", "data_scope"), 0, "retired data_scope dict type")
 	assertCount(t, db.Model(&apigorm.API{}).Where("method = ? AND path = ?", "GET", "/api/admin/users"), 1, "synced api")
 	assertCount(t, db.Model(&authgorm.Permission{}).Where("code = ?", "admin.users.get"), 1, "synced api permission")
 	assertCount(t, db.Model(&navigation.MenuModel{}).Where("path = ?", "/system/users"), 1, "default menu")
 	assertCount(t, db.Model(&identity.User{}).Where("username = ?", conf.Admin.Username), 1, "seed admin")
 
 	adminRole := findRoleByCode(t, db, "admin")
+	userRole := findRoleByCode(t, db, "user")
+	if adminRole.ScopeLevel != "global" || userRole.ScopeLevel != "scoped" {
+		t.Fatalf("seeded role scope_levels: admin=%q user=%q; want global/scoped", adminRole.ScopeLevel, userRole.ScopeLevel)
+	}
 	adminUser := findUserByUsername(t, db, conf.Admin.Username)
-	assertCount(t, db.Model(&authgorm.UserRole{}).Where("user_id = ? AND role_id = ?", adminUser.ID, adminRole.ID), 1, "admin user role")
+	assertCount(t, db.Model(&authgorm.UserRoleBinding{}).Where("user_id = ? AND role_id = ? AND scope_type = ? AND organization_id = 0", adminUser.ID, adminRole.ID, "global"), 1, "admin global role binding")
 	assertCount(t, db.Model(&authgorm.RolePermission{}).Where("role_id = ?", adminRole.ID), countRows(t, db.Model(&authgorm.Permission{})), "admin role permissions")
 	assertCount(t, db.Model(&navigation.RoleMenuModel{}).Where("role_id = ?", adminRole.ID), countRows(t, db.Model(&navigation.MenuModel{})), "admin role menus")
 }
@@ -73,7 +78,7 @@ func TestRunPreservesAdministratorWhenIdentityReadFails(t *testing.T) {
 		disableAdmin bool
 	}{
 		{name: "enabled administrator lookup", table: "users"},
-		{name: "configured user role lookup", table: "user_roles", disableAdmin: true},
+		{name: "configured user role binding lookup", table: "user_role_bindings", disableAdmin: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			db := setupSeedTestDB(t)
@@ -137,7 +142,7 @@ func TestRunPreservesAdministratorWhenIdentityReadFails(t *testing.T) {
 			if after.ID != before.ID || after.Password != before.Password || after.Status != before.Status || after.DeletedAt.Valid != before.DeletedAt.Valid {
 				t.Fatal("failed identity read changed the configured administrator")
 			}
-			assertCount(t, db.Model(&authgorm.UserRole{}).Where("user_id = ? AND role_id = ?", before.ID, adminRole.ID), 1, "retained administrator binding")
+			assertCount(t, db.Model(&authgorm.UserRoleBinding{}).Where("user_id = ? AND role_id = ? AND scope_type = ? AND organization_id = 0", before.ID, adminRole.ID, "global"), 1, "retained administrator binding")
 			assertCount(t, db.Model(&identity.User{}).Where("username = ?", conf.Admin.Username), 1, "unchanged administrator identity")
 			var version authgorm.UserAccessVersion
 			if err := db.First(&version, "user_id = ?", before.ID).Error; err != nil {
@@ -185,7 +190,7 @@ func TestRunRejectsConfiguredUsernameWithoutAdministratorBinding(t *testing.T) {
 	if after.ID != user.ID || after.Password != user.Password || after.Status != user.Status {
 		t.Fatal("seed changed the configured ordinary user's identity or credentials")
 	}
-	assertCount(t, db.Model(&authgorm.UserRole{}).Where("user_id = ?", user.ID), 0, "ordinary user not promoted")
+	assertCount(t, db.Model(&authgorm.UserRoleBinding{}).Where("user_id = ?", user.ID), 0, "ordinary user not promoted")
 	var version authgorm.UserAccessVersion
 	if err := db.First(&version, "user_id = ?", user.ID).Error; err != nil {
 		t.Fatalf("read version sentinel: %v", err)
@@ -364,7 +369,7 @@ func setupSeedTestDB(t *testing.T) *gorm.DB {
 		&identity.User{},
 		&authgorm.UserAccessVersion{},
 		&authgorm.Role{},
-		&authgorm.UserRole{},
+		&authgorm.UserRoleBinding{},
 		&authgorm.PermissionGroup{},
 		&authgorm.Permission{},
 		&authgorm.RolePermission{},
@@ -437,7 +442,7 @@ type seedCounts struct {
 	RolePermissions  int64
 	RoleMenus        int64
 	Users            int64
-	UserRoles        int64
+	UserRoleBindings int64
 }
 
 func seedTableCounts(t *testing.T, db *gorm.DB) seedCounts {
@@ -453,7 +458,7 @@ func seedTableCounts(t *testing.T, db *gorm.DB) seedCounts {
 		RolePermissions:  countRows(t, db.Model(&authgorm.RolePermission{})),
 		RoleMenus:        countRows(t, db.Model(&navigation.RoleMenuModel{})),
 		Users:            countRows(t, db.Model(&identity.User{})),
-		UserRoles:        countRows(t, db.Model(&authgorm.UserRole{})),
+		UserRoleBindings: countRows(t, db.Model(&authgorm.UserRoleBinding{})),
 	}
 }
 

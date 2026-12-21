@@ -9,7 +9,7 @@ type ManagedUser struct {
 	Protected bool
 }
 type UserManagementPolicy interface {
-	ManagedUsers(context.Context, uint, []uint) (map[uint]ManagedUser, error)
+	ManagedUsers(context.Context, uint, string, []uint) (map[uint]ManagedUser, error)
 }
 type UserAccessVersions interface {
 	Ensure(context.Context, uint) (int, error)
@@ -38,8 +38,8 @@ type UserMembershipService struct {
 func NewUserMembershipService(repository Repository, visibility VisibilityProvider, policy UserManagementPolicy, versions UserAccessVersions, transactions TransactionRunner) *UserMembershipService {
 	return &UserMembershipService{repository: repository, visibility: visibility, policy: policy, versions: versions, transactions: transactions}
 }
-func (service *UserMembershipService) UserOrganizations(ctx context.Context, operatorID uint, userIDs []uint) ([]UserOrganizationFact, error) {
-	scope, err := service.visibility.Scope(ctx, operatorID)
+func (service *UserMembershipService) UserOrganizations(ctx context.Context, operatorID uint, viewPermCode string, userIDs []uint) ([]UserOrganizationFact, error) {
+	scope, err := service.visibility.Scope(ctx, operatorID, viewPermCode)
 	if err != nil {
 		return nil, NewError(CodeInternalError, err)
 	}
@@ -88,7 +88,7 @@ func (service *UserMembershipService) Set(ctx context.Context, operatorID, targe
 		if current != request.ExpectedAccessVersion {
 			return NewError(CodeConflict, nil)
 		}
-		users, err := service.policy.ManagedUsers(tx, operatorID, []uint{targetID})
+		users, err := service.policy.ManagedUsers(tx, operatorID, PermUserOrgsPut, []uint{targetID})
 		if err != nil {
 			return err
 		}
@@ -102,7 +102,7 @@ func (service *UserMembershipService) Set(ctx context.Context, operatorID, targe
 		if user.Protected {
 			return NewError(CodeConflict, nil)
 		}
-		scope, err := service.visibility.CurrentScope(tx, operatorID)
+		scope, err := service.visibility.CurrentScope(tx, operatorID, PermUserOrgsPut)
 		if err != nil {
 			return err
 		}

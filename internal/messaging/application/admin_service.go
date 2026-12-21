@@ -71,7 +71,7 @@ func (service *Service) ListAnnouncements(ctx context.Context, request ManagedMe
 	if request.Offset < 0 || request.Limit < 0 {
 		return nil, 0, ErrInboxRequestInvalid
 	}
-	organizationIDs, err := service.managedOrganizationIDs(ctx, request.ActorID)
+	organizationIDs, err := service.managedOrganizationIDs(ctx, request.ActorID, PermissionAnnouncementManage)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -117,7 +117,7 @@ func (service *Service) GetAnnouncement(ctx context.Context, actorID, messageID 
 	if message.Kind != domain.MessageKindAnnouncement {
 		return ManagedAnnouncement{}, ErrNotFound
 	}
-	if err := service.requireManagedOrg(ctx, actorID, message.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, actorID, message.OrganizationID, PermissionAnnouncementManage); err != nil {
 		return ManagedAnnouncement{}, err
 	}
 	enriched, err := service.EnrichAnnouncements(ctx, []domain.Message{message})
@@ -147,7 +147,7 @@ func (service *Service) PublishAnnouncement(ctx context.Context, request Publish
 	if message.Kind != domain.MessageKindAnnouncement {
 		return domain.Message{}, ErrNotFound
 	}
-	if err := service.requireManagedOrg(ctx, request.ActorID, message.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, request.ActorID, message.OrganizationID, PermissionAnnouncementManage); err != nil {
 		return domain.Message{}, err
 	}
 	now := service.clock.Now().UTC()
@@ -229,7 +229,7 @@ func (service *Service) UnscheduleAnnouncement(ctx context.Context, actorID, mes
 	if message.Kind != domain.MessageKindAnnouncement {
 		return domain.Message{}, ErrNotFound
 	}
-	if err := service.requireManagedOrg(ctx, actorID, message.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, actorID, message.OrganizationID, PermissionAnnouncementManage); err != nil {
 		return domain.Message{}, err
 	}
 	if message.Status != domain.MessageStatusScheduled || !domain.CanTransitionMessage(message.Kind, message.Status, domain.MessageStatusDraft) {
@@ -268,7 +268,7 @@ func (service *Service) DeleteDraftAnnouncement(ctx context.Context, actorID, me
 	if message.Kind != domain.MessageKindAnnouncement {
 		return ErrNotFound
 	}
-	if err := service.requireManagedOrg(ctx, actorID, message.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, actorID, message.OrganizationID, PermissionAnnouncementManage); err != nil {
 		return err
 	}
 	if message.Status != domain.MessageStatusDraft {
@@ -301,7 +301,7 @@ func (service *Service) OpenAnnouncementImage(ctx context.Context, request Admin
 	if message.Kind != domain.MessageKindAnnouncement {
 		return MessageImageContent{}, ErrNotFound
 	}
-	if err := service.requireManagedOrg(ctx, request.ActorID, message.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, request.ActorID, message.OrganizationID, PermissionAnnouncementManage); err != nil {
 		return MessageImageContent{}, err
 	}
 	return service.files.OpenMessageImage(ctx, VisibleMessageImage{ID: request.ImageID, MessageLogicalID: message.LogicalID})
@@ -314,7 +314,7 @@ func (service *Service) GetAnnouncementOptions(ctx context.Context, actorID uint
 	if err := service.requirePermission(ctx, actorID, PermissionAnnouncementManage); err != nil {
 		return AnnouncementOptions{}, err
 	}
-	allOrganizations, organizationIDs, err := service.managedScope(ctx, actorID)
+	allOrganizations, organizationIDs, err := service.managedScope(ctx, actorID, PermissionAnnouncementManage)
 	if err != nil {
 		return AnnouncementOptions{}, err
 	}
@@ -359,7 +359,7 @@ func (service *Service) GetCategoryOptions(ctx context.Context, actorID uint) (C
 	if err := service.requirePermission(ctx, actorID, PermissionCategoryManage); err != nil {
 		return CategoryOptions{}, err
 	}
-	allOrganizations, organizationIDs, err := service.managedScope(ctx, actorID)
+	allOrganizations, organizationIDs, err := service.managedScope(ctx, actorID, PermissionCategoryManage)
 	if err != nil {
 		return CategoryOptions{}, err
 	}
@@ -677,7 +677,7 @@ func (service *Service) requireSuperAdmin(ctx context.Context, actorID uint, per
 	if service.authorization == nil {
 		return ErrPermissionDenied
 	}
-	scope, err := service.authorization.OrganizationScope(ctx, actorID)
+	scope, err := service.authorization.OrganizationScope(ctx, actorID, permission)
 	if err != nil {
 		return err
 	}

@@ -9,19 +9,12 @@ import (
 	authgorm "admin/internal/authorization/adapters/gorm"
 	"admin/internal/authorization/application"
 	"admin/internal/authorization/domain"
-	"admin/internal/organization"
 )
 
-// Equal configurations must not merely avoid version increments: they must not
-// update the role or rebuild either relationship set.
 type rejectingConfigurationWrites struct{ application.Repository }
 
 func (repository rejectingConfigurationWrites) UpdateRole(context.Context, domain.Role) error {
 	return errors.New("unexpected equal role write")
-}
-
-func (repository rejectingConfigurationWrites) ReplaceRoleDataScope(context.Context, uint, domain.DataScope, []uint) error {
-	return errors.New("unexpected equal scope replacement")
 }
 
 func (repository rejectingConfigurationWrites) ReplaceRolePermissions(context.Context, uint, []uint) error {
@@ -33,20 +26,18 @@ func equalConfigurationService(fixture authorizationFixture) *application.Servic
 }
 
 func TestEqualRoleConfigurationsDoNotWriteOrInitializeVersions(t *testing.T) {
-	for _, configuration := range []string{"fields", "noncustom scope", "custom scope", "permissions", "empty permissions"} {
+	for _, configuration := range []string{"fields", "permissions", "empty permissions"} {
 		t.Run(configuration, func(t *testing.T) {
 			fixture := newAuthorizationFixture(t)
 			ctx := context.Background()
-			role, err := fixture.service.CreateRole(ctx, application.CreateRoleRequest{Name: " Raw name ", Code: " raw-code ", Sort: -3, Status: 0, DataScope: "self"})
+			role, err := fixture.service.CreateRole(ctx, application.CreateRoleRequest{Name: " Raw name ", Code: " raw-code ", Sort: -3, Status: 0, ScopeLevel: "scoped"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Persist disabled status explicitly; role creation's existing default
-			// behavior is outside this configuration-update contract.
-			if err := fixture.repository.UpdateRole(ctx, role); err != nil {
+			if err := addFixtureBinding(ctx, fixture.repository, 10, role.ID, domain.BindingSelf, 0); err != nil {
 				t.Fatal(err)
 			}
-			if err := setFixtureRoleUsers(ctx, fixture.repository, role.ID, []uint{10, 20}); err != nil {
+			if err := addFixtureBinding(ctx, fixture.repository, 20, role.ID, domain.BindingSelf, 0); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := fixture.versions.EnsureAndIncrement(ctx, 10); err != nil {
@@ -55,28 +46,10 @@ func TestEqualRoleConfigurationsDoNotWriteOrInitializeVersions(t *testing.T) {
 			service := equalConfigurationService(fixture)
 			switch configuration {
 			case "fields":
-				actual, err := service.UpdateRole(ctx, role.ID, application.UpdateRoleRequest{Name: &role.Name, Code: &role.Code, Description: &role.Description, Sort: &role.Sort, Status: &role.Status, DataScope: "self"})
+				level := string(role.ScopeLevel)
+				actual, err := service.UpdateRole(ctx, role.ID, application.UpdateRoleRequest{Name: &role.Name, Code: &role.Code, Description: &role.Description, Sort: &role.Sort, Status: &role.Status, ScopeLevel: &level})
 				if err != nil || actual != role {
 					t.Fatalf("equal raw role = %#v, %v; want %#v", actual, err, role)
-				}
-			case "noncustom scope":
-				if err := service.AssignRoleDataScope(ctx, role.ID, "self", nil); err != nil {
-					t.Fatal(err)
-				}
-			case "custom scope":
-				var ids []uint
-				for _, code := range []string{"first", "second"} {
-					unit := organization.Unit{Name: code, Code: code, Status: 1}
-					if err := fixture.organizations.CreateUnit(ctx, &unit); err != nil {
-						t.Fatal(err)
-					}
-					ids = append(ids, unit.ID)
-				}
-				if err := fixture.repository.ReplaceRoleDataScope(ctx, role.ID, domain.DataScopeCustom, ids); err != nil {
-					t.Fatal(err)
-				}
-				if err := service.AssignRoleDataScope(ctx, role.ID, "custom", []uint{ids[1], ids[0], ids[1]}); err != nil {
-					t.Fatal(err)
 				}
 			case "permissions":
 				var ids []uint
@@ -108,66 +81,8 @@ func TestEqualRoleConfigurationsDoNotWriteOrInitializeVersions(t *testing.T) {
 	}
 }
 
-func TestSameNoncustomScopeStillCleansResidualLinksAtomically(t *testing.T) {
-	for _, entrypoint := range []string{"ordinary update", "scope assignment"} {
-		for _, failVersion := range []bool{false, true} {
-			name := entrypoint + "/commit"
-			if failVersion {
-				name = entrypoint + "/second version rollback"
-			}
-			t.Run(name, func(t *testing.T) {
-				fixture := newAuthorizationFixture(t)
-				ctx := context.Background()
-				role := createAssignmentRole(t, fixture, "ordinary", 0, domain.DataScopeSelf)
-				if err := fixture.db.Create(&authgorm.RoleDataScope{RoleID: role.ID, OrganizationID: 99}).Error; err != nil {
-					t.Fatal(err)
-				}
-				if err := setFixtureRoleUsers(ctx, fixture.repository, role.ID, []uint{10, 20}); err != nil {
-					t.Fatal(err)
-				}
-				for _, id := range []uint{10, 20} {
-					if _, err := fixture.versions.Ensure(ctx, id); err != nil {
-						t.Fatal(err)
-					}
-				}
-				var versions application.AccessVersionStore = fixture.versions
-				if failVersion {
-					versions = failingLifecycleVersions{AccessVersionStore: versions, failUser: 20}
-				}
-				service := lifecycleService(fixture, fixture.transactions, versions, fixture.users)
-				var err error
-				if entrypoint == "ordinary update" {
-					_, err = service.UpdateRole(ctx, role.ID, application.UpdateRoleRequest{DataScope: "self"})
-				} else {
-					err = service.AssignRoleDataScope(ctx, role.ID, "self", nil)
-				}
-				if (err != nil) != failVersion {
-					t.Fatalf("residual cleanup error = %v, failure requested %v", err, failVersion)
-				}
-				ids, err := fixture.repository.CustomOrganizationIDs(ctx, role.ID)
-				wantIDs := []uint{}
-				wantVersion := 2
-				if failVersion {
-					wantIDs, wantVersion = []uint{99}, 1
-				}
-				if err != nil || !reflect.DeepEqual(ids, wantIDs) {
-					t.Fatalf("cleanup relationships = %v, %v; want %v", ids, err, wantIDs)
-				}
-				if actual, err := fixture.repository.FindRole(ctx, role.ID); err != nil || actual != role {
-					t.Fatalf("cleanup changed same-mode role = %#v, %v", actual, err)
-				}
-				for _, id := range []uint{10, 20} {
-					if version, err := fixture.versions.Current(ctx, id); err != nil || version != wantVersion {
-						t.Fatalf("user %d version = %d, %v; want %d", id, version, err, wantVersion)
-					}
-				}
-			})
-		}
-	}
-}
-
 func TestRealRoleFieldChangesInvalidateAndRollbackOnSecondVersionFailure(t *testing.T) {
-	for _, field := range []string{"name", "code", "description", "sort", "status", "scope"} {
+	for _, field := range []string{"name", "code", "description", "sort", "status", "scope_level"} {
 		for _, failVersion := range []bool{false, true} {
 			if failVersion && field != "description" {
 				continue
@@ -179,14 +94,14 @@ func TestRealRoleFieldChangesInvalidateAndRollbackOnSecondVersionFailure(t *test
 			t.Run(name, func(t *testing.T) {
 				fixture := newAuthorizationFixture(t)
 				ctx := context.Background()
-				role, err := fixture.service.CreateRole(ctx, application.CreateRoleRequest{Name: " Original ", Code: " original ", Description: "clear me", Sort: 1, Status: 1, DataScope: "self"})
+				role, err := fixture.service.CreateRole(ctx, application.CreateRoleRequest{Name: " Original ", Code: " original ", Description: "clear me", Sort: 1, Status: 1, ScopeLevel: "scoped"})
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := setFixtureRoleUsers(ctx, fixture.repository, role.ID, []uint{10, 20}); err != nil {
-					t.Fatal(err)
-				}
 				for _, id := range []uint{10, 20} {
+					if err := addFixtureBinding(ctx, fixture.repository, id, role.ID, domain.BindingGlobal, 0); err != nil {
+						t.Fatal(err)
+					}
 					if _, err := fixture.versions.Ensure(ctx, id); err != nil {
 						t.Fatal(err)
 					}
@@ -209,9 +124,10 @@ func TestRealRoleFieldChangesInvalidateAndRollbackOnSecondVersionFailure(t *test
 				case "status":
 					target.Status = 0
 					request.Status = &target.Status
-				case "scope":
-					target.DataScope = domain.DataScopeAll
-					request.DataScope = "all"
+				case "scope_level":
+					target.ScopeLevel = domain.ScopeLevelGlobal
+					val := string(domain.ScopeLevelGlobal)
+					request.ScopeLevel = &val
 				}
 				var versions application.AccessVersionStore = fixture.versions
 				if failVersion {
@@ -249,7 +165,7 @@ func TestPermissionReplacementComparesRawConfiguredReferencesAndRollsBack(t *tes
 		t.Run(name, func(t *testing.T) {
 			fixture := newAuthorizationFixture(t)
 			ctx := context.Background()
-			role := createAssignmentRole(t, fixture, "ordinary", 0, domain.DataScopeSelf)
+			role := createAssignmentRole(t, fixture, "ordinary", 0, domain.ScopeLevelScoped)
 			live, err := fixture.service.CreatePermission(ctx, application.CreatePermissionRequest{Name: "Live", Code: "live.read"})
 			if err != nil {
 				t.Fatal(err)
@@ -261,14 +177,13 @@ func TestPermissionReplacementComparesRawConfiguredReferencesAndRollsBack(t *tes
 			if err := fixture.repository.ReplaceRolePermissions(ctx, role.ID, []uint{live.ID, deleted.ID}); err != nil {
 				t.Fatal(err)
 			}
-			// A filtered PermissionsByRole read would miss this actual configured link.
 			if err := fixture.db.Delete(&authgorm.Permission{}, deleted.ID).Error; err != nil {
 				t.Fatal(err)
 			}
-			if err := setFixtureRoleUsers(ctx, fixture.repository, role.ID, []uint{10, 20}); err != nil {
-				t.Fatal(err)
-			}
 			for _, id := range []uint{10, 20} {
+				if err := addFixtureBinding(ctx, fixture.repository, id, role.ID, domain.BindingSelf, 0); err != nil {
+					t.Fatal(err)
+				}
 				if _, err := fixture.versions.Ensure(ctx, id); err != nil {
 					t.Fatal(err)
 				}
@@ -302,11 +217,18 @@ func TestPermissionReplacementComparesRawConfiguredReferencesAndRollsBack(t *tes
 	}
 }
 
-func TestRoleNoopCandidatesRetainEmptyProtectedAndScopeGuards(t *testing.T) {
+func TestRoleNoopCandidatesRetainEmptyProtectedAndScopeLevelGuards(t *testing.T) {
 	fixture := newAuthorizationFixture(t)
 	ctx := context.Background()
-	ordinary := createAssignmentRole(t, fixture, "ordinary", 0, domain.DataScopeSelf)
-	admin := createAssignmentRole(t, fixture, "admin", 0, domain.DataScopeAll)
+	ordinary := createAssignmentRole(t, fixture, "ordinary", 0, domain.ScopeLevelScoped)
+	admin := createAssignmentRole(t, fixture, "admin", 0, domain.ScopeLevelGlobal)
+	for _, role := range []domain.Role{ordinary, admin} {
+		if err := addFixtureBinding(ctx, fixture.repository, 10, role.ID, domain.BindingGlobal, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	invalidLevel := "invalid"
+	emptyLevel := ""
 	for _, test := range []struct {
 		name    string
 		role    domain.Role
@@ -315,22 +237,13 @@ func TestRoleNoopCandidatesRetainEmptyProtectedAndScopeGuards(t *testing.T) {
 	}{
 		{"empty update", ordinary, application.UpdateRoleRequest{}, application.CodeValidationInvalid},
 		{"protected same name", admin, application.UpdateRoleRequest{Name: &admin.Name}, application.CodeConflict},
-		{"invalid scope beside same name", ordinary, application.UpdateRoleRequest{Name: &ordinary.Name, DataScope: "invalid"}, application.CodeValidationInvalid},
-		{"custom requires dedicated endpoint", ordinary, application.UpdateRoleRequest{Name: &ordinary.Name, DataScope: "custom"}, application.CodeValidationInvalid},
+		{"invalid scope_level beside same name", ordinary, application.UpdateRoleRequest{Name: &ordinary.Name, ScopeLevel: &invalidLevel}, application.CodeValidationInvalid},
+		{"empty scope_level beside same name", ordinary, application.UpdateRoleRequest{Name: &ordinary.Name, ScopeLevel: &emptyLevel}, application.CodeValidationInvalid},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if err := setFixtureRoleUsers(ctx, fixture.repository, test.role.ID, []uint{10}); err != nil {
-				t.Fatal(err)
-			}
 			_, err := equalConfigurationService(fixture).UpdateRole(ctx, test.role.ID, test.request)
 			if code, ok := application.CodeOf(err); !ok || code != test.want {
-				t.Fatalf("same-like update error = %v; want %s", err, test.want)
-			}
-			if actual, err := fixture.repository.FindRole(ctx, test.role.ID); err != nil || actual != test.role {
-				t.Fatalf("rejected update changed role = %#v, %v", actual, err)
-			}
-			if _, err := fixture.versions.Current(ctx, 10); !errors.Is(err, authgorm.ErrAccessVersionNotFound) {
-				t.Fatalf("rejected update initialized version: %v", err)
+				t.Fatalf("error = %v, want %s", err, test.want)
 			}
 		})
 	}

@@ -22,7 +22,8 @@ func newOrgComposition(resources Resources, visibility organization.VisibilityPr
 	versions := authgorm.NewAccessVersions(resources.DB)
 	transactions := platformdatabase.NewTransactionRunner(resources.DB)
 	policy := organizationUserPolicy{authorization: authorization, users: managedUsers}
-	service := organization.NewService(repository, hierarchy, visibility, users, versions, transactions, policy, authorization, organizationHierarchyDependencies{authorization: authorization})
+	dependencies := organizationHierarchyDependencies{authorization: authorization}
+	service := organization.NewService(repository, hierarchy, visibility, users, versions, transactions, policy, dependencies, dependencies)
 	memberships := organization.NewUserMembershipService(repository, visibility, policy, versions, transactions)
 	routes := append(organization.Routes(service), organization.UserMembershipRoutes(memberships)...)
 	return organizationComposition{routes: routes, memberships: memberships}
@@ -30,6 +31,14 @@ func newOrgComposition(resources Resources, visibility organization.VisibilityPr
 
 type organizationHierarchyDependencies struct {
 	authorization *authapplication.Service
+}
+
+func (reader organizationHierarchyDependencies) LockOrgRefs(ctx context.Context, operatorID, organizationID uint, memberIDs []uint) (bool, error) {
+	referenced, err := reader.authorization.LockOrgRefs(ctx, operatorID, organizationID, memberIDs)
+	if code, ok := authapplication.CodeOf(err); ok && code == authapplication.CodeConflict {
+		return false, organization.NewError(organization.CodeConflict, err)
+	}
+	return referenced, err
 }
 
 func (reader organizationHierarchyDependencies) DependentUserIDs(ctx context.Context, roots []uint) ([]uint, error) {
@@ -45,7 +54,7 @@ type organizationUserPolicy struct {
 	users         identityapplication.UserManagementReader
 }
 
-func (policy organizationUserPolicy) ManagedUsers(ctx context.Context, operatorID uint, userIDs []uint) (map[uint]organization.ManagedUser, error) {
+func (policy organizationUserPolicy) ManagedUsers(ctx context.Context, operatorID uint, permCode string, userIDs []uint) (map[uint]organization.ManagedUser, error) {
 	if len(userIDs) == 0 {
 		return nil, nil
 	}
@@ -57,7 +66,7 @@ func (policy organizationUserPolicy) ManagedUsers(ctx context.Context, operatorI
 	if err != nil {
 		return nil, err
 	}
-	scope, err := policy.authorization.ResolveUserManageScope(ctx, authdomain.Principal{UserID: operatorID})
+	scope, err := policy.authorization.ResolveUserManageScope(ctx, authdomain.Principal{UserID: operatorID}, permCode)
 	if err != nil {
 		return nil, err
 	}
@@ -84,8 +93,8 @@ type identityOrganizationReader struct {
 	memberships *organization.UserMembershipService
 }
 
-func (reader identityOrganizationReader) UserOrganizations(ctx context.Context, operatorID uint, userIDs []uint) ([]identityapplication.UserOrganizationFact, error) {
-	facts, err := reader.memberships.UserOrganizations(ctx, operatorID, userIDs)
+func (reader identityOrganizationReader) UserOrganizations(ctx context.Context, operatorID uint, viewPermCode string, userIDs []uint) ([]identityapplication.UserOrganizationFact, error) {
+	facts, err := reader.memberships.UserOrganizations(ctx, operatorID, viewPermCode, userIDs)
 	if err != nil {
 		return nil, err
 	}

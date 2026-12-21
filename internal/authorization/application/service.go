@@ -11,6 +11,13 @@ import (
 	identitydomain "admin/internal/identity/domain"
 )
 
+const (
+	PermUserRoleBindingsPut = "admin.users.id.role-bindings.put"
+	PermRoleBindingsGet     = "admin.roles.id.bindings.get"
+	PermAuthzOverviewGet    = "admin.authorization.overview.get"
+	PermAuthzRisksGet       = "admin.authorization.risks.get"
+)
+
 var (
 	ErrInvalidUser            = NewError(CodeInvalidUser, nil)
 	ErrPermissionCodeNotFound = NewError(CodePermissionCodeAbsent, nil)
@@ -63,7 +70,7 @@ type CreateRoleRequest struct {
 	Description string
 	Sort        int
 	Status      int
-	DataScope   string
+	ScopeLevel  string
 }
 
 type UpdateRoleRequest struct {
@@ -72,7 +79,7 @@ type UpdateRoleRequest struct {
 	Description *string
 	Sort        *int
 	Status      *int
-	DataScope   string
+	ScopeLevel  *string
 }
 
 type RolePage struct {
@@ -81,9 +88,57 @@ type RolePage struct {
 	Page  int
 	Size  int
 }
-type UpdateUserRolesRequest struct {
-	RoleIDs               []uint
+
+type BindingInput struct {
+	RoleID         uint
+	ScopeType      string
+	OrganizationID uint
+}
+
+type SetBindingsRequest struct {
+	Bindings              []BindingInput
 	ExpectedAccessVersion int
+}
+
+type RoleBindingItem struct {
+	UserID           uint   `json:"user_id"`
+	Username         string `json:"username"`
+	Nickname         string `json:"nickname"`
+	UserStatus       int    `json:"user_status"`
+	ScopeType        string `json:"scope_type"`
+	OrganizationID   uint   `json:"organization_id"`
+	OrganizationName string `json:"organization_name"`
+}
+
+type RoleBindingsView struct {
+	RoleID               uint              `json:"role_id"`
+	BindingCount         int               `json:"binding_count"`
+	UserCount            int               `json:"user_count"`
+	HasUnmanagedBindings bool              `json:"has_unmanaged_bindings"`
+	Bindings             []RoleBindingItem `json:"bindings"`
+}
+
+type UserBindingView struct {
+	UserID           uint
+	RoleID           uint
+	RoleCode         string
+	RoleName         string
+	RoleStatus       int
+	RoleScopeLevel   domain.ScopeLevel
+	ScopeType        domain.BindingScope
+	OrganizationID   uint
+	OrganizationName string
+	Manageable       bool
+}
+
+type UserBindingsMeta struct {
+	HasUnmanaged bool
+	Protected    bool
+}
+
+type UserBindingsView struct {
+	Bindings []UserBindingView
+	Meta     map[uint]UserBindingsMeta
 }
 
 func (service *Service) ListRoles(ctx context.Context, page, size int) (RolePage, error) {
@@ -94,6 +149,7 @@ func (service *Service) ListRoles(ctx context.Context, page, size int) (RolePage
 	}
 	return RolePage{List: roles, Total: total, Page: page, Size: size}, nil
 }
+
 func (service *Service) GetRole(ctx context.Context, roleID uint) (domain.Role, error) {
 	role, err := service.repository.FindRole(ctx, roleID)
 	if err != nil {
@@ -102,31 +158,121 @@ func (service *Service) GetRole(ctx context.Context, roleID uint) (domain.Role, 
 	return role, nil
 }
 
-func (service *Service) UserRoleSummaries(ctx context.Context, userIDs []uint) ([]UserRoleSummary, error) {
-	summaries, err := service.repository.UserRoleSummaries(ctx, userIDs)
+func (service *Service) UserBindingViews(ctx context.Context, operatorID uint, viewPermCode string, userIDs []uint) (UserBindingsView, error) {
+	ids := uniqueIDs(userIDs)
+	meta := make(map[uint]UserBindingsMeta, len(ids))
+	for _, id := range ids {
+		meta[id] = UserBindingsMeta{}
+	}
+	if len(ids) == 0 {
+		return UserBindingsView{Bindings: []UserBindingView{}, Meta: meta}, nil
+	}
+	readScope, err := service.ResolveOrgScope(ctx, domain.Principal{UserID: operatorID}, viewPermCode)
 	if err != nil {
-		return nil, NewError(CodeInternalError, err)
+		return UserBindingsView{}, err
 	}
-	if summaries == nil {
-		return []UserRoleSummary{}, nil
+	summaries, err := service.repository.UserBindingSummaries(ctx, ids)
+	if err != nil {
+		return UserBindingsView{}, NewError(CodeInternalError, err)
 	}
-	return summaries, nil
+	opBindings, err := service.repository.BindingsForUser(ctx, operatorID)
+	if err != nil {
+		return UserBindingsView{}, NewError(CodeInternalError, err)
+	}
+	roleIDs := make([]uint, 0, len(opBindings)+len(summaries))
+	for _, binding := range opBindings {
+		roleIDs = append(roleIDs, binding.Role.ID)
+	}
+	for _, summary := range summaries {
+		roleIDs = append(roleIDs, summary.RoleID)
+	}
+	permFacts, err := service.repository.RolePermissionFacts(ctx, uniqueIDs(roleIDs))
+	if err != nil {
+		return UserBindingsView{}, NewError(CodeInternalError, err)
+	}
+	rolePerms := groupRolePerms(permFacts)
+	opCtx, err := service.buildGrantCtx(ctx, opBindings, rolePerms)
+	if err != nil {
+		return UserBindingsView{}, err
+	}
+	hasPut := opCtx.isAdmin || opCtx.putScope.hasAny
+	readOrgSet := idSet(readScope.OrganizationIDs)
+
+	visibleOrgIDs := make([]uint, 0, len(summaries))
+	visibleFlags := make([]bool, len(summaries))
+	for index, summary := range summaries {
+		visible := bindingVisible(readScope, readOrgSet, summary.ScopeType, summary.OrganizationID)
+		visibleFlags[index] = visible
+		if visible && summary.OrganizationID > 0 {
+			visibleOrgIDs = append(visibleOrgIDs, summary.OrganizationID)
+		}
+	}
+	orgNames := map[uint]string{}
+	if len(visibleOrgIDs) > 0 && service.organizations != nil {
+		orgNames, err = service.organizations.OrganizationNames(ctx, uniqueIDs(visibleOrgIDs))
+		if err != nil {
+			return UserBindingsView{}, NewError(CodeInternalError, err)
+		}
+	}
+	views := make([]UserBindingView, 0, len(summaries))
+	for index, summary := range summaries {
+		userMeta := meta[summary.UserID]
+		if domain.IsProtectedRole(summary.RoleCode) {
+			userMeta.Protected = true
+		}
+		if !visibleFlags[index] {
+			userMeta.HasUnmanaged = true
+			meta[summary.UserID] = userMeta
+			continue
+		}
+		manageable := false
+		if hasPut {
+			role := domain.Role{
+				ID:         summary.RoleID,
+				Code:       summary.RoleCode,
+				Name:       summary.RoleName,
+				Status:     summary.RoleStatus,
+				ScopeLevel: summary.RoleScopeLevel,
+			}
+			binding := domain.RoleBinding{
+				UserID:         summary.UserID,
+				RoleID:         summary.RoleID,
+				ScopeType:      summary.ScopeType,
+				OrganizationID: summary.OrganizationID,
+			}
+			manageable = canManageBinding(opCtx, role, binding)
+			if !manageable {
+				userMeta.HasUnmanaged = true
+			}
+		}
+		meta[summary.UserID] = userMeta
+		views = append(views, UserBindingView{
+			UserID:           summary.UserID,
+			RoleID:           summary.RoleID,
+			RoleCode:         summary.RoleCode,
+			RoleName:         summary.RoleName,
+			RoleStatus:       summary.RoleStatus,
+			RoleScopeLevel:   summary.RoleScopeLevel,
+			ScopeType:        summary.ScopeType,
+			OrganizationID:   summary.OrganizationID,
+			OrganizationName: orgNames[summary.OrganizationID],
+			Manageable:       manageable,
+		})
+	}
+	return UserBindingsView{Bindings: views, Meta: meta}, nil
 }
 
-func (service *Service) ClearUserRoles(ctx context.Context, userID uint) error {
-	if err := service.repository.DeleteUserRoles(ctx, userID); err != nil {
+func (service *Service) ClearUserBindings(ctx context.Context, userID uint) error {
+	if err := service.repository.DeleteUserBindings(ctx, userID); err != nil {
 		return wrapError(err)
 	}
 	return nil
 }
 
 func (service *Service) CreateRole(ctx context.Context, request CreateRoleRequest) (domain.Role, error) {
-	scope, err := domain.ParseDataScope(request.DataScope)
+	level, err := domain.ParseScopeLevel(request.ScopeLevel)
 	if err != nil {
 		return domain.Role{}, NewError(CodeValidationInvalid, err)
-	}
-	if scope == domain.DataScopeCustom {
-		return domain.Role{}, NewError(CodeValidationInvalid, nil)
 	}
 	nameExists, err := service.repository.RoleNameExists(ctx, request.Name, 0)
 	if err != nil {
@@ -143,7 +289,7 @@ func (service *Service) CreateRole(ctx context.Context, request CreateRoleReques
 	if status != 0 && status != 1 {
 		status = 1
 	}
-	role := domain.Role{Name: request.Name, Code: request.Code, Description: request.Description, Sort: request.Sort, Status: status, DataScope: scope}
+	role := domain.Role{Name: request.Name, Code: request.Code, Description: request.Description, Sort: request.Sort, Status: status, ScopeLevel: level}
 	if err := service.repository.CreateRole(ctx, &role); err != nil {
 		return domain.Role{}, NewError(CodeInternalError, err)
 	}
@@ -153,87 +299,78 @@ func (service *Service) CreateRole(ctx context.Context, request CreateRoleReques
 func (service *Service) UpdateRole(ctx context.Context, roleID uint, request UpdateRoleRequest) (domain.Role, error) {
 	var role domain.Role
 	err := service.transactions.Run(ctx, func(tx context.Context) error {
-		operation := func(tx context.Context) error {
-			var err error
-			role, err = service.repository.LockRole(tx, roleID)
-			if err != nil {
-				return roleError(err)
-			}
-			if domain.IsProtectedRole(role.Code) {
-				return NewError(CodeConflict, nil)
-			}
-			if request.Name == nil && request.Code == nil && request.Description == nil && request.Sort == nil && request.Status == nil && request.DataScope == "" {
+		var err error
+		role, err = service.repository.LockRole(tx, roleID)
+		if err != nil {
+			return roleError(err)
+		}
+		if domain.IsProtectedRole(role.Code) {
+			return NewError(CodeConflict, nil)
+		}
+		if request.Name == nil && request.Code == nil && request.Description == nil && request.Sort == nil && request.Status == nil && request.ScopeLevel == nil {
+			return NewError(CodeValidationInvalid, nil)
+		}
+		current := role
+		if request.Name != nil {
+			if strings.TrimSpace(*request.Name) == "" {
 				return NewError(CodeValidationInvalid, nil)
 			}
-			current := role
-			if request.Name != nil {
-				if strings.TrimSpace(*request.Name) == "" {
-					return NewError(CodeValidationInvalid, nil)
-				}
-				exists, err := service.repository.RoleNameExists(tx, *request.Name, roleID)
-				if err != nil {
-					return wrapError(err)
-				}
-				if exists {
-					return NewError(CodeConflict, nil)
-				}
-				role.Name = *request.Name
+			exists, err := service.repository.RoleNameExists(tx, *request.Name, roleID)
+			if err != nil {
+				return wrapError(err)
 			}
-			if request.Code != nil {
-				if strings.TrimSpace(*request.Code) == "" {
-					return NewError(CodeValidationInvalid, nil)
-				}
-				exists, err := service.repository.RoleCodeExists(tx, *request.Code, roleID)
-				if err != nil {
-					return wrapError(err)
-				}
-				if exists {
-					return NewError(CodeConflict, nil)
-				}
-				role.Code = *request.Code
+			if exists {
+				return NewError(CodeConflict, nil)
 			}
-			if request.Description != nil {
-				role.Description = *request.Description
-			}
-			if request.Sort != nil {
-				role.Sort = *request.Sort
-			}
-			if request.Status != nil {
-				role.Status = *request.Status
-			}
-			if request.DataScope != "" {
-				role.DataScope, err = domain.ParseDataScope(request.DataScope)
-				if err != nil || role.DataScope == domain.DataScopeCustom {
-					return NewError(CodeValidationInvalid, err)
-				}
-			}
-			scopeChanged := false
-			if request.DataScope != "" {
-				organizationIDs, err := service.repository.CustomOrgIDs(tx, roleID)
-				if err != nil {
-					return wrapError(err)
-				}
-				scopeChanged = role.DataScope != current.DataScope || len(organizationIDs) != 0
-			}
-			if role == current && !scopeChanged {
-				return nil
-			}
-			if role != current {
-				if err := service.repository.UpdateRole(tx, role); err != nil {
-					return wrapError(err)
-				}
-			}
-			if scopeChanged {
-				if err := service.repository.ReplaceRoleDataScope(tx, roleID, role.DataScope, nil); err != nil {
-					return wrapError(err)
-				}
-			}
-			return service.incrementRoleUsers(tx, roleID)
+			role.Name = *request.Name
 		}
-		if request.DataScope != "" {
-			return service.organizations.WithLockedHierarchy(tx, operation)
+		if request.Code != nil {
+			if strings.TrimSpace(*request.Code) == "" {
+				return NewError(CodeValidationInvalid, nil)
+			}
+			exists, err := service.repository.RoleCodeExists(tx, *request.Code, roleID)
+			if err != nil {
+				return wrapError(err)
+			}
+			if exists {
+				return NewError(CodeConflict, nil)
+			}
+			role.Code = *request.Code
 		}
-		return operation(tx)
+		if request.Description != nil {
+			role.Description = *request.Description
+		}
+		if request.Sort != nil {
+			role.Sort = *request.Sort
+		}
+		if request.Status != nil {
+			role.Status = *request.Status
+		}
+		if request.ScopeLevel != nil {
+			if strings.TrimSpace(*request.ScopeLevel) == "" {
+				return NewError(CodeValidationInvalid, nil)
+			}
+			role.ScopeLevel, err = domain.ParseScopeLevel(*request.ScopeLevel)
+			if err != nil {
+				return NewError(CodeValidationInvalid, err)
+			}
+		}
+		if current.ScopeLevel == domain.ScopeLevelScoped && role.ScopeLevel == domain.ScopeLevelGlobal {
+			hasNonGlobal, err := service.repository.HasNonGlobalBinding(tx, roleID)
+			if err != nil {
+				return wrapError(err)
+			}
+			if hasNonGlobal {
+				return NewError(CodeConflict, nil)
+			}
+		}
+		if role == current {
+			return nil
+		}
+		if err := service.repository.UpdateRole(tx, role); err != nil {
+			return wrapError(err)
+		}
+		return service.incrementRoleUsers(tx, roleID)
 	})
 	if err != nil {
 		if _, ok := CodeOf(err); ok {
@@ -267,157 +404,217 @@ func (service *Service) DeleteRole(ctx context.Context, roleID uint) error {
 	})
 }
 
-func (service *Service) AssignUsersToRole(ctx context.Context, operatorID, roleID uint, userIDs []uint) error {
+func (service *Service) ListRoleBindings(ctx context.Context, operatorID, roleID uint) (RoleBindingsView, error) {
 	if operatorID == 0 {
-		return NewError(CodeInvalidUser, nil)
+		return RoleBindingsView{}, ErrInvalidUser
 	}
-	for _, userID := range userIDs {
-		if userID == 0 {
-			return NewError(CodeInvalidUser, nil)
-		}
+	if _, err := service.repository.FindRole(ctx, roleID); err != nil {
+		return RoleBindingsView{}, roleError(err)
 	}
-	targetIDs := uniqueIDs(userIDs)
-	return service.transactions.Run(ctx, func(tx context.Context) error {
-		oldIDs, err := service.repository.UserIDsByRole(tx, roleID)
+	userScope, err := service.ResolveUserScope(ctx, domain.Principal{UserID: operatorID}, PermRoleBindingsGet)
+	if err != nil {
+		return RoleBindingsView{}, err
+	}
+	orgScope, err := service.ResolveOrgScope(ctx, domain.Principal{UserID: operatorID}, PermRoleBindingsGet)
+	if err != nil {
+		return RoleBindingsView{}, err
+	}
+	raw, err := service.repository.RoleBindings(ctx, roleID)
+	if err != nil {
+		return RoleBindingsView{}, wrapError(err)
+	}
+	if len(raw) == 0 {
+		return RoleBindingsView{RoleID: roleID, Bindings: []RoleBindingItem{}}, nil
+	}
+	userSet := idSet(userScope.UserIDs)
+	orgSet := idSet(orgScope.OrganizationIDs)
+	hasUnmanaged := false
+	inScope := make([]domain.RoleBinding, 0, len(raw))
+	candidateUsers := make([]uint, 0, len(raw))
+	for _, binding := range raw {
+		_, userOK := userSet[binding.UserID]
+		if (!userScope.All && !userOK) || !bindingVisible(orgScope, orgSet, binding.ScopeType, binding.OrganizationID) {
+			hasUnmanaged = true
+			continue
+		}
+		inScope = append(inScope, binding)
+		candidateUsers = append(candidateUsers, binding.UserID)
+	}
+	liveUsers := map[uint]identitydomain.DirectoryUser{}
+	if len(candidateUsers) > 0 && service.users != nil {
+		users, err := service.users.ListUsersByIDs(ctx, uniqueIDs(candidateUsers))
 		if err != nil {
-			return NewError(CodeInternalError, err)
+			return RoleBindingsView{}, wrapError(err)
 		}
-		for _, userID := range oldIDs {
-			if userID == 0 {
-				return NewError(CodeInvalidUser, nil)
-			}
-		}
-		// A full replacement must also validate every user it will remove.
-		checkedIDs := uniqueIDs(append(oldIDs, targetIDs...))
-		identityIDs := uniqueIDs(append(checkedIDs, operatorID))
-		users, err := service.managedUsers.ManagementUsersByIDs(tx, identityIDs)
-		if err != nil {
-			return NewError(CodeInternalError, err)
-		}
-		existing := make(map[uint]ManagedUserFact, len(users))
 		for _, user := range users {
-			existing[user.ID] = user
+			liveUsers[user.ID] = user
 		}
-		for _, userID := range checkedIDs {
-			user, exists := existing[userID]
-			// Only actually removed old members may use deleted identity facts.
-			if !exists || (user.Deleted && containsID(targetIDs, userID)) {
-				return NewError(CodeInvalidUser, nil)
-			}
+	}
+	visible := make([]domain.RoleBinding, 0, len(inScope))
+	visibleOrgs := make([]uint, 0, len(inScope))
+	for _, binding := range inScope {
+		if _, alive := liveUsers[binding.UserID]; !alive {
+			hasUnmanaged = true
+			continue
 		}
-		roles, protected, _, err := service.lockUserRoleTargets(tx, identityIDs, []uint{roleID}, nil)
+		visible = append(visible, binding)
+		if binding.OrganizationID > 0 {
+			visibleOrgs = append(visibleOrgs, binding.OrganizationID)
+		}
+	}
+	orgNames := map[uint]string{}
+	if len(visibleOrgs) > 0 && service.organizations != nil {
+		orgNames, err = service.organizations.OrganizationNames(ctx, uniqueIDs(visibleOrgs))
 		if err != nil {
-			if err == ErrNotFound {
-				return roleError(err)
-			}
-			return err
+			return RoleBindingsView{}, wrapError(err)
 		}
-		if domain.IsProtectedRole(roles[roleID].Code) {
-			return NewError(CodeConflict, nil)
-		}
-		currentIDs, err := service.repository.UserIDsByRole(tx, roleID)
-		if err != nil {
-			return NewError(CodeInternalError, err)
-		}
-		if !sameIDs(currentIDs, oldIDs) {
-			return NewError(CodeConflict, nil)
-		}
-		scope, err := service.ResolveUserManageScope(tx, domain.Principal{UserID: operatorID})
-		if err != nil {
-			return err
-		}
-		for _, userID := range checkedIDs {
-			if userID == 0 || userID == operatorID || (!scope.All && !containsID(scope.UserIDs, userID)) {
-				return NewError(CodeInvalidUser, nil)
-			}
-		}
-		for _, userID := range checkedIDs {
-			if containsID(protected, userID) {
-				return NewError(CodeConflict, nil)
-			}
-		}
-		added, removed := membershipChanges(currentIDs, targetIDs)
-		if len(added) == 0 && len(removed) == 0 {
-			return nil
-		}
-		if err := service.repository.ApplyRoleUserChanges(tx, roleID, added, removed); err != nil {
-			return NewError(CodeInternalError, err)
-		}
-		return service.incrementUsers(tx, append(added, removed...))
-	})
+	}
+	items := make([]RoleBindingItem, 0, len(visible))
+	uniqueUsers := make(map[uint]struct{}, len(visible))
+	for _, binding := range visible {
+		user := liveUsers[binding.UserID]
+		uniqueUsers[binding.UserID] = struct{}{}
+		items = append(items, RoleBindingItem{
+			UserID:           binding.UserID,
+			Username:         user.Username,
+			Nickname:         user.Nickname,
+			UserStatus:       user.Status,
+			ScopeType:        string(binding.ScopeType),
+			OrganizationID:   binding.OrganizationID,
+			OrganizationName: orgNames[binding.OrganizationID],
+		})
+	}
+	return RoleBindingsView{
+		RoleID:               roleID,
+		BindingCount:         len(items),
+		UserCount:            len(uniqueUsers),
+		HasUnmanagedBindings: hasUnmanaged,
+		Bindings:             items,
+	}, nil
 }
-func (service *Service) SetUserRoles(ctx context.Context, operatorID, targetUserID uint, request UpdateUserRolesRequest) (int, error) {
+
+func (service *Service) SetUserRoleBindings(ctx context.Context, operatorID, targetUserID uint, request SetBindingsRequest) (int, error) {
 	if operatorID == 0 || targetUserID == 0 || operatorID == targetUserID {
 		return 0, NewError(CodeInvalidUser, nil)
 	}
-	if request.ExpectedAccessVersion < 1 {
+	if request.ExpectedAccessVersion < 1 || request.Bindings == nil {
 		return 0, NewError(CodeValidationInvalid, nil)
 	}
-	for _, roleID := range request.RoleIDs {
-		if roleID == 0 {
-			return 0, NewError(CodeValidationInvalid, nil)
-		}
+	targetBindings, targetRoleIDs, targetOrgIDs, err := normalizeBindings(targetUserID, request.Bindings)
+	if err != nil {
+		return 0, err
 	}
-	roleIDs := uniqueIDs(request.RoleIDs)
-
 	version := 0
-	err := service.transactions.Run(ctx, func(tx context.Context) error {
-		version = 0
-		current, err := service.versions.Ensure(tx, targetUserID)
-		if err != nil {
-			return NewError(CodeInternalError, err)
-		}
-		if current != request.ExpectedAccessVersion {
-			return NewError(CodeConflict, nil)
-		}
-		users, err := service.managedUsers.ManagementUsersByIDs(tx, uniqueIDs([]uint{operatorID, targetUserID}))
-		if err != nil {
-			return NewError(CodeInternalError, err)
-		}
-		found := false
-		for _, user := range users {
-			if user.ID == targetUserID && !user.Deleted {
-				found = true
+	err = service.transactions.Run(ctx, func(tx context.Context) error {
+		return service.organizations.WithLockedHierarchy(tx, func(tx context.Context) error {
+			version = 0
+			currentVersion, err := service.versions.Ensure(tx, targetUserID)
+			if err != nil {
+				return NewError(CodeInternalError, err)
 			}
-		}
-		if !found {
-			return NewError(CodeInvalidUser, nil)
-		}
-		roles, protected, currentRoles, err := service.lockUserRoleTargets(tx, []uint{operatorID, targetUserID}, roleIDs, nil)
-		if err != nil {
-			if err == ErrNotFound {
-				return NewError(CodeValidationInvalid, err)
-			}
-			return err
-		}
-		for _, roleID := range roleIDs {
-			if domain.IsProtectedRole(roles[roleID].Code) {
+			if currentVersion != request.ExpectedAccessVersion {
 				return NewError(CodeConflict, nil)
 			}
-		}
-		scope, err := service.ResolveUserManageScope(tx, domain.Principal{UserID: operatorID})
-		if err != nil {
-			return err
-		}
-		if !scope.All && !containsID(scope.UserIDs, targetUserID) {
-			return NewError(CodeInvalidUser, nil)
-		}
-		if containsID(protected, targetUserID) {
-			return NewError(CodeConflict, nil)
-		}
-		added, removed := membershipChanges(currentRoles[targetUserID], roleIDs)
-		if len(added) == 0 && len(removed) == 0 {
-			version = current
+			users, err := service.managedUsers.ManagementUsersByIDs(tx, uniqueIDs([]uint{operatorID, targetUserID}))
+			if err != nil {
+				return NewError(CodeInternalError, err)
+			}
+			found := false
+			for _, user := range users {
+				if user.ID == targetUserID && !user.Deleted {
+					found = true
+				}
+			}
+			if !found {
+				return NewError(CodeInvalidUser, nil)
+			}
+			roles, protected, bindingsByUser, err := service.lockUserBindingTargets(tx, []uint{operatorID, targetUserID}, targetRoleIDs, nil)
+			if err != nil {
+				if errors.Is(err, ErrNotFound) {
+					return NewError(CodeValidationInvalid, err)
+				}
+				return err
+			}
+			for _, binding := range targetBindings {
+				role := roles[binding.RoleID]
+				if domain.IsProtectedRole(role.Code) {
+					return NewError(CodeConflict, nil)
+				}
+				if !domain.ValidBinding(role.ScopeLevel, binding.ScopeType, binding.OrganizationID) {
+					return NewError(CodeValidationInvalid, nil)
+				}
+			}
+			if len(targetOrgIDs) > 0 {
+				existingOrgs, err := service.organizations.ExistingOrganizationIDs(tx, targetOrgIDs)
+				if err != nil {
+					return NewError(CodeInternalError, err)
+				}
+				if !sameIDs(existingOrgs, targetOrgIDs) {
+					return NewError(CodeValidationInvalid, nil)
+				}
+			}
+			lockedRoleIDs := make([]uint, 0, len(roles))
+			for roleID := range roles {
+				lockedRoleIDs = append(lockedRoleIDs, roleID)
+			}
+			permFacts, err := service.repository.RolePermissionFacts(tx, uniqueIDs(lockedRoleIDs))
+			if err != nil {
+				return NewError(CodeInternalError, err)
+			}
+			rolePerms := groupRolePerms(permFacts)
+			opActive := make([]ActiveBinding, 0, len(bindingsByUser[operatorID]))
+			for _, binding := range bindingsByUser[operatorID] {
+				if role, ok := roles[binding.RoleID]; ok && role.Status == 1 {
+					opActive = append(opActive, ActiveBinding{Binding: binding, Role: role})
+				}
+			}
+			opCtx, err := service.buildGrantCtx(tx, opActive, rolePerms)
+			if err != nil {
+				return err
+			}
+			if !opCtx.isAdmin {
+				if !opCtx.putScope.hasAny {
+					return NewError(CodePermissionDenied, nil)
+				}
+				if !opCtx.putScope.all {
+					inScope, err := service.userInOrgSet(tx, targetUserID, opCtx.putScope.orgSet, true)
+					if err != nil {
+						return err
+					}
+					if !inScope {
+						return NewError(CodePermissionDenied, nil)
+					}
+				}
+			}
+			if containsID(protected, targetUserID) {
+				return NewError(CodeConflict, nil)
+			}
+			for _, binding := range targetBindings {
+				if !canManageBinding(opCtx, roles[binding.RoleID], binding) {
+					return NewError(CodePermissionDenied, nil)
+				}
+			}
+			currentTarget := bindingsByUser[targetUserID]
+			manageableCurrent := make([]domain.RoleBinding, 0, len(currentTarget))
+			for _, existing := range currentTarget {
+				if role, exists := roles[existing.RoleID]; exists && canManageBinding(opCtx, role, existing) {
+					manageableCurrent = append(manageableCurrent, existing)
+				}
+			}
+			added, removed := bindingChanges(manageableCurrent, targetBindings)
+			if len(added) == 0 && len(removed) == 0 {
+				version = currentVersion
+				return nil
+			}
+			if err := service.repository.ApplyBindingChanges(tx, targetUserID, added, removed); err != nil {
+				return NewError(CodeInternalError, err)
+			}
+			version, err = service.versions.EnsureAndIncrement(tx, targetUserID)
+			if err != nil {
+				return NewError(CodeInternalError, err)
+			}
 			return nil
-		}
-		if err := service.repository.ApplyUserRoleChanges(tx, targetUserID, added, removed); err != nil {
-			return NewError(CodeInternalError, err)
-		}
-		version, err = service.versions.EnsureAndIncrement(tx, targetUserID)
-		if err != nil {
-			return NewError(CodeInternalError, err)
-		}
-		return nil
+		})
 	})
 	if err != nil {
 		if _, ok := CodeOf(err); ok {
@@ -428,36 +625,28 @@ func (service *Service) SetUserRoles(ctx context.Context, operatorID, targetUser
 	return version, nil
 }
 
-// lockUserRoleTargets gathers before locking, then rejects changed dependencies
+// lockUserBindingTargets gathers before locking, then rejects changed bindings
 // rather than acquiring a newly discovered lower-ID role out of order.
-func (service *Service) lockUserRoleTargets(ctx context.Context, userIDs, targetIDs, inspectionIDs []uint) (map[uint]domain.Role, []uint, map[uint][]uint, error) {
+func (service *Service) lockUserBindingTargets(ctx context.Context, userIDs, targetRoleIDs, extraRoleIDs []uint) (map[uint]domain.Role, []uint, map[uint][]domain.RoleBinding, error) {
 	userIDs = uniqueIDs(userIDs)
-	references := make(map[uint][]uint, len(userIDs))
-	roleIDs := append(append([]uint{}, targetIDs...), inspectionIDs...)
-	for _, userID := range userIDs {
-		ids, err := service.repository.RoleIDsByUser(ctx, userID)
-		if err != nil {
-			return nil, nil, nil, NewError(CodeInternalError, err)
-		}
-		references[userID] = ids
-		roleIDs = append(roleIDs, ids...)
+	rawBindings, err := service.repository.RawUserBindings(ctx, userIDs)
+	if err != nil {
+		return nil, nil, nil, NewError(CodeInternalError, err)
 	}
-	referencedRoles := make(map[uint]bool)
-	for _, ids := range references {
-		for _, roleID := range ids {
-			referencedRoles[roleID] = true
-		}
+	roleIDs := append(append([]uint{}, targetRoleIDs...), extraRoleIDs...)
+	referencedRoles := make(map[uint]bool, len(rawBindings))
+	for _, binding := range rawBindings {
+		referencedRoles[binding.RoleID] = true
+		roleIDs = append(roleIDs, binding.RoleID)
 	}
 	roles := make(map[uint]domain.Role, len(roleIDs))
 	for _, roleID := range uniqueIDs(roleIDs) {
 		role, err := service.repository.LockRole(ctx, roleID)
 		if err != nil {
-			if errors.Is(err, ErrNotFound) && containsID(targetIDs, roleID) {
+			if errors.Is(err, ErrNotFound) && containsID(targetRoleIDs, roleID) {
 				return nil, nil, nil, ErrNotFound
 			}
-			// Historical references to absent/deleted roles do not become live
-			// custom scopes. Missing current user-role dependencies still conflict.
-			if errors.Is(err, ErrNotFound) && !referencedRoles[roleID] && containsID(inspectionIDs, roleID) {
+			if errors.Is(err, ErrNotFound) && !referencedRoles[roleID] && containsID(extraRoleIDs, roleID) {
 				continue
 			}
 			if errors.Is(err, ErrNotFound) {
@@ -467,98 +656,28 @@ func (service *Service) lockUserRoleTargets(ctx context.Context, userIDs, target
 		}
 		roles[roleID] = role
 	}
-	var protected []uint
+	lockedBindings, err := service.repository.LockUserBindings(ctx, userIDs)
+	if err != nil {
+		return nil, nil, nil, NewError(CodeInternalError, err)
+	}
+	if !slices.Equal(rawBindings, lockedBindings) {
+		return nil, nil, nil, NewError(CodeConflict, nil)
+	}
+	byUser := make(map[uint][]domain.RoleBinding, len(userIDs))
+	protectedSet := make(map[uint]struct{})
+	for _, binding := range lockedBindings {
+		byUser[binding.UserID] = append(byUser[binding.UserID], binding)
+		if role, ok := roles[binding.RoleID]; ok && domain.IsProtectedRole(role.Code) {
+			protectedSet[binding.UserID] = struct{}{}
+		}
+	}
+	protected := make([]uint, 0, len(protectedSet))
 	for _, userID := range userIDs {
-		current, err := service.repository.RoleIDsByUser(ctx, userID)
-		if err != nil {
-			return nil, nil, nil, NewError(CodeInternalError, err)
-		}
-		if !sameIDs(current, references[userID]) {
-			return nil, nil, nil, NewError(CodeConflict, nil)
-		}
-		for _, roleID := range current {
-			if domain.IsProtectedRole(roles[roleID].Code) {
-				protected = append(protected, userID)
-				break
-			}
+		if _, ok := protectedSet[userID]; ok {
+			protected = append(protected, userID)
 		}
 	}
-	return roles, protected, references, nil
-}
-
-func (service *Service) RoleUsers(ctx context.Context, roleID uint) ([]identitydomain.DirectoryUser, error) {
-	if _, err := service.repository.FindRole(ctx, roleID); err != nil {
-		return nil, NewError(CodeNotFound, err)
-	}
-	ids, err := service.repository.UserIDsByRole(ctx, roleID)
-	if err != nil {
-		return nil, wrapError(err)
-	}
-	users, err := service.users.ListUsersByIDs(ctx, ids)
-	if err != nil {
-		return nil, wrapError(err)
-	}
-	if users == nil {
-		return []identitydomain.DirectoryUser{}, nil
-	}
-	return users, nil
-}
-
-func (service *Service) AssignRoleDataScope(ctx context.Context, roleID uint, scopeValue string, organizationIDs []uint) error {
-	scope, err := domain.ParseDataScope(scopeValue)
-	if err != nil {
-		return NewError(CodeValidationInvalid, err)
-	}
-	if scope != domain.DataScopeCustom && len(organizationIDs) != 0 {
-		return NewError(CodeValidationInvalid, nil)
-	}
-	for _, organizationID := range organizationIDs {
-		if organizationID == 0 {
-			return NewError(CodeValidationInvalid, nil)
-		}
-	}
-	organizationIDs = uniqueIDs(organizationIDs)
-	if scope == domain.DataScopeCustom && len(organizationIDs) == 0 {
-		return NewError(CodeValidationInvalid, nil)
-	}
-	return service.transactions.Run(ctx, func(tx context.Context) error {
-		return service.organizations.WithLockedHierarchy(tx, func(tx context.Context) error {
-			role, err := service.repository.LockRole(tx, roleID)
-			if err != nil {
-				return roleError(err)
-			}
-			if domain.IsProtectedRole(role.Code) {
-				return NewError(CodeConflict, nil)
-			}
-			if scope == domain.DataScopeCustom {
-				existing, err := service.organizations.ExistingOrganizationIDs(tx, organizationIDs)
-				if err != nil {
-					return NewError(CodeInternalError, err)
-				}
-				if !sameIDs(existing, organizationIDs) {
-					return NewError(CodeValidationInvalid, nil)
-				}
-			}
-			currentIDs, err := service.repository.CustomOrgIDs(tx, roleID)
-			if err != nil {
-				return err
-			}
-			if role.DataScope == scope && slices.Equal(currentIDs, organizationIDs) {
-				return nil
-			}
-			if err := service.repository.ReplaceRoleDataScope(tx, roleID, scope, organizationIDs); err != nil {
-				return err
-			}
-			return service.incrementRoleUsers(tx, roleID)
-		})
-	})
-}
-
-func (service *Service) RoleDataScope(ctx context.Context, roleID uint) (domain.RoleDataScope, error) {
-	if _, err := service.repository.FindRole(ctx, roleID); err != nil {
-		return domain.RoleDataScope{}, NewError(CodeNotFound, err)
-	}
-	return service.repository.RoleDataScope(ctx, roleID)
+	return roles, protected, byUser, nil
 }
 
 type CreatePermissionRequest struct {
@@ -727,7 +846,7 @@ func (service *Service) Snapshot(ctx context.Context, principal domain.Principal
 	if principal.UserID == 0 {
 		return domain.AccessSnapshot{}, ErrInvalidUser
 	}
-	roles, err := service.repository.RolesForUser(ctx, principal.UserID)
+	bindings, err := service.repository.BindingsForUser(ctx, principal.UserID)
 	if err != nil {
 		return domain.AccessSnapshot{}, wrapError(err)
 	}
@@ -739,42 +858,56 @@ func (service *Service) Snapshot(ctx context.Context, principal domain.Principal
 	if err != nil {
 		return domain.AccessSnapshot{}, wrapError(err)
 	}
-	roleCodes := make([]string, len(roles))
-	for index := range roles {
-		roleCodes[index] = roles[index].Code
+	roleCodes := make([]string, 0, len(bindings))
+	seen := make(map[string]struct{}, len(bindings))
+	isAdmin := false
+	for _, active := range bindings {
+		if domain.IsGlobalAdmin(active.Role.Code, active.Binding.ScopeType, active.Binding.OrganizationID) {
+			isAdmin = true
+		}
+		if _, exists := seen[active.Role.Code]; exists {
+			continue
+		}
+		seen[active.Role.Code] = struct{}{}
+		roleCodes = append(roleCodes, active.Role.Code)
 	}
-	return domain.AccessSnapshot{Principal: principal, Roles: roleCodes, Permissions: permissions, Version: version}, nil
+	return domain.AccessSnapshot{Principal: principal, Roles: roleCodes, Permissions: permissions, Version: version, Admin: isAdmin}, nil
 }
 
-func (service *Service) ResolveUserScope(ctx context.Context, principal domain.Principal) (domain.UserScope, error) {
-	return service.resolveUserScope(ctx, principal, false)
+func (service *Service) ResolveUserScope(ctx context.Context, principal domain.Principal, permCode string) (domain.UserScope, error) {
+	return service.resolveUserScope(ctx, principal, permCode, false)
 }
 
 // ResolveUserManageScope uses current locked facts only for a management
 // mutation. Ordinary snapshot readers retain their repeatable-read semantics.
 // The caller already holds its gathered user/role targets in the same transaction.
-func (service *Service) ResolveUserManageScope(ctx context.Context, principal domain.Principal) (domain.UserScope, error) {
+func (service *Service) ResolveUserManageScope(ctx context.Context, principal domain.Principal, permCode string) (domain.UserScope, error) {
 	var scope domain.UserScope
 	err := service.organizations.WithLockedHierarchy(ctx, func(tx context.Context) error {
 		var err error
-		scope, err = service.resolveUserScope(tx, principal, true)
+		scope, err = service.resolveUserScope(tx, principal, permCode, true)
 		return err
 	})
 	return scope, err
 }
 
-func (service *Service) resolveUserScope(ctx context.Context, principal domain.Principal, current bool) (domain.UserScope, error) {
-	organizationScope, err := service.resolveOrganizationScope(ctx, principal, current)
+func (service *Service) resolveUserScope(ctx context.Context, principal domain.Principal, permCode string, current bool) (domain.UserScope, error) {
+	all, orgIDs, hasSelf, matched, err := service.resolveOrgAndMatch(ctx, principal.UserID, permCode, current)
 	if err != nil {
-		return domain.UserScope{}, wrapError(err)
+		return domain.UserScope{}, err
 	}
-	if organizationScope.All {
+	if all {
 		return domain.AllUsersScope(), nil
 	}
-	userIDs := []uint{principal.UserID}
-	for _, organizationID := range organizationScope.OrganizationIDs {
+	if !matched {
+		return domain.UserScope{}, nil
+	}
+	userIDs := make([]uint, 0, len(orgIDs)+1)
+	if hasSelf || len(orgIDs) > 0 {
+		userIDs = append(userIDs, principal.UserID)
+	}
+	for _, organizationID := range orgIDs {
 		var ids []uint
-		var err error
 		if current {
 			ids, err = service.organizations.CurrentMemberUserIDs(ctx, organizationID)
 		} else {
@@ -788,111 +921,117 @@ func (service *Service) resolveUserScope(ctx context.Context, principal domain.P
 	return domain.UserScopeForIDs(userIDs), nil
 }
 
-func (service *Service) ResolveOrganizationScope(ctx context.Context, principal domain.Principal) (domain.OrganizationScope, error) {
-	return service.resolveOrganizationScope(ctx, principal, false)
+func (service *Service) ResolveOrgScope(ctx context.Context, principal domain.Principal, permCode string) (domain.OrganizationScope, error) {
+	return service.resolveOrgScope(ctx, principal, permCode, false)
 }
 
 // ResolveOrgManageScope is used after the caller's hierarchy and
 // current management dependencies have been locked, never by runtime snapshots.
-func (service *Service) ResolveOrgManageScope(ctx context.Context, principal domain.Principal) (domain.OrganizationScope, error) {
-	return service.resolveOrganizationScope(ctx, principal, true)
+func (service *Service) ResolveOrgManageScope(ctx context.Context, principal domain.Principal, permCode string) (domain.OrganizationScope, error) {
+	return service.resolveOrgScope(ctx, principal, permCode, true)
 }
 
-func (service *Service) resolveOrganizationScope(ctx context.Context, principal domain.Principal, current bool) (domain.OrganizationScope, error) {
-	if principal.UserID == 0 {
-		return domain.OrganizationScope{}, ErrInvalidUser
-	}
-	all, ids, err := service.scopeOrganizations(ctx, principal.UserID, current)
+func (service *Service) resolveOrgScope(ctx context.Context, principal domain.Principal, permCode string, current bool) (domain.OrganizationScope, error) {
+	all, orgIDs, _, _, err := service.resolveOrgAndMatch(ctx, principal.UserID, permCode, current)
 	if err != nil {
-		return domain.OrganizationScope{}, wrapError(err)
+		return domain.OrganizationScope{}, err
 	}
 	if all {
 		return domain.AllOrganizationsScope(), nil
 	}
-	return domain.OrganizationScopeForIDs(ids), nil
+	return domain.OrganizationScopeForIDs(orgIDs), nil
 }
 
-func (service *Service) VisibleUserIDs(ctx context.Context, operatorID uint) ([]uint, bool, error) {
-	scope, err := service.ResolveUserScope(ctx, domain.Principal{UserID: operatorID})
-	return scope.UserIDs, scope.All, err
-}
-
-func (service *Service) VisibleOrganizationIDs(ctx context.Context, operatorID uint) ([]uint, bool, error) {
-	scope, err := service.ResolveOrganizationScope(ctx, domain.Principal{UserID: operatorID})
-	return scope.OrganizationIDs, scope.All, err
-}
-
-func (service *Service) scopeOrganizations(ctx context.Context, operatorID uint, current bool) (bool, []uint, error) {
-	var roles []domain.Role
+func (service *Service) resolveOrgAndMatch(ctx context.Context, operatorID uint, permCode string, current bool) (bool, []uint, bool, bool, error) {
+	permCode = strings.TrimSpace(permCode)
+	if permCode == "" {
+		return false, nil, false, false, NewError(CodeValidationInvalid, nil)
+	}
+	if operatorID == 0 {
+		return false, nil, false, false, ErrInvalidUser
+	}
+	var bindings []ActiveBinding
 	var err error
 	if current {
-		roles, err = service.repository.CurrentRolesForUser(ctx, operatorID)
+		if _, _, _, err = service.lockUserBindingTargets(ctx, []uint{operatorID}, nil, nil); err != nil {
+			return false, nil, false, false, err
+		}
+		bindings, err = service.repository.CurrentBindingsForUser(ctx, operatorID)
 	} else {
-		roles, err = service.repository.RolesForUser(ctx, operatorID)
+		bindings, err = service.repository.BindingsForUser(ctx, operatorID)
 	}
 	if err != nil {
-		return false, nil, NewError(CodeInternalError, err)
+		return false, nil, false, false, NewError(CodeInternalError, err)
 	}
-	organizationIDs := make([]uint, 0)
-	for _, role := range roles {
-		if domain.IsProtectedRole(role.Code) || role.DataScope == domain.DataScopeAll {
-			return true, nil, nil
-		}
-		switch role.DataScope {
-		case domain.DataScopeSelf:
-		case domain.DataScopeOrg, domain.DataScopeOrgAndChildren:
-			var ids []uint
-			var err error
-			if current {
-				ids, err = service.organizations.MemberOrgIDs(ctx, operatorID)
-			} else {
-				ids, err = service.organizations.MemberOrganizationIDs(ctx, operatorID)
-			}
-			if err != nil {
-				return false, nil, wrapError(err)
-			}
-			if role.DataScope == domain.DataScopeOrgAndChildren {
-				ids, err = service.organizations.DescendantIDs(ctx, ids)
-				if err != nil {
-					return false, nil, wrapError(err)
-				}
-			}
-			organizationIDs = append(organizationIDs, ids...)
-		case domain.DataScopeCustom:
-			var ids []uint
-			var err error
-			if current {
-				ids, err = service.repository.CustomOrgIDs(ctx, role.ID)
-			} else {
-				ids, err = service.repository.CustomOrganizationIDs(ctx, role.ID)
-			}
-			if err != nil {
-				return false, nil, wrapError(err)
-			}
-			organizationIDs = append(organizationIDs, ids...)
+	for _, active := range bindings {
+		if domain.IsGlobalAdmin(active.Role.Code, active.Binding.ScopeType, active.Binding.OrganizationID) {
+			return true, nil, false, true, nil
 		}
 	}
-	return false, uniqueIDs(organizationIDs), nil
+	if len(bindings) == 0 {
+		return false, []uint{}, false, false, nil
+	}
+	roleIDs := make([]uint, 0, len(bindings))
+	for _, active := range bindings {
+		roleIDs = append(roleIDs, active.Role.ID)
+	}
+	permFacts, err := service.repository.RolePermissionFacts(ctx, uniqueIDs(roleIDs))
+	if err != nil {
+		return false, nil, false, false, NewError(CodeInternalError, err)
+	}
+	roleHasPerm := make(map[uint]bool, len(roleIDs))
+	for _, fact := range permFacts {
+		if fact.Code == permCode {
+			roleHasPerm[fact.RoleID] = true
+		}
+	}
+	directOrgIDs := make([]uint, 0)
+	treeRoots := make([]uint, 0)
+	hasSelf := false
+	matched := false
+	for _, active := range bindings {
+		if !roleHasPerm[active.Role.ID] {
+			continue
+		}
+		matched = true
+		switch active.Binding.ScopeType {
+		case domain.BindingGlobal:
+			return true, nil, false, true, nil
+		case domain.BindingSelf:
+			hasSelf = true
+		case domain.BindingOrg:
+			if active.Binding.OrganizationID > 0 {
+				directOrgIDs = append(directOrgIDs, active.Binding.OrganizationID)
+			}
+		case domain.BindingOrgTree:
+			if active.Binding.OrganizationID > 0 {
+				treeRoots = append(treeRoots, active.Binding.OrganizationID)
+			}
+		}
+	}
+	if !matched {
+		return false, []uint{}, false, false, nil
+	}
+	if len(treeRoots) > 0 {
+		descendants, err := service.organizations.DescendantIDs(ctx, uniqueIDs(treeRoots))
+		if err != nil {
+			return false, nil, false, false, wrapError(err)
+		}
+		directOrgIDs = append(directOrgIDs, descendants...)
+	}
+	return false, uniqueIDs(directOrgIDs), hasSelf, true, nil
 }
 
-// DependentUserIDs reads individual role dependencies, not merged scope:
-// an all/admin role must not hide another role's org_and_children dependency.
-// The caller holds Organization's hierarchy barrier and keeps this context's
-// transaction open through the hierarchy write and access-version increments.
+// DependentUserIDs reads individual org_tree bindings referencing changed roots,
+// decoupled from user_organizations. The caller holds Organization's hierarchy
+// barrier and keeps this transaction open through the hierarchy write and
+// access-version increments.
 func (service *Service) DependentUserIDs(ctx context.Context, changedRootIDs []uint) ([]uint, error) {
 	roots := uniqueIDs(changedRootIDs)
 	if len(roots) == 0 {
 		return []uint{}, nil
 	}
-	userIDs, err := service.organizations.CurrentMembersByOrgs(ctx, roots)
-	if err != nil {
-		return nil, wrapError(err)
-	}
-	userIDs = uniqueIDs(userIDs)
-	if len(userIDs) == 0 {
-		return []uint{}, nil
-	}
-	references, err := service.repository.UserRoleRefs(ctx, userIDs)
+	references, err := service.repository.OrgTreeRefBindings(ctx, roots, false)
 	if err != nil {
 		return nil, wrapError(err)
 	}
@@ -901,33 +1040,27 @@ func (service *Service) DependentUserIDs(ctx context.Context, changedRootIDs []u
 		roleIDs = append(roleIDs, reference.RoleID)
 	}
 	roleIDs = uniqueIDs(roleIDs)
-	if len(roleIDs) == 0 {
-		return []uint{}, nil
+	eligible := make(map[uint]bool, len(roleIDs))
+	if len(roleIDs) > 0 {
+		roles, err := service.repository.LockRoles(ctx, roleIDs)
+		if err != nil {
+			return nil, wrapError(err)
+		}
+		for _, role := range roles {
+			eligible[role.ID] = role.Status == 1 && !domain.IsProtectedRole(role.Code)
+		}
 	}
-	// Do not filter disabled/scope metadata before locking: an enable or scope
-	// writer may have won while this operation waited for the role barrier.
-	roles, err := service.repository.LockRoles(ctx, roleIDs)
+	current, err := service.repository.OrgTreeRefBindings(ctx, roots, true)
 	if err != nil {
 		return nil, wrapError(err)
 	}
-	eligible := make(map[uint]bool, len(roles))
-	for _, role := range roles {
-		eligible[role.ID] = role.Status == 1 && role.DataScope == domain.DataScopeOrgAndChildren && !domain.IsProtectedRole(role.Code)
-	}
-	current, err := service.repository.UserRoleRefs(ctx, userIDs)
-	if err != nil {
-		return nil, wrapError(err)
-	}
-	// Deleted-role winners (and historical orphan references) cannot contribute
-	// a dependency. Other reference changes conflict rather than acquiring newly
-	// discovered role locks outside the established ascending order.
-	liveReferences := references[:0]
+	liveReferences := make([]domain.RoleBinding, 0, len(references))
 	for _, reference := range references {
 		if _, exists := eligible[reference.RoleID]; exists {
 			liveReferences = append(liveReferences, reference)
 		}
 	}
-	liveCurrent := current[:0]
+	liveCurrent := make([]domain.RoleBinding, 0, len(current))
 	for _, reference := range current {
 		if _, gathered := slices.BinarySearch(roleIDs, reference.RoleID); !gathered {
 			return nil, NewError(CodeConflict, nil)
@@ -939,18 +1072,18 @@ func (service *Service) DependentUserIDs(ctx context.Context, changedRootIDs []u
 	if !slices.Equal(liveReferences, liveCurrent) {
 		return nil, NewError(CodeConflict, nil)
 	}
-	dependents := []uint{}
+	dependents := make([]uint, 0, len(liveCurrent))
 	for _, reference := range liveCurrent {
-		if eligible[reference.RoleID] && (len(dependents) == 0 || dependents[len(dependents)-1] != reference.UserID) {
+		if eligible[reference.RoleID] {
 			dependents = append(dependents, reference.UserID)
 		}
 	}
-	return dependents, nil
+	return uniqueIDs(dependents), nil
 }
 
-// ProtectedUserIDs locks only actual user-role dependencies, not an unmatched
-// administrator row from a joined policy query. Callers include the operator
-// before reading its scope so all role targets are gathered in one ID order.
+// ProtectedUserIDs locks only actual user-role binding dependencies, not an
+// unmatched administrator row. Callers include the operator before reading its
+// scope so all role targets are gathered in one ascending ID order.
 func (service *Service) ProtectedUserIDs(ctx context.Context, userIDs []uint) ([]uint, error) {
 	userIDs = uniqueIDs(userIDs)
 	if len(userIDs) == 0 {
@@ -959,16 +1092,12 @@ func (service *Service) ProtectedUserIDs(ctx context.Context, userIDs []uint) ([
 	if _, err := service.managedUsers.ManagementUsersByIDs(ctx, userIDs); err != nil {
 		return nil, wrapError(err)
 	}
-	_, protected, _, err := service.lockUserRoleTargets(ctx, userIDs, nil, nil)
+	_, protected, _, err := service.lockUserBindingTargets(ctx, userIDs, nil, nil)
 	return protected, err
 }
 
-func (service *Service) HasCustomOrgRefs(ctx context.Context, organizationID uint) (bool, error) {
-	return service.lockOrgRefs(ctx, organizationID, nil)
-}
-
-// LockOrgRefs gathers the operator, current members and raw
-// custom-reference roles before any policy scope read acquires role locks.
+// LockOrgRefs gathers the operator, current members and raw org/org_tree
+// binding roles before any policy scope read acquires role locks.
 // The caller already holds Organization's hierarchy barrier.
 func (service *Service) LockOrgRefs(ctx context.Context, operatorID, organizationID uint, memberIDs []uint) (bool, error) {
 	userIDs := uniqueIDs(append(append([]uint{}, memberIDs...), operatorID))
@@ -979,24 +1108,27 @@ func (service *Service) LockOrgRefs(ctx context.Context, operatorID, organizatio
 }
 
 func (service *Service) lockOrgRefs(ctx context.Context, organizationID uint, userIDs []uint) (bool, error) {
-	references, err := service.repository.OrgRefRoleIDs(ctx, organizationID)
+	references, err := service.repository.OrgRefBindings(ctx, organizationID, false)
 	if err != nil {
 		return false, wrapError(err)
 	}
-	roles, _, _, err := service.lockUserRoleTargets(ctx, userIDs, nil, references)
+	refRoleIDs := make([]uint, 0, len(references))
+	for _, binding := range references {
+		refRoleIDs = append(refRoleIDs, binding.RoleID)
+	}
+	roles, _, _, err := service.lockUserBindingTargets(ctx, userIDs, nil, uniqueIDs(refRoleIDs))
 	if err != nil {
 		return false, err
 	}
-	current, err := service.repository.OrgRefRoleIDs(ctx, organizationID)
+	current, err := service.repository.OrgRefBindings(ctx, organizationID, true)
 	if err != nil {
 		return false, wrapError(err)
 	}
-	if !sameIDs(references, current) {
+	if !slices.Equal(references, current) {
 		return false, NewError(CodeConflict, nil)
 	}
-	for _, roleID := range current {
-		role, exists := roles[roleID]
-		if exists && !domain.IsProtectedRole(role.Code) && role.DataScope == domain.DataScopeCustom {
+	for _, binding := range current {
+		if _, exists := roles[binding.RoleID]; exists {
 			return true, nil
 		}
 	}
@@ -1213,16 +1345,267 @@ func sameIDs(left, right []uint) bool {
 	return true
 }
 
-// membershipChanges compares the sorted, unique IDs returned by relationship
-// reads with a normalized target. Retained relationships are never rewritten.
-func membershipChanges(current, target []uint) (added, removed []uint) {
+type permScopeCap struct {
+	all        bool
+	hasAny     bool
+	orgSet     map[uint]struct{}
+	treeOrgSet map[uint]struct{}
+}
+
+type operatorGrantCtx struct {
+	isAdmin    bool
+	putScope   permScopeCap
+	permScopes map[string]permScopeCap
+	rolePerms  map[uint][]string
+}
+
+func (service *Service) buildGrantCtx(ctx context.Context, opBindings []ActiveBinding, rolePerms map[uint][]string) (operatorGrantCtx, error) {
+	grantCtx := operatorGrantCtx{
+		permScopes: make(map[string]permScopeCap),
+		rolePerms:  rolePerms,
+	}
+	for _, active := range opBindings {
+		if domain.IsGlobalAdmin(active.Role.Code, active.Binding.ScopeType, active.Binding.OrganizationID) {
+			grantCtx.isAdmin = true
+			return grantCtx, nil
+		}
+	}
+	treeCache := make(map[uint][]uint)
+	for _, active := range opBindings {
+		if active.Binding.ScopeType != domain.BindingOrgTree || active.Binding.OrganizationID == 0 {
+			continue
+		}
+		if _, cached := treeCache[active.Binding.OrganizationID]; cached {
+			continue
+		}
+		descendants, err := service.organizations.DescendantIDs(ctx, []uint{active.Binding.OrganizationID})
+		if err != nil {
+			return operatorGrantCtx{}, wrapError(err)
+		}
+		treeCache[active.Binding.OrganizationID] = descendants
+	}
+	for _, active := range opBindings {
+		perms := rolePerms[active.Role.ID]
+		for _, perm := range perms {
+			cap := grantCtx.permScopes[perm]
+			cap.hasAny = true
+			switch active.Binding.ScopeType {
+			case domain.BindingGlobal:
+				cap.all = true
+			case domain.BindingOrg:
+				if active.Binding.OrganizationID > 0 {
+					if cap.orgSet == nil {
+						cap.orgSet = make(map[uint]struct{})
+					}
+					cap.orgSet[active.Binding.OrganizationID] = struct{}{}
+				}
+			case domain.BindingOrgTree:
+				if active.Binding.OrganizationID > 0 {
+					if cap.orgSet == nil {
+						cap.orgSet = make(map[uint]struct{})
+					}
+					if cap.treeOrgSet == nil {
+						cap.treeOrgSet = make(map[uint]struct{})
+					}
+					for _, orgID := range treeCache[active.Binding.OrganizationID] {
+						cap.orgSet[orgID] = struct{}{}
+						cap.treeOrgSet[orgID] = struct{}{}
+					}
+				}
+			}
+			grantCtx.permScopes[perm] = cap
+		}
+	}
+	grantCtx.putScope = grantCtx.permScopes[PermUserRoleBindingsPut]
+	return grantCtx, nil
+}
+
+func canManageBinding(opCtx operatorGrantCtx, role domain.Role, binding domain.RoleBinding) bool {
+	if domain.IsProtectedRole(role.Code) {
+		return false
+	}
+	if opCtx.isAdmin {
+		return true
+	}
+	if !opCtx.putScope.hasAny {
+		return false
+	}
+	if !opCtx.putScope.all {
+		if role.ScopeLevel != domain.ScopeLevelScoped {
+			return false
+		}
+		switch binding.ScopeType {
+		case domain.BindingOrg:
+			if _, ok := opCtx.putScope.orgSet[binding.OrganizationID]; !ok {
+				return false
+			}
+		case domain.BindingOrgTree:
+			if _, ok := opCtx.putScope.treeOrgSet[binding.OrganizationID]; !ok {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return checkGrantCeiling(opCtx, role.ID, binding)
+}
+
+func checkGrantCeiling(opCtx operatorGrantCtx, roleID uint, binding domain.RoleBinding) bool {
+	for _, perm := range opCtx.rolePerms[roleID] {
+		cap, ok := opCtx.permScopes[perm]
+		if !ok || !cap.hasAny {
+			return false
+		}
+		switch binding.ScopeType {
+		case domain.BindingGlobal:
+			if !cap.all {
+				return false
+			}
+		case domain.BindingOrg:
+			if !cap.all {
+				if _, ok := cap.orgSet[binding.OrganizationID]; !ok {
+					return false
+				}
+			}
+		case domain.BindingOrgTree:
+			if !cap.all {
+				if _, ok := cap.treeOrgSet[binding.OrganizationID]; !ok {
+					return false
+				}
+			}
+		case domain.BindingSelf:
+			if !cap.hasAny {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (service *Service) userInOrgSet(ctx context.Context, userID uint, orgSet map[uint]struct{}, current bool) (bool, error) {
+	if len(orgSet) == 0 {
+		return false, nil
+	}
+	orgIDs := make([]uint, 0, len(orgSet))
+	for orgID := range orgSet {
+		orgIDs = append(orgIDs, orgID)
+	}
+	sort.Slice(orgIDs, func(i, j int) bool { return orgIDs[i] < orgIDs[j] })
+	for _, orgID := range orgIDs {
+		var ids []uint
+		var err error
+		if current {
+			ids, err = service.organizations.CurrentMemberUserIDs(ctx, orgID)
+		} else {
+			ids, err = service.organizations.MemberUserIDs(ctx, orgID)
+		}
+		if err != nil {
+			return false, NewError(CodeInternalError, err)
+		}
+		if containsID(ids, userID) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func bindingVisible(orgScope domain.OrganizationScope, orgSet map[uint]struct{}, scopeType domain.BindingScope, orgID uint) bool {
+	if orgScope.All {
+		return true
+	}
+	if scopeType != domain.BindingOrg && scopeType != domain.BindingOrgTree {
+		return false
+	}
+	_, ok := orgSet[orgID]
+	return ok
+}
+
+func groupRolePerms(facts []RolePermissionFact) map[uint][]string {
+	result := make(map[uint][]string)
+	for _, fact := range facts {
+		result[fact.RoleID] = append(result[fact.RoleID], fact.Code)
+	}
+	return result
+}
+
+func idSet(ids []uint) map[uint]struct{} {
+	result := make(map[uint]struct{}, len(ids))
+	for _, id := range ids {
+		result[id] = struct{}{}
+	}
+	return result
+}
+
+func normalizeBindings(userID uint, inputs []BindingInput) ([]domain.RoleBinding, []uint, []uint, error) {
+	bindings := make([]domain.RoleBinding, 0, len(inputs))
+	seen := make(map[domain.RoleBinding]struct{}, len(inputs))
+	roleIDs := make([]uint, 0, len(inputs))
+	orgIDs := make([]uint, 0, len(inputs))
+	for _, input := range inputs {
+		if input.RoleID == 0 {
+			return nil, nil, nil, NewError(CodeValidationInvalid, nil)
+		}
+		scopeType, err := domain.ParseBindingScope(input.ScopeType)
+		if err != nil {
+			return nil, nil, nil, NewError(CodeValidationInvalid, err)
+		}
+		if !domain.ValidBinding(domain.ScopeLevelScoped, scopeType, input.OrganizationID) {
+			return nil, nil, nil, NewError(CodeValidationInvalid, nil)
+		}
+		binding := domain.RoleBinding{
+			UserID:         userID,
+			RoleID:         input.RoleID,
+			ScopeType:      scopeType,
+			OrganizationID: input.OrganizationID,
+		}
+		if _, duplicate := seen[binding]; duplicate {
+			continue
+		}
+		seen[binding] = struct{}{}
+		bindings = append(bindings, binding)
+		roleIDs = append(roleIDs, binding.RoleID)
+		if binding.OrganizationID > 0 {
+			orgIDs = append(orgIDs, binding.OrganizationID)
+		}
+	}
+	sort.Slice(bindings, func(i, j int) bool { return compareBinding(bindings[i], bindings[j]) < 0 })
+	return bindings, uniqueIDs(roleIDs), uniqueIDs(orgIDs), nil
+}
+
+func compareBinding(left, right domain.RoleBinding) int {
+	if left.RoleID != right.RoleID {
+		if left.RoleID < right.RoleID {
+			return -1
+		}
+		return 1
+	}
+	if left.ScopeType != right.ScopeType {
+		if left.ScopeType < right.ScopeType {
+			return -1
+		}
+		return 1
+	}
+	if left.OrganizationID != right.OrganizationID {
+		if left.OrganizationID < right.OrganizationID {
+			return -1
+		}
+		return 1
+	}
+	return 0
+}
+
+// bindingChanges compares sorted, deduplicated manageable current bindings with
+// normalized target bindings. Unmanaged and retained rows are never rewritten.
+func bindingChanges(current, target []domain.RoleBinding) (added, removed []domain.RoleBinding) {
 	left, right := 0, 0
 	for left < len(current) && right < len(target) {
-		switch {
-		case current[left] < target[right]:
+		switch cmp := compareBinding(current[left], target[right]); {
+		case cmp < 0:
 			removed = append(removed, current[left])
 			left++
-		case target[right] < current[left]:
+		case cmp > 0:
 			added = append(added, target[right])
 			right++
 		default:

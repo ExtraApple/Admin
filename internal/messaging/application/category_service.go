@@ -51,7 +51,7 @@ func (service *Service) CreateCategory(ctx context.Context, request CategoryCrea
 	if err := service.requirePermission(ctx, request.ActorID, PermissionCategoryManage); err != nil {
 		return domain.MessageCategory{}, err
 	}
-	if err := service.requireManagedOrg(ctx, request.ActorID, request.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, request.ActorID, request.OrganizationID, PermissionCategoryManage); err != nil {
 		return domain.MessageCategory{}, err
 	}
 	return service.categories.CreateCategory(ctx, domain.MessageCategory{OrganizationID: request.OrganizationID, Code: request.Code, Name: request.Name, Sort: request.Sort, Enabled: request.Enabled})
@@ -71,7 +71,7 @@ func (service *Service) UpdateCategory(ctx context.Context, request CategoryUpda
 	if err != nil {
 		return domain.MessageCategory{}, err
 	}
-	if err := service.requireManagedOrg(ctx, request.ActorID, category.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, request.ActorID, category.OrganizationID, PermissionCategoryManage); err != nil {
 		return domain.MessageCategory{}, err
 	}
 	if request.Name != nil {
@@ -103,7 +103,7 @@ func (service *Service) DeleteCategory(ctx context.Context, request CategoryDele
 	if err != nil {
 		return err
 	}
-	if err := service.requireManagedOrg(ctx, request.ActorID, category.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, request.ActorID, category.OrganizationID, PermissionCategoryManage); err != nil {
 		return err
 	}
 	deleted, err := service.categories.DeleteCategoryIfUnused(ctx, request.CategoryID)
@@ -126,7 +126,7 @@ func (service *Service) ListCategories(ctx context.Context, request CategoryList
 	if request.Offset < 0 || request.Limit < 0 {
 		return nil, 0, ErrInboxRequestInvalid
 	}
-	organizationIDs, err := service.managedOrganizationIDs(ctx, request.ActorID)
+	organizationIDs, err := service.managedOrganizationIDs(ctx, request.ActorID, PermissionCategoryManage)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -183,11 +183,11 @@ func (service *Service) requirePermission(ctx context.Context, actorID uint, per
 	return nil
 }
 
-func (service *Service) requireManagedOrg(ctx context.Context, actorID, organizationID uint) error {
+func (service *Service) requireManagedOrg(ctx context.Context, actorID, organizationID uint, permCode string) error {
 	if organizationID == 0 {
 		return ErrOrganizationNotManaged
 	}
-	organizationIDs, err := service.managedOrganizationIDs(ctx, actorID)
+	organizationIDs, err := service.managedOrganizationIDs(ctx, actorID, permCode)
 	if err != nil {
 		return err
 	}
@@ -199,11 +199,11 @@ func (service *Service) requireManagedOrg(ctx context.Context, actorID, organiza
 	return ErrOrganizationNotManaged
 }
 
-func (service *Service) managedScope(ctx context.Context, actorID uint) (bool, []uint, error) {
+func (service *Service) managedScope(ctx context.Context, actorID uint, permCode string) (bool, []uint, error) {
 	if service == nil || service.authorization == nil || service.organizations == nil || actorID == 0 {
 		return false, nil, ErrMessagingDependency
 	}
-	scope, err := service.authorization.OrganizationScope(ctx, actorID)
+	scope, err := service.authorization.OrganizationScope(ctx, actorID, permCode)
 	if err != nil {
 		return false, nil, err
 	}
@@ -218,14 +218,10 @@ func (service *Service) managedScope(ctx context.Context, actorID uint) (bool, [
 		}
 		return true, ids, nil
 	}
-	ids, err := service.organizations.DescendantIDs(ctx, scope.OrganizationIDs)
-	if err != nil {
-		return false, nil, err
-	}
-	return false, ids, nil
+	return false, uniqueOrganizationIDs(scope.OrganizationIDs), nil
 }
 
-func (service *Service) managedOrganizationIDs(ctx context.Context, actorID uint) ([]uint, error) {
-	_, ids, err := service.managedScope(ctx, actorID)
+func (service *Service) managedOrganizationIDs(ctx context.Context, actorID uint, permCode string) ([]uint, error) {
+	_, ids, err := service.managedScope(ctx, actorID, permCode)
 	return ids, err
 }

@@ -307,7 +307,7 @@ func (service *Service) EditAnnouncement(ctx context.Context, request EditAnnoun
 	if message.Kind != domain.MessageKindAnnouncement {
 		return domain.Message{}, ErrNotFound
 	}
-	if err := service.requireManagedOrg(ctx, request.ActorID, message.OrganizationID); err != nil {
+	if err := service.requireManagedOrg(ctx, request.ActorID, message.OrganizationID, PermissionAnnouncementManage); err != nil {
 		return domain.Message{}, err
 	}
 	now := service.clock.Now().UTC()
@@ -398,7 +398,7 @@ func (service *Service) EditAnnouncement(ctx context.Context, request EditAnnoun
 
 func (service *Service) resolveSingleAudiences(ctx context.Context, actorID, organizationID uint, targets []DynamicAudienceTarget, allUsers bool) ([]domain.AudienceRule, error) {
 	if allUsers {
-		scope, err := service.authorization.OrganizationScope(ctx, actorID)
+		scope, err := service.authorization.OrganizationScope(ctx, actorID, PermissionAnnouncementManage)
 		if err != nil {
 			return nil, err
 		}
@@ -419,7 +419,7 @@ func (service *Service) resolveSingleAudiences(ctx context.Context, actorID, org
 }
 
 func (service *Service) resolveAudiences(ctx context.Context, actorID uint, targets []DynamicAudienceTarget, allUsers bool) (map[uint][]domain.AudienceRule, error) {
-	scope, err := service.authorization.OrganizationScope(ctx, actorID)
+	scope, err := service.authorization.OrganizationScope(ctx, actorID, PermissionAnnouncementManage)
 	if err != nil {
 		return nil, err
 	}
@@ -453,7 +453,7 @@ func (service *Service) resolveAudiences(ctx context.Context, actorID uint, targ
 	if len(targets) == 0 {
 		return nil, ErrAudienceInvalid
 	}
-	managed, err := service.managedOrganizationIDs(ctx, actorID)
+	managed, err := service.managedOrganizationIDs(ctx, actorID, PermissionAnnouncementManage)
 	if err != nil {
 		return nil, err
 	}

@@ -28,8 +28,7 @@ func TestMigrateCollectsExistingModels(t *testing.T) {
 		identity.User{},
 		authgorm.UserAccessVersion{},
 		authgorm.Role{},
-		authgorm.UserRole{},
-		authgorm.RoleDataScope{},
+		authgorm.UserRoleBinding{},
 		authgorm.Permission{},
 		authgorm.RolePermission{},
 		authgorm.PermissionGroup{},
@@ -49,6 +48,14 @@ func TestMigrateCollectsExistingModels(t *testing.T) {
 		if !db.Migrator().HasTable(registeredModel) {
 			t.Fatalf("migration did not create table for %T", registeredModel)
 		}
+	}
+	for _, retired := range []string{"user_roles", "role_data_scopes"} {
+		if db.Migrator().HasTable(retired) {
+			t.Fatalf("migration must not create retired table %q", retired)
+		}
+	}
+	if !db.Migrator().HasColumn(&authgorm.Role{}, "scope_level") || db.Migrator().HasColumn(&authgorm.Role{}, "data_scope") {
+		t.Fatal("roles table must declare scope_level instead of data_scope")
 	}
 }
 

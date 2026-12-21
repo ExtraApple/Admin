@@ -40,18 +40,18 @@ func (access *lifecycleAccess) IsProtectedUser(ctx context.Context, _, targetID 
 		}
 	}
 	var count int64
-	err := platformdatabase.FromContext(ctx, access.db).Table("user_roles").
-		Joins("JOIN roles ON roles.id = user_roles.role_id").
-		Where("user_roles.user_id = ? AND roles.code = ?", targetID, "admin").Count(&count).Error
+	err := platformdatabase.FromContext(ctx, access.db).Table("user_role_bindings").
+		Joins("JOIN roles ON roles.id = user_role_bindings.role_id").
+		Where("user_role_bindings.user_id = ? AND roles.code = ?", targetID, "admin").Count(&count).Error
 	return count != 0, err
 }
 
-func (access *lifecycleAccess) UserScope(context.Context, uint) (domain.UserScope, error) {
+func (access *lifecycleAccess) UserScope(context.Context, uint, string) (domain.UserScope, error) {
 	return domain.UserScope{All: true}, nil
 }
 
-func (access *lifecycleAccess) ManagementUserScope(ctx context.Context, userID uint) (domain.UserScope, error) {
-	return access.UserScope(ctx, userID)
+func (access *lifecycleAccess) ManagementUserScope(ctx context.Context, userID uint, permCode string) (domain.UserScope, error) {
+	return access.UserScope(ctx, userID, permCode)
 }
 
 func (access *lifecycleAccess) IncrementVersions(ctx context.Context, ids []uint) error {
@@ -68,7 +68,7 @@ func (access *lifecycleAccess) EnsureVersions(ctx context.Context, ids []uint) (
 func lifecycleFixture(t *testing.T) (*gorm.DB, *identitygorm.Repository, *lifecycleAccess, *application.UserService, domain.User) {
 	t.Helper()
 	db := testutil.OpenIsolatedSQLite(t)
-	if err := db.AutoMigrate(&identitygorm.UserModel{}, &identitymodule.EmailVerificationCredential{}, &authgorm.Role{}, &authgorm.UserRole{}, &authgorm.UserAccessVersion{}); err != nil {
+	if err := db.AutoMigrate(&identitygorm.UserModel{}, &identitymodule.EmailVerificationCredential{}, &authgorm.Role{}, &authgorm.UserRoleBinding{}, &authgorm.UserAccessVersion{}); err != nil {
 		t.Fatal(err)
 	}
 	repository := identitygorm.NewRepository(db)
@@ -163,7 +163,7 @@ func TestManagedMutationsRejectCurrentProtectedMembership(t *testing.T) {
 				t.Fatal(err)
 			}
 			access.beforeLock = func(ctx context.Context) error {
-				return platformdatabase.FromContext(ctx, db).Create(&authgorm.UserRole{UserID: user.ID, RoleID: role.ID}).Error
+				return platformdatabase.FromContext(ctx, db).Create(&authgorm.UserRoleBinding{UserID: user.ID, RoleID: role.ID, ScopeType: "global"}).Error
 			}
 			err := mutation.run(service, user.ID)
 			if code, _ := application.CodeOf(err); code != application.CodePermissionDenied {
@@ -174,7 +174,7 @@ func TestManagedMutationsRejectCurrentProtectedMembership(t *testing.T) {
 				t.Fatalf("protected identity = %#v, %v", after, err)
 			}
 			var links int64
-			if err := db.Model(&authgorm.UserRole{}).Where("user_id = ?", user.ID).Count(&links).Error; err != nil || links != 0 {
+			if err := db.Model(&authgorm.UserRoleBinding{}).Where("user_id = ?", user.ID).Count(&links).Error; err != nil || links != 0 {
 				t.Fatalf("rolled-back protected links = %d, %v", links, err)
 			}
 		})
@@ -440,21 +440,21 @@ func (access *recoveryAccess) IsProtectedUser(ctx context.Context, _, targetID u
 		}
 	}
 	var count int64
-	err := platformdatabase.FromContext(ctx, access.db).Table("user_roles").
-		Joins("JOIN roles ON roles.id = user_roles.role_id").
-		Where("user_roles.user_id = ? AND roles.code = ?", targetID, "admin").Count(&count).Error
+	err := platformdatabase.FromContext(ctx, access.db).Table("user_role_bindings").
+		Joins("JOIN roles ON roles.id = user_role_bindings.role_id").
+		Where("user_role_bindings.user_id = ? AND roles.code = ?", targetID, "admin").Count(&count).Error
 	return count != 0, err
 }
 
-func (access *recoveryAccess) UserScope(context.Context, uint) (domain.UserScope, error) {
+func (access *recoveryAccess) UserScope(context.Context, uint, string) (domain.UserScope, error) {
 	return access.scope, nil
 }
 
-func (access *recoveryAccess) ManagementUserScope(ctx context.Context, userID uint) (domain.UserScope, error) {
+func (access *recoveryAccess) ManagementUserScope(ctx context.Context, userID uint, permCode string) (domain.UserScope, error) {
 	if access.managementScope != nil {
 		return *access.managementScope, nil
 	}
-	return access.UserScope(ctx, userID)
+	return access.UserScope(ctx, userID, permCode)
 }
 
 func (access *recoveryAccess) IncrementVersions(ctx context.Context, ids []uint) error {
@@ -468,25 +468,33 @@ func (access *recoveryAccess) EnsureVersions(ctx context.Context, ids []uint) (m
 	return authgorm.NewAccessVersions(access.db).EnsureMany(ctx, ids)
 }
 
-func (access *recoveryAccess) UserRoles(ctx context.Context, ids []uint) ([]application.UserRoleFact, error) {
+func (access *recoveryAccess) UserBindings(ctx context.Context, _ uint, _ string, ids []uint) (application.UserBindingsFact, error) {
+	meta := make(map[uint]application.UserBindingMeta, len(ids))
 	if len(ids) == 0 {
-		return []application.UserRoleFact{}, nil
+		return application.UserBindingsFact{Bindings: []application.UserRoleBindingFact{}, Meta: meta}, nil
 	}
-	var rows []application.UserRoleFact
+	var rows []application.UserRoleBindingFact
 	err := platformdatabase.FromContext(ctx, access.db).Table("roles").
-		Select("user_roles.user_id AS user_id, roles.id AS id, roles.code AS code, roles.name AS name, roles.status AS status").
-		Joins("JOIN user_roles ON user_roles.role_id = roles.id").
-		Where("user_roles.user_id IN ?", ids).
+		Select("user_role_bindings.user_id AS user_id, roles.id AS role_id, roles.code AS role_code, roles.name AS role_name, roles.status AS role_status, roles.scope_level AS role_scope_level, user_role_bindings.scope_type AS scope_type, user_role_bindings.organization_id AS organization_id").
+		Joins("JOIN user_role_bindings ON user_role_bindings.role_id = roles.id").
+		Where("user_role_bindings.user_id IN ?", ids).
 		Order("roles.id asc").
 		Scan(&rows).Error
-	return rows, err
+	for _, row := range rows {
+		if row.RoleCode == "admin" {
+			item := meta[row.UserID]
+			item.Protected = true
+			meta[row.UserID] = item
+		}
+	}
+	return application.UserBindingsFact{Bindings: rows, Meta: meta}, err
 }
 
-func (access *recoveryAccess) ClearUserRoles(ctx context.Context, userID uint) error {
+func (access *recoveryAccess) ClearUserBindings(ctx context.Context, userID uint) error {
 	if access.roleClearErr != nil {
 		return access.roleClearErr
 	}
-	return platformdatabase.FromContext(ctx, access.db).Where("user_id = ?", userID).Delete(&authgorm.UserRole{}).Error
+	return platformdatabase.FromContext(ctx, access.db).Where("user_id = ?", userID).Delete(&authgorm.UserRoleBinding{}).Error
 }
 
 type recoveryOrgs struct {
@@ -494,7 +502,7 @@ type recoveryOrgs struct {
 	clearErr error
 }
 
-func (orgs *recoveryOrgs) UserOrganizations(ctx context.Context, _ uint, ids []uint) ([]application.UserOrganizationFact, error) {
+func (orgs *recoveryOrgs) UserOrganizations(ctx context.Context, _ uint, _ string, ids []uint) ([]application.UserOrganizationFact, error) {
 	if len(ids) == 0 {
 		return []application.UserOrganizationFact{}, nil
 	}
@@ -574,7 +582,7 @@ func newRecoveryFixture(t *testing.T) *recoveryFixtureEnv {
 		&identitygorm.UserModel{},
 		&identitymodule.EmailVerificationCredential{},
 		&authgorm.Role{},
-		&authgorm.UserRole{},
+		&authgorm.UserRoleBinding{},
 		&authgorm.UserAccessVersion{},
 		&organization.Unit{},
 		&organization.Membership{},
@@ -623,8 +631,8 @@ func TestRestoreKeepsInvalidatedTokensCredentialsAndDoesNotReviveClearedMembersh
 		}
 	}
 	for _, link := range []any{
-		&authgorm.UserRole{UserID: env.target.ID, RoleID: roleKeep.ID},
-		&authgorm.UserRole{UserID: env.target.ID, RoleID: roleDrop.ID},
+		&authgorm.UserRoleBinding{UserID: env.target.ID, RoleID: roleKeep.ID, ScopeType: "self"},
+		&authgorm.UserRoleBinding{UserID: env.target.ID, RoleID: roleDrop.ID, ScopeType: "self"},
 		&organization.Membership{UserID: env.target.ID, OrganizationID: orgKeep.ID},
 		&organization.Membership{UserID: env.target.ID, OrganizationID: orgDrop.ID},
 	} {
@@ -654,7 +662,7 @@ func TestRestoreKeepsInvalidatedTokensCredentialsAndDoesNotReviveClearedMembersh
 	}
 
 	// Simulate controlled cleanup of a role and an organization while user is soft-deleted.
-	if err := env.db.Where("user_id = ? AND role_id = ?", env.target.ID, roleDrop.ID).Delete(&authgorm.UserRole{}).Error; err != nil {
+	if err := env.db.Where("user_id = ? AND role_id = ?", env.target.ID, roleDrop.ID).Delete(&authgorm.UserRoleBinding{}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := env.db.Where("user_id = ? AND organization_id = ?", env.target.ID, orgDrop.ID).Delete(&organization.Membership{}).Error; err != nil {
@@ -671,8 +679,8 @@ func TestRestoreKeepsInvalidatedTokensCredentialsAndDoesNotReviveClearedMembersh
 	if restored.AccessVersion != 8 {
 		t.Fatalf("restored AccessVersion = %d, want preserved post-delete version 8", restored.AccessVersion)
 	}
-	if len(restored.Roles) != 1 || restored.Roles[0].Code != "reader" {
-		t.Fatalf("restored roles = %#v, want only retained reader role", restored.Roles)
+	if len(restored.RoleBindings) != 1 || restored.RoleBindings[0].RoleCode != "reader" {
+		t.Fatalf("restored role_bindings = %#v, want only retained reader role", restored.RoleBindings)
 	}
 	if len(restored.Organizations) != 1 || restored.Organizations[0].Name != "Core" {
 		t.Fatalf("restored orgs = %#v, want only retained Core org", restored.Organizations)
@@ -782,7 +790,7 @@ func TestRestoreRejectsInvalidStatesAndAuthorizationBoundaries(t *testing.T) {
 		if err := env.db.Create(&adminRole).Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := env.db.Create(&authgorm.UserRole{UserID: env.target.ID, RoleID: adminRole.ID}).Error; err != nil {
+		if err := env.db.Create(&authgorm.UserRoleBinding{UserID: env.target.ID, RoleID: adminRole.ID, ScopeType: "global"}).Error; err != nil {
 			t.Fatal(err)
 		}
 		if _, err := env.users.Restore(ctx, 1000, env.target.ID); err == nil {
@@ -805,7 +813,7 @@ func TestAnonymizeReleasesUniqueKeysClearsMembershipsAndDeletesTrustedAvatarPost
 	if err := env.db.Create(&org).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := env.db.Create(&authgorm.UserRole{UserID: env.target.ID, RoleID: role.ID}).Error; err != nil {
+	if err := env.db.Create(&authgorm.UserRoleBinding{UserID: env.target.ID, RoleID: role.ID, ScopeType: "self"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := env.db.Create(&organization.Membership{UserID: env.target.ID, OrganizationID: org.ID}).Error; err != nil {
@@ -885,7 +893,7 @@ func TestAnonymizeReleasesUniqueKeysClearsMembershipsAndDeletesTrustedAvatarPost
 	}
 
 	var roleCount, orgCount int64
-	_ = env.db.Model(&authgorm.UserRole{}).Where("user_id = ?", env.target.ID).Count(&roleCount).Error
+	_ = env.db.Model(&authgorm.UserRoleBinding{}).Where("user_id = ?", env.target.ID).Count(&roleCount).Error
 	_ = env.db.Model(&organization.Membership{}).Where("user_id = ?", env.target.ID).Count(&orgCount).Error
 	if roleCount != 0 || orgCount != 0 {
 		t.Fatalf("memberships after anonymize = roles:%d orgs:%d, want 0/0", roleCount, orgCount)
@@ -967,7 +975,7 @@ func TestAnonymizeRollsBackAtomicallyWithoutDeletingAvatarOnFailure(t *testing.T
 			if err := env.db.Create(&org).Error; err != nil {
 				t.Fatal(err)
 			}
-			if err := env.db.Create(&authgorm.UserRole{UserID: env.target.ID, RoleID: role.ID}).Error; err != nil {
+			if err := env.db.Create(&authgorm.UserRoleBinding{UserID: env.target.ID, RoleID: role.ID, ScopeType: "self"}).Error; err != nil {
 				t.Fatal(err)
 			}
 			if err := env.db.Create(&organization.Membership{UserID: env.target.ID, OrganizationID: org.ID}).Error; err != nil {
@@ -1009,7 +1017,7 @@ func TestAnonymizeRollsBackAtomicallyWithoutDeletingAvatarOnFailure(t *testing.T
 				t.Fatalf("rolled-back user was mutated: %#v", stored)
 			}
 			var roleCount, orgCount int64
-			_ = env.db.Model(&authgorm.UserRole{}).Where("user_id = ?", env.target.ID).Count(&roleCount).Error
+			_ = env.db.Model(&authgorm.UserRoleBinding{}).Where("user_id = ?", env.target.ID).Count(&roleCount).Error
 			_ = env.db.Model(&organization.Membership{}).Where("user_id = ?", env.target.ID).Count(&orgCount).Error
 			if roleCount != 1 || orgCount != 1 {
 				t.Fatalf("rolled-back memberships = roles:%d orgs:%d, want 1/1", roleCount, orgCount)
@@ -1143,7 +1151,7 @@ func TestAnonymizeRejectsMismatchStatesAndAuthorizationBoundaries(t *testing.T) 
 	if err := env.db.Create(&adminRole).Error; err != nil {
 		t.Fatal(err)
 	}
-	link := authgorm.UserRole{UserID: env.target.ID, RoleID: adminRole.ID}
+	link := authgorm.UserRoleBinding{UserID: env.target.ID, RoleID: adminRole.ID, ScopeType: "global"}
 	if err := env.db.Create(&link).Error; err != nil {
 		t.Fatal(err)
 	}

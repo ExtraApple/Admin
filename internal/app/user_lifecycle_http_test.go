@@ -172,7 +172,7 @@ func TestApplicationUserRecoveryAndAnonymizationEndToEnd(t *testing.T) {
 	if err := db.Create(&org).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&authgorm.UserRole{UserID: uid, RoleID: userRole.ID}).Error; err != nil {
+	if err := db.Create(&authgorm.UserRoleBinding{UserID: uid, RoleID: userRole.ID, ScopeType: "self"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&organization.Membership{UserID: uid, OrganizationID: org.ID}).Error; err != nil {
@@ -231,7 +231,7 @@ func TestApplicationUserRecoveryAndAnonymizationEndToEnd(t *testing.T) {
 	}
 
 	var roleLinks, orgLinks int64
-	_ = db.Model(&authgorm.UserRole{}).Where("user_id = ?", uid).Count(&roleLinks).Error
+	_ = db.Model(&authgorm.UserRoleBinding{}).Where("user_id = ?", uid).Count(&roleLinks).Error
 	_ = db.Model(&organization.Membership{}).Where("user_id = ?", uid).Count(&orgLinks).Error
 	if roleLinks != 0 || orgLinks != 0 {
 		t.Fatalf("memberships after anonymize = roles:%d orgs:%d, want 0/0", roleLinks, orgLinks)

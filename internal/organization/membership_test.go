@@ -54,7 +54,7 @@ func TestApplyMembershipDeltaPreservesExistingJoinedAtAndCreatesNewMembershipTim
 
 type organizationMemberPolicy map[uint]organization.ManagedUser
 
-func (policy organizationMemberPolicy) ManagedUsers(context.Context, uint, []uint) (map[uint]organization.ManagedUser, error) {
+func (policy organizationMemberPolicy) ManagedUsers(context.Context, uint, string, []uint) (map[uint]organization.ManagedUser, error) {
 	return policy, nil
 }
 

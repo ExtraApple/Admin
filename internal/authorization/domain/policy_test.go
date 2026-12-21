@@ -6,25 +6,69 @@ import (
 	"admin/internal/authorization/domain"
 )
 
-func TestDataScopeValuesPreserveAllEmptyAndSelfSemantics(t *testing.T) {
-	all, err := domain.ParseDataScope("")
-	if err != nil || all != domain.DataScopeAll {
-		t.Fatalf("empty scope = %q, %v; want all", all, err)
+func TestScopeLevelAndBindingValidation(t *testing.T) {
+	defaultLevel, err := domain.ParseScopeLevel("")
+	if err != nil || defaultLevel != domain.ScopeLevelScoped {
+		t.Fatalf("empty scope level = %q, %v; want scoped", defaultLevel, err)
 	}
-	for _, value := range []domain.DataScope{
-		domain.DataScopeAll,
-		domain.DataScopeSelf,
-		domain.DataScopeOrg,
-		domain.DataScopeOrgAndChildren,
-		domain.DataScopeCustom,
-	} {
-		parsed, err := domain.ParseDataScope(string(value))
-		if err != nil || parsed != value {
-			t.Fatalf("ParseDataScope(%q) = %q, %v", value, parsed, err)
+	for _, level := range []domain.ScopeLevel{domain.ScopeLevelGlobal, domain.ScopeLevelScoped} {
+		parsed, err := domain.ParseScopeLevel(string(level))
+		if err != nil || parsed != level {
+			t.Fatalf("ParseScopeLevel(%q) = %q, %v", level, parsed, err)
 		}
 	}
-	if _, err := domain.ParseDataScope("unknown"); err == nil {
-		t.Fatal("invalid data scope accepted")
+	if _, err := domain.ParseScopeLevel("unknown"); err == nil {
+		t.Fatal("invalid scope level accepted")
+	}
+
+	if _, err := domain.ParseBindingScope(""); err == nil {
+		t.Fatal("empty binding scope accepted")
+	}
+	for _, scope := range []domain.BindingScope{
+		domain.BindingGlobal,
+		domain.BindingSelf,
+		domain.BindingOrg,
+		domain.BindingOrgTree,
+	} {
+		parsed, err := domain.ParseBindingScope(string(scope))
+		if err != nil || parsed != scope {
+			t.Fatalf("ParseBindingScope(%q) = %q, %v", scope, parsed, err)
+		}
+	}
+	if _, err := domain.ParseBindingScope("custom"); err == nil {
+		t.Fatal("legacy custom binding scope accepted")
+	}
+
+	cases := []struct {
+		level domain.ScopeLevel
+		scope domain.BindingScope
+		orgID uint
+		want  bool
+	}{
+		{domain.ScopeLevelGlobal, domain.BindingGlobal, 0, true},
+		{domain.ScopeLevelGlobal, domain.BindingGlobal, 1, false},
+		{domain.ScopeLevelGlobal, domain.BindingSelf, 0, false},
+		{domain.ScopeLevelGlobal, domain.BindingOrg, 1, false},
+		{domain.ScopeLevelGlobal, domain.BindingOrgTree, 1, false},
+		{domain.ScopeLevelScoped, domain.BindingGlobal, 0, true},
+		{domain.ScopeLevelScoped, domain.BindingSelf, 0, true},
+		{domain.ScopeLevelScoped, domain.BindingSelf, 2, false},
+		{domain.ScopeLevelScoped, domain.BindingOrg, 0, false},
+		{domain.ScopeLevelScoped, domain.BindingOrg, 2, true},
+		{domain.ScopeLevelScoped, domain.BindingOrgTree, 0, false},
+		{domain.ScopeLevelScoped, domain.BindingOrgTree, 2, true},
+	}
+	for _, tc := range cases {
+		if got := domain.ValidBinding(tc.level, tc.scope, tc.orgID); got != tc.want {
+			t.Fatalf("ValidBinding(%q, %q, %d) = %v; want %v", tc.level, tc.scope, tc.orgID, got, tc.want)
+		}
+	}
+
+	if !domain.IsGlobalAdmin("admin", domain.BindingGlobal, 0) {
+		t.Fatal("global admin binding should be recognized")
+	}
+	if domain.IsGlobalAdmin("admin", domain.BindingOrg, 1) || domain.IsGlobalAdmin("user", domain.BindingGlobal, 0) {
+		t.Fatal("non-global or non-admin binding must not satisfy IsGlobalAdmin")
 	}
 
 	self := domain.UserScopeForSelf(42)

@@ -84,14 +84,27 @@ func TestMySQLRoleAndOrganizationWritesShareOneOptimisticVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	roles := authgorm.NewRepository(db)
-	managerRole := authdomain.Role{Name: "Manager", Code: "manager", Status: 1, DataScope: authdomain.DataScopeAll}
-	reader := authdomain.Role{Name: "Reader", Code: "reader", Status: 1, DataScope: authdomain.DataScopeSelf}
+	managerRole := authdomain.Role{Name: "Manager", Code: "manager", Status: 1, ScopeLevel: authdomain.ScopeLevelGlobal}
+	reader := authdomain.Role{Name: "Reader", Code: "reader", Status: 1, ScopeLevel: authdomain.ScopeLevelScoped}
 	for _, role := range []*authdomain.Role{&managerRole, &reader} {
 		if err := roles.CreateRole(ctx, role); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := roles.ApplyUserRoleChanges(ctx, manager.ID, []uint{managerRole.ID}, nil); err != nil {
+	permCode, err := authdomain.NewPermissionCode(authapplication.PermUserRoleBindingsPut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	putPerm := authdomain.Permission{Name: "Set User Role Bindings", Code: permCode, Group: "authorization"}
+	if err := roles.CreatePermission(ctx, &putPerm); err != nil {
+		t.Fatal(err)
+	}
+	if err := roles.ReplaceRolePermissions(ctx, managerRole.ID, []uint{putPerm.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := roles.ApplyBindingChanges(ctx, manager.ID, []authdomain.RoleBinding{
+		{UserID: manager.ID, RoleID: managerRole.ID, ScopeType: authdomain.BindingGlobal},
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	organizations := organization.NewGORMRepository(db)
@@ -122,7 +135,10 @@ func TestMySQLRoleAndOrganizationWritesShareOneOptimisticVersion(t *testing.T) {
 			results := make(chan outcome, 2)
 			go func() {
 				<-start
-				version, err := authorization.SetUserRoles(ctx, manager.ID, target.ID, authapplication.UpdateUserRolesRequest{RoleIDs: []uint{reader.ID}, ExpectedAccessVersion: 1})
+				version, err := authorization.SetUserRoleBindings(ctx, manager.ID, target.ID, authapplication.SetBindingsRequest{
+					Bindings:              []authapplication.BindingInput{{RoleID: reader.ID, ScopeType: string(authdomain.BindingSelf)}},
+					ExpectedAccessVersion: 1,
+				})
 				results <- outcome{"roles", version, err}
 			}()
 			go func() {

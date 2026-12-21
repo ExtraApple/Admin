@@ -401,8 +401,8 @@ func (reader messagingAuthorizationReader) HasPermission(ctx context.Context, us
 	return false, nil
 }
 
-func (reader messagingAuthorizationReader) OrganizationScope(ctx context.Context, userID uint) (messagingapplication.MessageOrganizationScope, error) {
-	scope, err := reader.service.ResolveOrganizationScope(ctx, authdomain.Principal{UserID: userID})
+func (reader messagingAuthorizationReader) OrganizationScope(ctx context.Context, userID uint, permCode string) (messagingapplication.MessageOrganizationScope, error) {
+	scope, err := reader.service.ResolveOrgScope(ctx, authdomain.Principal{UserID: userID}, permCode)
 	if err != nil {
 		return messagingapplication.MessageOrganizationScope{}, err
 	}

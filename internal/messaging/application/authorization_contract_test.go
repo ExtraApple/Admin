@@ -14,7 +14,7 @@ func (authorizationReaderFake) HasPermission(context.Context, uint, string) (boo
 	return true, nil
 }
 
-func (authorizationReaderFake) OrganizationScope(context.Context, uint) (application.MessageOrganizationScope, error) {
+func (authorizationReaderFake) OrganizationScope(context.Context, uint, string) (application.MessageOrganizationScope, error) {
 	return application.MessageOrganizationScope{OrganizationIDs: []uint{10, 11}}, nil
 }
 
@@ -26,7 +26,7 @@ func TestAuthorizationContractSeparatesPermissionAndOrganizationScope(t *testing
 	if err != nil || !allowed {
 		t.Fatalf("HasPermission() = %v, %v", allowed, err)
 	}
-	scope, err := reader.OrganizationScope(context.Background(), 7)
+	scope, err := reader.OrganizationScope(context.Background(), 7, "admin.messages.announcement.manage")
 	if err != nil || scope.All || !reflect.DeepEqual(scope.OrganizationIDs, []uint{10, 11}) {
 		t.Fatalf("OrganizationScope() = %#v, %v", scope, err)
 	}

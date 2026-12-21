@@ -31,6 +31,7 @@ func authRoute(method, path, name, permission string, handler gin.HandlerFunc, r
 			Responses: map[int]routecatalog.Response{
 				http.StatusOK:                  routecatalog.JSONResponse("success", routecatalog.DataSchemaOf(responseSchema)),
 				http.StatusBadRequest:          routecatalog.ErrorResponse("bad request", httpresponse.RequestInvalidDefinition()),
+				http.StatusForbidden:           routecatalog.ErrorResponse("authorization permission denied", authzPermissionDenied()),
 				http.StatusNotFound:            routecatalog.ErrorResponse("authorization resource was not found", authzNotFound()),
 				http.StatusConflict:            routecatalog.ErrorResponse("authorization resource conflicts", authzConflict()),
 				http.StatusUnprocessableEntity: routecatalog.ErrorResponse("authorization validation failed", authzValidation(), authzInvalidUser(), errPermCodeAbsent()),
@@ -74,6 +75,8 @@ func badRequest(c *gin.Context, err error) {
 			definition = authzInvalidUser()
 		case application.CodePermissionCodeAbsent:
 			definition = errPermCodeAbsent()
+		case application.CodePermissionDenied:
+			definition = authzPermissionDenied()
 		case application.CodeValidationInvalid:
 			definition = authzValidation()
 		case application.CodeInternalError:

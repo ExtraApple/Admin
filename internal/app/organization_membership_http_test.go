@@ -156,12 +156,21 @@ func TestOrganizationHTTPAppliesScopeAndPreservesVisibleAncestors(t *testing.T) 
 	fixture.post("/api/admin/organizations", map[string]any{"name": "Other", "code": "scope-other", "sort": 5})
 
 	scoped := fixture.createUser("organization-scoped-user")
-	role := authgorm.Role{Name: "Organization Scope", Code: "organization-scope", Status: 1, DataScope: string(authdomain.DataScopeOrg)}
+	role := authgorm.Role{Name: "Organization Scope", Code: "organization-scope", Status: 1, ScopeLevel: string(authdomain.ScopeLevelScoped)}
 	if err := fixture.db.Create(&role).Error; err != nil {
 		t.Fatalf("create scoped role: %v", err)
 	}
-	if err := fixture.db.Create(&authgorm.UserRole{UserID: scoped.ID, RoleID: role.ID}).Error; err != nil {
-		t.Fatalf("assign scoped role: %v", err)
+	for _, permCode := range []string{"admin.organizations.get", "admin.organizations.tree.get"} {
+		perm := authgorm.Permission{Name: permCode, Code: permCode, Group: "organization"}
+		if err := fixture.db.Create(&perm).Error; err != nil {
+			t.Fatalf("create perm %s: %v", permCode, err)
+		}
+		if err := fixture.db.Create(&authgorm.RolePermission{RoleID: role.ID, PermissionID: perm.ID}).Error; err != nil {
+			t.Fatalf("bind perm %s: %v", permCode, err)
+		}
+	}
+	if err := fixture.db.Create(&authgorm.UserRoleBinding{UserID: scoped.ID, RoleID: role.ID, ScopeType: string(authdomain.BindingOrg), OrganizationID: childID}).Error; err != nil {
+		t.Fatalf("assign scoped role binding: %v", err)
 	}
 	assigned := fixture.request(http.MethodPost, "/api/admin/organizations/"+itoa(childID)+"/users", fixture.adminToken, map[string]any{"user_ids": []uint{scoped.ID}})
 	if assigned.Code != http.StatusOK {
@@ -217,11 +226,11 @@ func newOrganizationJWTFixture(t *testing.T) *organizationJWTFixture {
 	if err := db.Create(&admin).Error; err != nil {
 		t.Fatalf("create Organization JWT admin: %v", err)
 	}
-	role := authgorm.Role{Name: "Organization JWT Admin", Code: "admin", Status: 1, DataScope: string(authdomain.DataScopeAll)}
+	role := authgorm.Role{Name: "Organization JWT Admin", Code: "admin", Status: 1, ScopeLevel: string(authdomain.ScopeLevelGlobal)}
 	if err := db.Create(&role).Error; err != nil {
 		t.Fatalf("create Organization JWT admin role: %v", err)
 	}
-	if err := db.Create(&authgorm.UserRole{UserID: admin.ID, RoleID: role.ID}).Error; err != nil {
+	if err := db.Create(&authgorm.UserRoleBinding{UserID: admin.ID, RoleID: role.ID, ScopeType: string(authdomain.BindingGlobal)}).Error; err != nil {
 		t.Fatalf("assign Organization JWT admin role: %v", err)
 	}
 	if err := db.Create(&authgorm.UserAccessVersion{UserID: admin.ID, Version: 1}).Error; err != nil {

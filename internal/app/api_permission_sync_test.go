@@ -182,7 +182,7 @@ func newAtomicSyncGraphFixture(t *testing.T, sharedMenu, grantFirstCode bool) at
 		{Model: gorm.Model{ID: 52}, Username: "sync-missing-version", Password: "unused", Email: "sync-missing-version@test.local", Status: 1},
 		{Model: gorm.Model{ID: 53}, Username: "sync-unrelated", Password: "unused", Email: "sync-unrelated@test.local", Status: 1},
 	})
-	atomicSyncCreate(t, fixture.db, &[]authgorm.UserRole{{UserID: 51, RoleID: 41}, {UserID: 52, RoleID: 41}})
+	atomicSyncCreate(t, fixture.db, &[]authgorm.UserRoleBinding{{UserID: 51, RoleID: 41, ScopeType: "self"}, {UserID: 52, RoleID: 41, ScopeType: "self"}})
 	atomicSyncCreate(t, fixture.db, &[]authgorm.UserAccessVersion{{UserID: 51, Version: 10}, {UserID: 53, Version: 20}})
 	atomicSyncCreate(t, fixture.db, &[]authgorm.Permission{
 		{Model: gorm.Model{ID: 71}, Name: "Keep grant", Code: "atomic.keep"},
@@ -268,7 +268,7 @@ func TestAPIPermissionSyncKeepsPerAPIInvalidationAndCountsFinalPermissions(t *te
 			if err != nil || !reflect.DeepEqual(grants, wantGrants) {
 				t.Fatalf("user permission grants = (%v, %v), want %v", grants, err, wantGrants)
 			}
-			if !reflect.DeepEqual(before.MenuAPIs, after.MenuAPIs) || !reflect.DeepEqual(before.RoleMenus, after.RoleMenus) || !reflect.DeepEqual(before.UserRoles, after.UserRoles) {
+			if !reflect.DeepEqual(before.MenuAPIs, after.MenuAPIs) || !reflect.DeepEqual(before.RoleMenus, after.RoleMenus) || !reflect.DeepEqual(before.UserBindings, after.UserBindings) {
 				t.Fatalf("sync changed relation membership: before=%#v after=%#v", before, after)
 			}
 		})
@@ -356,7 +356,7 @@ type atomicSyncProjection struct {
 	RolePermissions []authgorm.RolePermission
 	MenuAPIs        []navigation.MenuAPIModel
 	RoleMenus       []navigation.RoleMenuModel
-	UserRoles       []authgorm.UserRole
+	UserBindings    []authgorm.UserRoleBinding
 	Versions        []atomicSyncVersionFact
 }
 
@@ -387,8 +387,8 @@ func atomicSyncFacts(t *testing.T, db *gorm.DB) atomicSyncProjection {
 		{"role menus", func() error {
 			return db.Order("role_id, menu_id").Find(&facts.RoleMenus).Error
 		}},
-		{"user roles", func() error {
-			return db.Order("user_id, role_id").Find(&facts.UserRoles).Error
+		{"user bindings", func() error {
+			return db.Order("user_id, role_id, scope_type, organization_id").Find(&facts.UserBindings).Error
 		}},
 		{"access versions", func() error {
 			return db.Model(&authgorm.UserAccessVersion{}).Select("user_id, version").Order("user_id").Scan(&facts.Versions).Error

@@ -8,6 +8,7 @@ const (
 	CodeNotFound             ErrorCode = "AUTHZ_NOT_FOUND"
 	CodeInvalidUser          ErrorCode = "AUTHZ_INVALID_USER"
 	CodePermissionCodeAbsent ErrorCode = "AUTHZ_PERMISSION_CODE_NOT_FOUND"
+	CodePermissionDenied     ErrorCode = "AUTHZ_PERMISSION_DENIED"
 	CodeValidationInvalid    ErrorCode = "AUTHZ_VALIDATION_INVALID"
 	CodeConflict             ErrorCode = "AUTHZ_CONFLICT"
 	CodeInternalError        ErrorCode = "AUTHZ_INTERNAL_ERROR"

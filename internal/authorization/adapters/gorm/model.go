@@ -4,8 +4,7 @@ package gormadapter
 func Models() []any {
 	return []any{
 		Role{},
-		UserRole{},
-		RoleDataScope{},
+		UserRoleBinding{},
 		Permission{},
 		RolePermission{},
 		PermissionGroup{},

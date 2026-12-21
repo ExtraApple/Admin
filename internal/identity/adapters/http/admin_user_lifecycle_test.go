@@ -28,11 +28,11 @@ type httpLifecycleAccess struct {
 	allScope bool
 }
 
-func (access *httpLifecycleAccess) UserScope(context.Context, uint) (domain.UserScope, error) {
+func (access *httpLifecycleAccess) UserScope(context.Context, uint, string) (domain.UserScope, error) {
 	return domain.UserScope{All: access.allScope}, nil
 }
-func (access *httpLifecycleAccess) ManagementUserScope(ctx context.Context, userID uint) (domain.UserScope, error) {
-	return access.UserScope(ctx, userID)
+func (access *httpLifecycleAccess) ManagementUserScope(ctx context.Context, userID uint, permCode string) (domain.UserScope, error) {
+	return access.UserScope(ctx, userID, permCode)
 }
 func (access *httpLifecycleAccess) IncrementVersions(ctx context.Context, ids []uint) error {
 	return authgorm.NewAccessVersions(access.db).Increment(ctx, ids)
@@ -42,29 +42,37 @@ func (access *httpLifecycleAccess) EnsureVersions(ctx context.Context, ids []uin
 }
 func (access *httpLifecycleAccess) IsProtectedUser(ctx context.Context, _, targetID uint) (bool, error) {
 	var count int64
-	err := platformdatabase.FromContext(ctx, access.db).Table("user_roles").
-		Joins("JOIN roles ON roles.id = user_roles.role_id").
-		Where("user_roles.user_id = ? AND roles.code = ?", targetID, "admin").Count(&count).Error
+	err := platformdatabase.FromContext(ctx, access.db).Table("user_role_bindings").
+		Joins("JOIN roles ON roles.id = user_role_bindings.role_id").
+		Where("user_role_bindings.user_id = ? AND roles.code = ?", targetID, "admin").Count(&count).Error
 	return count != 0, err
 }
-func (access *httpLifecycleAccess) UserRoles(ctx context.Context, ids []uint) ([]application.UserRoleFact, error) {
-	var rows []application.UserRoleFact
+func (access *httpLifecycleAccess) UserBindings(ctx context.Context, _ uint, _ string, ids []uint) (application.UserBindingsFact, error) {
+	meta := make(map[uint]application.UserBindingMeta, len(ids))
 	if len(ids) == 0 {
-		return []application.UserRoleFact{}, nil
+		return application.UserBindingsFact{Bindings: []application.UserRoleBindingFact{}, Meta: meta}, nil
 	}
+	var rows []application.UserRoleBindingFact
 	err := platformdatabase.FromContext(ctx, access.db).Table("roles").
-		Select("user_roles.user_id AS user_id, roles.id AS id, roles.code AS code, roles.name AS name, roles.status AS status").
-		Joins("JOIN user_roles ON user_roles.role_id = roles.id").
-		Where("user_roles.user_id IN ?", ids).Scan(&rows).Error
-	return rows, err
+		Select("user_role_bindings.user_id AS user_id, roles.id AS role_id, roles.code AS role_code, roles.name AS role_name, roles.status AS role_status, roles.scope_level AS role_scope_level, user_role_bindings.scope_type AS scope_type, user_role_bindings.organization_id AS organization_id").
+		Joins("JOIN user_role_bindings ON user_role_bindings.role_id = roles.id").
+		Where("user_role_bindings.user_id IN ?", ids).Scan(&rows).Error
+	for _, row := range rows {
+		if row.RoleCode == "admin" {
+			item := meta[row.UserID]
+			item.Protected = true
+			meta[row.UserID] = item
+		}
+	}
+	return application.UserBindingsFact{Bindings: rows, Meta: meta}, err
 }
-func (access *httpLifecycleAccess) ClearUserRoles(ctx context.Context, userID uint) error {
-	return platformdatabase.FromContext(ctx, access.db).Where("user_id = ?", userID).Delete(&authgorm.UserRole{}).Error
+func (access *httpLifecycleAccess) ClearUserBindings(ctx context.Context, userID uint) error {
+	return platformdatabase.FromContext(ctx, access.db).Where("user_id = ?", userID).Delete(&authgorm.UserRoleBinding{}).Error
 }
 
 type httpLifecycleOrgs struct{ db *gorm.DB }
 
-func (orgs httpLifecycleOrgs) UserOrganizations(context.Context, uint, []uint) ([]application.UserOrganizationFact, error) {
+func (orgs httpLifecycleOrgs) UserOrganizations(context.Context, uint, string, []uint) ([]application.UserOrganizationFact, error) {
 	return []application.UserOrganizationFact{}, nil
 }
 func (orgs httpLifecycleOrgs) ClearUserOrganizations(ctx context.Context, userID uint) error {
@@ -116,7 +124,7 @@ func TestUserRecoveryAndAnonymizationRouteContracts(t *testing.T) {
 func TestUserRecoveryAndAnonymizationHTTPHandlers(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := testutil.OpenIsolatedSQLite(t)
-	if err := db.AutoMigrate(&identitygorm.UserModel{}, &identitymodule.EmailVerificationCredential{}, &authgorm.Role{}, &authgorm.UserRole{}, &authgorm.UserAccessVersion{}, &organization.Unit{}, &organization.Membership{}); err != nil {
+	if err := db.AutoMigrate(&identitygorm.UserModel{}, &identitymodule.EmailVerificationCredential{}, &authgorm.Role{}, &authgorm.UserRoleBinding{}, &authgorm.UserAccessVersion{}, &organization.Unit{}, &organization.Membership{}); err != nil {
 		t.Fatal(err)
 	}
 	repo := identitygorm.NewRepository(db)

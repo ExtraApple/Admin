@@ -83,8 +83,9 @@ func overviewOrgSummaries(summaries []organization.OrganizationSummary) []authap
 	result := make([]authapplication.OverviewOrganizationSummary, len(summaries))
 	for index, summary := range summaries {
 		result[index] = authapplication.OverviewOrganizationSummary{
-			ID:   summary.ID,
-			Name: summary.Name,
+			ID:       summary.ID,
+			ParentID: summary.ParentID,
+			Name:     summary.Name,
 		}
 	}
 	return result

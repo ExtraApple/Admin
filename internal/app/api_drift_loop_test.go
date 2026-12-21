@@ -75,7 +75,7 @@ func TestAPIPermissionSyncNarrowsAndReclaimsPollutedAdminOnlyPermissions(t *test
 		{Model: gorm.Model{ID: 10}, Username: "admin", Password: "x", Email: "admin@test.local", Status: 1},
 		{Model: gorm.Model{ID: 11}, Username: "op", Password: "x", Email: "op@test.local", Status: 1},
 	})
-	atomicSyncCreate(t, fixture.db, &[]authgorm.UserRole{{UserID: 10, RoleID: 1}, {UserID: 11, RoleID: 2}})
+	atomicSyncCreate(t, fixture.db, &[]authgorm.UserRoleBinding{{UserID: 10, RoleID: 1, ScopeType: "global"}, {UserID: 11, RoleID: 2, ScopeType: "global"}})
 	atomicSyncCreate(t, fixture.db, &[]authgorm.UserAccessVersion{{UserID: 10, Version: 1}, {UserID: 11, Version: 1}})
 
 	// Polluted permissions seeded onto admin; one also granted to operator
@@ -188,7 +188,7 @@ func TestAPIAlignRoutesSingleBatchMenuPropagationAndBlocking(t *testing.T) {
 		{Model: gorm.Model{ID: 10}, Username: "admin", Password: "x", Email: "admin@test.local", Status: 1},
 		{Model: gorm.Model{ID: 11}, Username: "op", Password: "x", Email: "op@test.local", Status: 1},
 	})
-	atomicSyncCreate(t, fixture.db, &[]authgorm.UserRole{{UserID: 10, RoleID: 1}, {UserID: 11, RoleID: 2}})
+	atomicSyncCreate(t, fixture.db, &[]authgorm.UserRoleBinding{{UserID: 10, RoleID: 1, ScopeType: "global"}, {UserID: 11, RoleID: 2, ScopeType: "global"}})
 	atomicSyncCreate(t, fixture.db, &[]authgorm.UserAccessVersion{{UserID: 10, Version: 1}, {UserID: 11, Version: 1}})
 	atomicSyncCreate(t, fixture.db, &[]authgorm.Permission{
 		{Model: gorm.Model{ID: 60}, Name: "Old Public", Code: "public.old"},
@@ -297,7 +297,7 @@ func TestAPIPruneMetadataOnlyAndConcurrentMenuBindingConflict(t *testing.T) {
 
 	atomicSyncCreate(t, fixture.db, &authgorm.Role{Model: gorm.Model{ID: 1}, Name: "Admin", Code: "admin", Status: 1})
 	atomicSyncCreate(t, fixture.db, &identity.User{Model: gorm.Model{ID: 10}, Username: "admin", Password: "x", Email: "admin@test.local", Status: 1})
-	atomicSyncCreate(t, fixture.db, &authgorm.UserRole{UserID: 10, RoleID: 1})
+	atomicSyncCreate(t, fixture.db, &authgorm.UserRoleBinding{UserID: 10, RoleID: 1, ScopeType: "global"})
 	atomicSyncCreate(t, fixture.db, &authgorm.UserAccessVersion{UserID: 10, Version: 1})
 	atomicSyncCreate(t, fixture.db, &[]authgorm.Permission{
 		{Model: gorm.Model{ID: 80}, Name: "Legacy Unbound", Code: "legacy.unbound.get"},

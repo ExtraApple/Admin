@@ -20,6 +20,7 @@ import (
 	identityapplication "admin/internal/identity/application"
 	identitydomain "admin/internal/identity/domain"
 	navigationmodule "admin/internal/navigation"
+	"admin/internal/organization"
 	platformconfig "admin/internal/platform/config"
 	platformdatabase "admin/internal/platform/database"
 	"admin/internal/routecatalog"
@@ -80,7 +81,12 @@ func newIdentityComposition(resources Resources, config platformconfig.Config, a
 		service.SetEmailVerifier(emailVerification, sender)
 		emailVerification.ConfigureSender(sender)
 	}
-	access := &identityAccessManager{authorization: authorization, versions: authgorm.NewAccessVersions(resources.DB)}
+	orgRepository := organization.NewGORMRepository(resources.DB)
+	access := &identityAccessManager{
+		authorization: authorization,
+		versions:      authgorm.NewAccessVersions(resources.DB),
+		orgScope:      organization.NewScopeReader(orgRepository, organization.NewHierarchy(orgRepository)),
+	}
 	users := identityapplication.NewUserService(core.repository, identitypassword.Bcrypt{}, platformdatabase.NewTransactionRunner(resources.DB), access)
 	adminUsers := identityapplication.NewAdminUserService(core.repository, access, organizations, platformdatabase.NewTransactionRunner(resources.DB))
 	if emailSender != nil {
@@ -142,18 +148,19 @@ var _ identityapplication.NavigationReader = identityNavigation{}
 type identityAccessManager struct {
 	authorization *authapplication.Service
 	versions      *authgorm.AccessVersions
+	orgScope      organization.ScopeReader
 }
 
-func (adapter *identityAccessManager) UserScope(ctx context.Context, userID uint) (identitydomain.UserScope, error) {
-	scope, err := adapter.authorization.ResolveUserScope(ctx, authdomain.Principal{UserID: userID})
+func (adapter *identityAccessManager) UserScope(ctx context.Context, userID uint, permCode string) (identitydomain.UserScope, error) {
+	scope, err := adapter.authorization.ResolveUserScope(ctx, authdomain.Principal{UserID: userID}, permCode)
 	if err != nil {
 		return identitydomain.UserScope{}, err
 	}
 	return identitydomain.UserScope{All: scope.All, UserIDs: append([]uint(nil), scope.UserIDs...)}, nil
 }
 
-func (adapter *identityAccessManager) ManagementUserScope(ctx context.Context, userID uint) (identitydomain.UserScope, error) {
-	scope, err := adapter.authorization.ResolveUserManageScope(ctx, authdomain.Principal{UserID: userID})
+func (adapter *identityAccessManager) ManagementUserScope(ctx context.Context, userID uint, permCode string) (identitydomain.UserScope, error) {
+	scope, err := adapter.authorization.ResolveUserManageScope(ctx, authdomain.Principal{UserID: userID}, permCode)
 	if err != nil {
 		return identitydomain.UserScope{}, err
 	}
@@ -165,7 +172,15 @@ func (adapter *identityAccessManager) IncrementVersions(ctx context.Context, use
 }
 
 func (adapter *identityAccessManager) IsProtectedUser(ctx context.Context, operatorID, targetID uint) (bool, error) {
-	protected, err := adapter.authorization.ProtectedUserIDs(ctx, []uint{operatorID, targetID})
+	var protected []uint
+	err := adapter.orgScope.WithLockedHierarchy(ctx, func(lockedCtx context.Context) error {
+		if err := adapter.versions.LockExisting(lockedCtx, []uint{targetID}); err != nil {
+			return err
+		}
+		var err error
+		protected, err = adapter.authorization.ProtectedUserIDs(lockedCtx, []uint{operatorID, targetID})
+		return err
+	})
 	if err != nil {
 		return false, err
 	}
@@ -177,24 +192,42 @@ func (adapter *identityAccessManager) IsProtectedUser(ctx context.Context, opera
 	return false, nil
 }
 
-func (adapter *identityAccessManager) UserRoles(ctx context.Context, userIDs []uint) ([]identityapplication.UserRoleFact, error) {
-	facts, err := adapter.authorization.UserRoleSummaries(ctx, userIDs)
+func (adapter *identityAccessManager) UserBindings(ctx context.Context, operatorID uint, viewPermCode string, userIDs []uint) (identityapplication.UserBindingsFact, error) {
+	view, err := adapter.authorization.UserBindingViews(ctx, operatorID, viewPermCode, userIDs)
 	if err != nil {
-		return nil, err
+		return identityapplication.UserBindingsFact{}, err
 	}
-	result := make([]identityapplication.UserRoleFact, len(facts))
-	for index, fact := range facts {
-		result[index] = identityapplication.UserRoleFact{UserID: fact.UserID, ID: fact.RoleID, Code: fact.Code, Name: fact.Name, Status: fact.Status}
+	bindings := make([]identityapplication.UserRoleBindingFact, len(view.Bindings))
+	for index, item := range view.Bindings {
+		bindings[index] = identityapplication.UserRoleBindingFact{
+			UserID:           item.UserID,
+			RoleID:           item.RoleID,
+			RoleCode:         item.RoleCode,
+			RoleName:         item.RoleName,
+			RoleStatus:       item.RoleStatus,
+			RoleScopeLevel:   string(item.RoleScopeLevel),
+			ScopeType:        string(item.ScopeType),
+			OrganizationID:   item.OrganizationID,
+			OrganizationName: item.OrganizationName,
+			Manageable:       item.Manageable,
+		}
 	}
-	return result, nil
+	meta := make(map[uint]identityapplication.UserBindingMeta, len(view.Meta))
+	for userID, item := range view.Meta {
+		meta[userID] = identityapplication.UserBindingMeta{
+			HasUnmanaged: item.HasUnmanaged,
+			Protected:    item.Protected,
+		}
+	}
+	return identityapplication.UserBindingsFact{Bindings: bindings, Meta: meta}, nil
 }
 
 func (adapter *identityAccessManager) EnsureVersions(ctx context.Context, userIDs []uint) (map[uint]int, error) {
 	return adapter.versions.EnsureMany(ctx, userIDs)
 }
 
-func (adapter *identityAccessManager) ClearUserRoles(ctx context.Context, userID uint) error {
-	return adapter.authorization.ClearUserRoles(ctx, userID)
+func (adapter *identityAccessManager) ClearUserBindings(ctx context.Context, userID uint) error {
+	return adapter.authorization.ClearUserBindings(ctx, userID)
 }
 
 type identityLifecycleLogger struct{ logger *zap.Logger }

@@ -20,7 +20,7 @@ import (
 func seedLifecycleFixture(t *testing.T) (*gorm.DB, *platformconfig.Config, identitygorm.UserModel, authgorm.Role) {
 	t.Helper()
 	db := testutil.OpenIsolatedSQLite(t)
-	if err := db.AutoMigrate(&identitygorm.UserModel{}, &authgorm.Role{}, &authgorm.UserRole{}, &authgorm.UserAccessVersion{}); err != nil {
+	if err := db.AutoMigrate(&identitygorm.UserModel{}, &authgorm.Role{}, &authgorm.UserRoleBinding{}, &authgorm.UserAccessVersion{}); err != nil {
 		t.Fatal(err)
 	}
 	conf := &platformconfig.Config{}
@@ -35,7 +35,7 @@ func seedLifecycleFixture(t *testing.T) (*gorm.DB, *platformconfig.Config, ident
 	if err := db.Create(&user).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&authgorm.UserRole{UserID: user.ID, RoleID: role.ID}).Error; err != nil {
+	if err := db.Create(&authgorm.UserRoleBinding{UserID: user.ID, RoleID: role.ID, ScopeType: "global", OrganizationID: 0}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&authgorm.UserAccessVersion{UserID: user.ID, Version: 7}).Error; err != nil {
@@ -89,7 +89,7 @@ func TestSeedAdminDoesNotRecreateClearedBindingOrRewritePassword(t *testing.T) {
 	if err := db.Delete(&user).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Delete(&authgorm.UserRole{}, "user_id = ? AND role_id = ?", user.ID, role.ID).Error; err != nil {
+	if err := db.Delete(&authgorm.UserRoleBinding{}, "user_id = ? AND role_id = ?", user.ID, role.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Transaction(func(tx *gorm.DB) error { return identitygorm.SeedAdminUser(tx, conf) }); err == nil {
@@ -103,7 +103,7 @@ func TestSeedAdminDoesNotRecreateClearedBindingOrRewritePassword(t *testing.T) {
 		t.Fatalf("rejected restoration changed identity: %#v", after)
 	}
 	var links int64
-	if err := db.Model(&authgorm.UserRole{}).Where("user_id = ?", user.ID).Count(&links).Error; err != nil || links != 0 {
+	if err := db.Model(&authgorm.UserRoleBinding{}).Where("user_id = ?", user.ID).Count(&links).Error; err != nil || links != 0 {
 		t.Fatalf("cleared bindings were recreated: count=%d err=%v", links, err)
 	}
 	version, err := authgorm.NewAccessVersions(db).Current(context.Background(), user.ID)
@@ -202,7 +202,7 @@ func TestSeedAdminCreateRejectsInvalidPasswordWithoutWrites(t *testing.T) {
 	for _, tc := range invalidSeedPasswordCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			db := testutil.OpenIsolatedSQLite(t)
-			if err := db.AutoMigrate(&identitygorm.UserModel{}, &authgorm.Role{}, &authgorm.UserRole{}, &authgorm.UserAccessVersion{}); err != nil {
+			if err := db.AutoMigrate(&identitygorm.UserModel{}, &authgorm.Role{}, &authgorm.UserRoleBinding{}, &authgorm.UserAccessVersion{}); err != nil {
 				t.Fatal(err)
 			}
 			role := authgorm.Role{Name: "Administrator", Code: "admin", Status: 1}
@@ -224,11 +224,11 @@ func TestSeedAdminCreateRejectsInvalidPasswordWithoutWrites(t *testing.T) {
 			if err := db.Unscoped().Model(&identitygorm.UserModel{}).Count(&userCount).Error; err != nil {
 				t.Fatal(err)
 			}
-			if err := db.Model(&authgorm.UserRole{}).Count(&roleLinkCount).Error; err != nil {
+			if err := db.Model(&authgorm.UserRoleBinding{}).Count(&roleLinkCount).Error; err != nil {
 				t.Fatal(err)
 			}
 			if userCount != 0 || roleLinkCount != 0 {
-				t.Fatalf("invalid seed password wrote rows: users=%d user_roles=%d", userCount, roleLinkCount)
+				t.Fatalf("invalid seed password wrote rows: users=%d user_role_bindings=%d", userCount, roleLinkCount)
 			}
 		})
 	}
@@ -270,7 +270,7 @@ func TestSeedAdminRestoreRejectsInvalidPasswordWithoutMutation(t *testing.T) {
 func TestSeedAdminPersistsCost12HashOnCreateAndRestore(t *testing.T) {
 	t.Run("create", func(t *testing.T) {
 		db := testutil.OpenIsolatedSQLite(t)
-		if err := db.AutoMigrate(&identitygorm.UserModel{}, &authgorm.Role{}, &authgorm.UserRole{}, &authgorm.UserAccessVersion{}); err != nil {
+		if err := db.AutoMigrate(&identitygorm.UserModel{}, &authgorm.Role{}, &authgorm.UserRoleBinding{}, &authgorm.UserAccessVersion{}); err != nil {
 			t.Fatal(err)
 		}
 		role := authgorm.Role{Name: "Administrator", Code: "admin", Status: 1}
@@ -303,7 +303,7 @@ func TestSeedAdminPersistsCost12HashOnCreateAndRestore(t *testing.T) {
 			t.Fatalf("created admin password hash mismatch: %v", err)
 		}
 		var links int64
-		if err := db.Model(&authgorm.UserRole{}).Where("user_id = ? AND role_id = ?", created.ID, role.ID).Count(&links).Error; err != nil || links != 1 {
+		if err := db.Model(&authgorm.UserRoleBinding{}).Where("user_id = ? AND role_id = ? AND scope_type = ? AND organization_id = 0", created.ID, role.ID, "global").Count(&links).Error; err != nil || links != 1 {
 			t.Fatalf("created admin role links = %d, err = %v", links, err)
 		}
 	})

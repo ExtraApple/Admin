@@ -125,12 +125,6 @@ func (adapter organizationScopeAdapter) WithLockedHierarchy(ctx context.Context,
 	return organization.NewScopeReader(adapter.fixture.organizations, organization.NewHierarchy(adapter.fixture.organizations)).WithLockedHierarchy(ctx, operation)
 }
 
-func (adapter organizationScopeAdapter) MemberOrganizationIDs(ctx context.Context, userID uint) ([]uint, error) {
-	return adapter.fixture.organizations.MemberOrganizationIDs(ctx, userID)
-}
-func (adapter organizationScopeAdapter) MemberOrgIDs(ctx context.Context, userID uint) ([]uint, error) {
-	return adapter.fixture.organizations.MemberOrgIDs(ctx, userID)
-}
 func (adapter organizationScopeAdapter) DescendantIDs(ctx context.Context, ids []uint) ([]uint, error) {
 	return organization.NewHierarchy(adapter.fixture.organizations).DescendantIDs(ctx, ids)
 }
@@ -143,18 +137,17 @@ func (adapter organizationScopeAdapter) MemberUserIDs(ctx context.Context, organ
 func (adapter organizationScopeAdapter) CurrentMemberUserIDs(ctx context.Context, organizationID uint) ([]uint, error) {
 	return adapter.fixture.organizations.CurrentMemberUserIDs(ctx, organizationID)
 }
-
-func (adapter organizationScopeAdapter) CurrentMembersByOrgs(ctx context.Context, organizationIDs []uint) ([]uint, error) {
-	return adapter.fixture.organizations.CurrentMembersByOrgs(ctx, organizationIDs)
+func (adapter organizationScopeAdapter) OrganizationNames(ctx context.Context, ids []uint) (map[uint]string, error) {
+	return organization.NewScopeReader(adapter.fixture.organizations, organization.NewHierarchy(adapter.fixture.organizations)).OrganizationNames(ctx, ids)
 }
 
 func TestListAuthorizationRisksAggregatesRulesAndUsesStableOrdering(t *testing.T) {
 	fixture := newAuthorizationFixture(t)
 	ctx := context.Background()
-	admin := domain.Role{Name: "Admin", Code: "admin", Status: 1, DataScope: domain.DataScopeAll}
-	disabledMenuRole := domain.Role{Name: "Disabled menu", Code: "disabled-menu", Status: 1, DataScope: domain.DataScopeSelf}
-	missingPermRole := domain.Role{Name: "Missing permission", Code: "missing-permission", Status: 1, DataScope: domain.DataScopeSelf}
-	usedNoPermRole := domain.Role{Name: "Used without permission", Code: "used-without-permission", Status: 1, DataScope: domain.DataScopeSelf}
+	admin := domain.Role{Name: "Admin", Code: "admin", Status: 1, ScopeLevel: domain.ScopeLevelGlobal}
+	disabledMenuRole := domain.Role{Name: "Disabled menu", Code: "disabled-menu", Status: 1, ScopeLevel: domain.ScopeLevelScoped}
+	missingPermRole := domain.Role{Name: "Missing permission", Code: "missing-permission", Status: 1, ScopeLevel: domain.ScopeLevelScoped}
+	usedNoPermRole := domain.Role{Name: "Used without permission", Code: "used-without-permission", Status: 1, ScopeLevel: domain.ScopeLevelScoped}
 	for _, role := range []*domain.Role{&admin, &disabledMenuRole, &missingPermRole, &usedNoPermRole} {
 		if err := fixture.repository.CreateRole(ctx, role); err != nil {
 			t.Fatalf("create role %s: %v", role.Code, err)
@@ -162,16 +155,16 @@ func TestListAuthorizationRisksAggregatesRulesAndUsesStableOrdering(t *testing.T
 	}
 	grantFixtureRolePermissions(t, fixture, admin.ID, "admin.read")
 	grantFixtureRolePermissions(t, fixture, disabledMenuRole.ID, "menu.read")
-	if err := setFixtureRoleUsers(ctx, fixture.repository, admin.ID, []uint{1}); err != nil {
+	if err := addFixtureBinding(ctx, fixture.repository, 1, admin.ID, domain.BindingGlobal, 0); err != nil {
 		t.Fatalf("assign admin role: %v", err)
 	}
-	if err := setFixtureRoleUsers(ctx, fixture.repository, disabledMenuRole.ID, []uint{10}); err != nil {
+	if err := addFixtureBinding(ctx, fixture.repository, 10, disabledMenuRole.ID, domain.BindingSelf, 0); err != nil {
 		t.Fatalf("assign disabledMenuRole: %v", err)
 	}
-	if err := setFixtureRoleUsers(ctx, fixture.repository, missingPermRole.ID, []uint{10}); err != nil {
+	if err := addFixtureBinding(ctx, fixture.repository, 10, missingPermRole.ID, domain.BindingSelf, 0); err != nil {
 		t.Fatalf("assign missingPermRole: %v", err)
 	}
-	if err := setFixtureRoleUsers(ctx, fixture.repository, usedNoPermRole.ID, []uint{12}); err != nil {
+	if err := addFixtureBinding(ctx, fixture.repository, 12, usedNoPermRole.ID, domain.BindingSelf, 0); err != nil {
 		t.Fatalf("assign usedNoPermRole: %v", err)
 	}
 	fixture.users[1] = identitydomain.DirectoryUser{ID: 1, Username: "admin", Status: 1}
@@ -223,7 +216,7 @@ func TestListAuthorizationRisksAggregatesRulesAndUsesStableOrdering(t *testing.T
 	if got := page.List[3]; got.Resource != "user" || got.ResourceID != 11 || got.IssueKinds[0] != application.RiskKindManagedUserWithoutRole {
 		t.Fatalf("fourth risk = %#v", got)
 	}
-	if page.Scope.DataScope != string(domain.DataScopeAll) || page.Scope.OrganizationCount != 2 {
+	if page.Scope.ScopeMode != "global" || page.Scope.OrganizationCount != 2 {
 		t.Fatalf("overview scope = %#v", page.Scope)
 	}
 }
@@ -231,12 +224,12 @@ func TestListAuthorizationRisksAggregatesRulesAndUsesStableOrdering(t *testing.T
 func TestGetAuthorizationOverviewReturnsSummaryTopTenAndEmptySafeArrays(t *testing.T) {
 	fixture := newAuthorizationFixture(t)
 	ctx := context.Background()
-	admin := domain.Role{Name: "Admin", Code: "admin", Status: 1, DataScope: domain.DataScopeAll}
+	admin := domain.Role{Name: "Admin", Code: "admin", Status: 1, ScopeLevel: domain.ScopeLevelGlobal}
 	if err := fixture.repository.CreateRole(ctx, &admin); err != nil {
 		t.Fatalf("create admin role: %v", err)
 	}
 	grantFixtureRolePermissions(t, fixture, admin.ID, "admin.read")
-	if err := setFixtureRoleUsers(ctx, fixture.repository, admin.ID, []uint{1}); err != nil {
+	if err := addFixtureBinding(ctx, fixture.repository, 1, admin.ID, domain.BindingGlobal, 0); err != nil {
 		t.Fatalf("assign admin role: %v", err)
 	}
 	fixture.users[1] = identitydomain.DirectoryUser{ID: 1, Username: "admin", Status: 1}
@@ -265,7 +258,7 @@ func TestGetAuthorizationOverviewReturnsSummaryTopTenAndEmptySafeArrays(t *testi
 	if overview.Risks.Items[0].IssueKinds == nil || overview.Risks.Items[0].SessionPolicy.RevalidateOnNextRequest != true {
 		t.Fatalf("overview risk policy = %#v", overview.Risks.Items[0])
 	}
-	if overview.Scope.DataScope != string(domain.DataScopeAll) || overview.Scope.OrganizationCount != 1 {
+	if overview.Scope.ScopeMode != "global" || overview.Scope.OrganizationCount != 1 {
 		t.Fatalf("overview scope = %#v", overview.Scope)
 	}
 
@@ -273,17 +266,17 @@ func TestGetAuthorizationOverviewReturnsSummaryTopTenAndEmptySafeArrays(t *testi
 	if err != nil {
 		t.Fatalf("list authorization risks: %v", err)
 	}
-	if page.Scope.DataScope != overview.Scope.DataScope || page.Scope.OrganizationCount != overview.Scope.OrganizationCount {
+	if page.Scope.ScopeMode != overview.Scope.ScopeMode || page.Scope.OrganizationCount != overview.Scope.OrganizationCount {
 		t.Fatalf("risk page scope = %#v, overview scope = %#v", page.Scope, overview.Scope)
 	}
 
 	cleanFixture := newAuthorizationFixture(t)
-	cleanAdmin := domain.Role{Name: "Admin", Code: "admin", Status: 1, DataScope: domain.DataScopeAll}
+	cleanAdmin := domain.Role{Name: "Admin", Code: "admin", Status: 1, ScopeLevel: domain.ScopeLevelGlobal}
 	if err := cleanFixture.repository.CreateRole(ctx, &cleanAdmin); err != nil {
 		t.Fatalf("create clean admin role: %v", err)
 	}
 	grantFixtureRolePermissions(t, cleanFixture, cleanAdmin.ID, "admin.read")
-	if err := setFixtureRoleUsers(ctx, cleanFixture.repository, cleanAdmin.ID, []uint{1}); err != nil {
+	if err := addFixtureBinding(ctx, cleanFixture.repository, 1, cleanAdmin.ID, domain.BindingGlobal, 0); err != nil {
 		t.Fatalf("assign clean admin role: %v", err)
 	}
 	cleanFixture.users[1] = identitydomain.DirectoryUser{ID: 1, Username: "admin", Status: 1}
@@ -300,18 +293,18 @@ func TestGetAuthorizationOverviewReturnsSummaryTopTenAndEmptySafeArrays(t *testi
 func TestListAuthorizationRisksValidatesAndFilters(t *testing.T) {
 	fixture := newAuthorizationFixture(t)
 	ctx := context.Background()
-	admin := domain.Role{Name: "Admin", Code: "admin", Status: 1, DataScope: domain.DataScopeAll}
-	missing := domain.Role{Name: "Missing permission", Code: "missing-permission", Status: 1, DataScope: domain.DataScopeSelf}
+	admin := domain.Role{Name: "Admin", Code: "admin", Status: 1, ScopeLevel: domain.ScopeLevelGlobal}
+	missing := domain.Role{Name: "Missing permission", Code: "missing-permission", Status: 1, ScopeLevel: domain.ScopeLevelScoped}
 	for _, role := range []*domain.Role{&admin, &missing} {
 		if err := fixture.repository.CreateRole(ctx, role); err != nil {
 			t.Fatalf("create role %s: %v", role.Code, err)
 		}
 	}
 	grantFixtureRolePermissions(t, fixture, admin.ID, "admin.read")
-	if err := setFixtureRoleUsers(ctx, fixture.repository, admin.ID, []uint{1}); err != nil {
+	if err := addFixtureBinding(ctx, fixture.repository, 1, admin.ID, domain.BindingGlobal, 0); err != nil {
 		t.Fatalf("assign admin role: %v", err)
 	}
-	if err := setFixtureRoleUsers(ctx, fixture.repository, missing.ID, []uint{10}); err != nil {
+	if err := addFixtureBinding(ctx, fixture.repository, 10, missing.ID, domain.BindingSelf, 0); err != nil {
 		t.Fatalf("assign missing role: %v", err)
 	}
 	fixture.users[1] = identitydomain.DirectoryUser{ID: 1, Username: "admin", Status: 1}
@@ -390,7 +383,7 @@ func (adapter sqliteOverviewOrgAdapter) AllOrganizations(ctx context.Context) ([
 	}
 	result := make([]application.OverviewOrganizationSummary, len(rows))
 	for index, row := range rows {
-		result[index] = application.OverviewOrganizationSummary{ID: row.ID, Name: row.Name}
+		result[index] = application.OverviewOrganizationSummary{ID: row.ID, ParentID: row.ParentID, Name: row.Name}
 	}
 	return result, nil
 }
@@ -402,7 +395,7 @@ func (adapter sqliteOverviewOrgAdapter) OrganizationsByIDs(ctx context.Context, 
 	}
 	result := make([]application.OverviewOrganizationSummary, len(rows))
 	for index, row := range rows {
-		result[index] = application.OverviewOrganizationSummary{ID: row.ID, Name: row.Name}
+		result[index] = application.OverviewOrganizationSummary{ID: row.ID, ParentID: row.ParentID, Name: row.Name}
 	}
 	return result, nil
 }
@@ -426,23 +419,37 @@ func TestAuthorizationOverviewUsesFixedBatchQueries(t *testing.T) {
 		if err := db.AutoMigrate(append(append(authgorm.Models(), navigation.Models()...), organization.Models()...)...); err != nil {
 			t.Fatalf("migrate overview fixture: %v", err)
 		}
+		units := make([]organization.Unit, datasetSize)
+		for index := range units {
+			code := "org-" + string(rune('a'+index%26)) + string(rune('0'+index/26))
+			units[index] = organization.Unit{Name: "Org-" + code, Code: code, Status: 1}
+		}
+		if err := db.Create(&units).Error; err != nil {
+			t.Fatalf("create organizations: %v", err)
+		}
 		roles := make([]authgorm.Role, datasetSize)
 		users := make(fixtureUserDirectory, datasetSize)
 		for index := range roles {
 			code := "role-" + string(rune('a'+index%26)) + string(rune('0'+index/26))
+			level := string(domain.ScopeLevelScoped)
 			if index == 0 {
 				code = "admin"
+				level = string(domain.ScopeLevelGlobal)
 			}
-			roles[index] = authgorm.Role{Name: "Role-" + code, Code: code, Status: 1, DataScope: string(domain.DataScopeAll)}
+			roles[index] = authgorm.Role{Name: "Role-" + code, Code: code, Status: 1, ScopeLevel: level}
 			id := uint(index + 1)
 			users[id] = identitydomain.DirectoryUser{ID: id, Username: "user", Status: 1}
 		}
 		if err := db.Create(&roles).Error; err != nil {
 			t.Fatalf("create roles: %v", err)
 		}
-		assignments := make([]authgorm.UserRole, len(roles))
+		assignments := make([]authgorm.UserRoleBinding, len(roles))
 		for index := range roles {
-			assignments[index] = authgorm.UserRole{UserID: uint(index + 1), RoleID: roles[index].ID}
+			if index == 0 {
+				assignments[index] = authgorm.UserRoleBinding{UserID: 1, RoleID: roles[0].ID, ScopeType: string(domain.BindingGlobal)}
+				continue
+			}
+			assignments[index] = authgorm.UserRoleBinding{UserID: uint(index + 1), RoleID: roles[index].ID, ScopeType: string(domain.BindingOrgTree), OrganizationID: units[index].ID}
 		}
 		if err := db.Create(&assignments).Error; err != nil {
 			t.Fatalf("create role assignments: %v", err)

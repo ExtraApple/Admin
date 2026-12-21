@@ -81,7 +81,7 @@ func TestAdminMixedNicknameAndIdentityChangesAdvanceVersionOnce(t *testing.T) {
 				t.Fatalf("mixed update version=%d error=%v want=8", version, err)
 			}
 			var links int64
-			if err := db.Table("user_roles").Where("user_id = ?", user.ID).Count(&links).Error; err != nil || links != 0 {
+			if err := db.Table("user_role_bindings").Where("user_id = ?", user.ID).Count(&links).Error; err != nil || links != 0 {
 				t.Fatalf("legacy field invented RBAC identity: links=%d error=%v", links, err)
 			}
 		})

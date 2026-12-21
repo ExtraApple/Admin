@@ -123,7 +123,7 @@ func (capability navigationAuthorizationCapability) LockRoleConfiguration(ctx co
 	return navigation.RoleConfigurationFact{Exists: true, Protected: authdomain.IsProtectedRole(role.Code)}, nil
 }
 func (capability navigationAuthorizationCapability) UserAccess(ctx context.Context, userID uint) (navigation.UserAccess, error) {
-	roles, err := capability.repository.RolesForUser(ctx, userID)
+	bindings, err := capability.repository.BindingsForUser(ctx, userID)
 	if err != nil {
 		return navigation.UserAccess{}, err
 	}
@@ -131,13 +131,18 @@ func (capability navigationAuthorizationCapability) UserAccess(ctx context.Conte
 	if err != nil {
 		return navigation.UserAccess{}, err
 	}
-	roleIDs := make([]uint, len(roles))
+	roleIDs := make([]uint, 0, len(bindings))
+	seen := make(map[uint]struct{}, len(bindings))
 	isAdmin := false
-	for index, role := range roles {
-		roleIDs[index] = role.ID
-		if role.Code == "admin" {
+	for _, active := range bindings {
+		if authdomain.IsGlobalAdmin(active.Role.Code, active.Binding.ScopeType, active.Binding.OrganizationID) {
 			isAdmin = true
 		}
+		if _, exists := seen[active.Role.ID]; exists {
+			continue
+		}
+		seen[active.Role.ID] = struct{}{}
+		roleIDs = append(roleIDs, active.Role.ID)
 	}
 	return navigation.UserAccess{RoleIDs: roleIDs, IsAdmin: isAdmin, Permissions: permissions}, nil
 }
