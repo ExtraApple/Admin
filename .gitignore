@@ -8,5 +8,3 @@ node_modules/
 /web/dist/
 /live-login.png
 /openspec/changes/
-/.trellis/tasks/
-/.trellis/workspace/
