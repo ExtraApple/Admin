@@ -32,32 +32,76 @@
 | `web/` | React 工作台、内存会话、集中响应 Client 与权限导航 | `src/App.tsx`、`src/lib/api.ts`、`src/lib/session.tsx`、`src/pages/ManagementPages.tsx` |
 | `testsupport/` | 全仓测试基建：架构边界与命名长度 AST 门禁、隔离 SQLite 辅助、前后端共享响应契约夹具与真实中间件门禁 | `architecture_boundary_test.go`、`testutil/README.md`、`testdata/api-response-contract.json` |
 
-## 模块内依赖
+## 架构边界与编码约定
 
-复杂模块使用 `adapters -> application -> domain` 方向；简单模块保持扁平。Application 所需的跨模块能力由调用方在 `contracts.go` 声明最小接口，再由 App 注入实现。业务模块不得导入其他模块的 Adapter、`internal/app` 或全局运行时状态。
+### 模块内依赖与薄组合根
 
-- Messaging RabbitMQ、Outbox 和 DLQ Recorder 处置见 [`runbooks/messaging.md`](runbooks/messaging.md)。
-- 工作台启动、代理、生产 SPA 回退和原生响应入口见 [根 README](../README.md#管理工作台)；隔离运行环境见 [`runbooks/configuration.md`](runbooks/configuration.md#工作台隔离联调环境)。
-- 真实用户归属读模型在 `internal/identity/application/admin_users.go`；用户定向作用域角色绑定写入（`PUT /api/admin/users/:id/role-bindings`，含 Scope Ceiling 与 Grant Ceiling）由 Authorization 拥有，人事组织归属写入（`PUT /api/admin/users/:id/organizations`）在 `internal/organization/user_memberships.go`。页面不得跨越这两个所有权或通过整组覆盖模拟逐人修改。
-- 工作台现行规格与响应契约分别见 [`admin-workbench`](../openspec/specs/admin-workbench/spec.md) 和 [`api-response-contract`](../openspec/specs/api-response-contract/spec.md)（源自历史变更 `build-admin-workbench` 与 `standardize-api-response-contract`）。
+- **固定单向依赖**：复杂模块遵循 `adapters -> application -> domain` 单向依赖；简单模块保持扁平（`navigation`、`organization`、`dictionary`、`audit`、`uploadsecurity`、`routecatalog`、`apidoc`）。`domain` 与 `application` 层严禁导入 `gin`、`gorm`、`go-redis`、`minio-go`、`/adapter(s)` 或 `/global`。
+- **跨模块调用**：由调用方在自身 `contracts.go` 声明最小接口并由 `internal/app` 装配；业务模块禁止导入其他模块的 `adapters/`、`internal/app` 或全局运行时状态。
+- **薄组合根边界（`internal/app`）**：`internal/app` 仅允许构造基础设施、实例化模块、装配 `Dependencies`、做轻量类型桥接、收集 Route Descriptor、编排迁移/Seed 阶段顺序及挂载后台任务。**严禁**在 `internal/app/` 下直接读写业务表（AST 门禁强制拦截），严禁把业务编排、跨模块读聚合、清理调度或数据迁移钩子塞进 `internal/app`，亦不得用运行时类型断言绕过缺失的 Contract 方法。
 
-Route Descriptor 是业务 HTTP 入口的唯一声明。新增或修改接口时，同时更新 Handler、访问等级、默认权限码、审计分类和完整 OpenAPI operation；App 从 Route Catalog Snapshot 统一执行 Gin 注册、启动 Seed、API/权限同步和文档生成。
+### HTTP 路由、访问等级与统一响应
 
-## 后端 Go 命名约定
+- **唯一路由声明与注册点**：`internal/app/http.go` 仅通过 `routecatalog.Catalog` 注册业务路由，禁止在别处直接调用 Gin `.GET/.POST/...` 注册业务入口。新增或修改接口时，必须在 Route Descriptor 中同步补全 Method、Path、Handler、静态 `AccessLevel`（`Public` / `Authenticated` / `PermissionControlled`）、默认权限码、审计分类与完整 OpenAPI operation/schema。
+- **静态最低认证门槛**：Route Catalog 的 `AccessLevel` 是最低认证下限，运行时 API Metadata 不得将 `Authenticated` 或 `PermissionControlled` 路由降级为匿名可访问。
+- **统一 JSON 响应信封**：所有业务 JSON 响应必须通过 `internal/platform/httpresponse` 输出 `{code, error_code, msg, data}`（成功时 `msg="success"`、`error_code=""`，无值用 `null`，空列表用 `[]`）。二进制下载、头像、HTML 与原始 OpenAPI 为显式原生响应例外，流提交后不得追加 JSON。
+
+### 后端 Go 命名与 GORM 约定
 
 1. **长度上限与 AST 门禁**：`internal/**` 与 `main.go` 生产代码中的函数、类型方法及接口方法名称不得超过 24 字符，由 `TestArchitectureProductionFunctionNameLength` 强制校验；极少数与领域类型严格配对的导出构造器或错误定义可登记于显式豁免表（附理由、上限 28 字符，陈旧条目自动拦截）。
 2. **避免上下文重复与统一短词**：函数/方法复用包名与接收者上下文，不重复拼接模块前缀；高频跨模块概念统一使用 `Org`、`DLQ`、`Perm`、`Auth`、`Msg`、`WS`；同包内 3 个及以上长前缀 Functional Option 优先收敛为 `<Feature>Options` 结构体。
 3. **持久化适配器按 Contract 对齐**：若 Application 已拆分独立仓储 Contract 与 `Dependencies` 字段（如 `files/adapters/gorm` 区分 `NewRepository` 与 `NewMessageImageStore`），适配器按 Contract 分离，避免单宽结构体叠加冗长方法前缀。
+4. **GORM 查询与脱敏日志**：存在性校验与 Seed 查询优先使用 `db.Limit(1).Find(&dest)` 并检查 `tx.RowsAffected == 0`，避免 `First` 产生无关 `record not found` 日志；GORM 日志统一经 `internal/platform/database` Zap 脱敏输出，严禁打印密码、Token、密钥或原始敏感请求体；关联状态变更与授权版本递增须按契约置于同一事务内。
 
-## 验证入口
+### 相关模块入口
+
+- Scoped RBAC 锁序、委派上限与错误码矩阵见 [`modules/data-scope.md`](modules/data-scope.md)。
+- 前端工作台 API Client、会话安全与 Radix Portal 检查清单见 [`modules/admin-workbench.md`](modules/admin-workbench.md)；启动代理与部署边界见 [根 README](../README.md#管理工作台)、[`runbooks/configuration.md`](runbooks/configuration.md#工作台隔离联调环境)。
+- Messaging RabbitMQ、Outbox 和 DLQ Recorder 处置见 [`runbooks/messaging.md`](runbooks/messaging.md)。
+- 真实用户归属读模型在 `internal/identity/application/admin_users.go`；用户定向作用域角色绑定写入（`PUT /api/admin/users/:id/role-bindings`）归属 Authorization，人事组织归属写入（`PUT /api/admin/users/:id/organizations`）归属 Organization。
+- 工作台现行规格与响应契约见 [`admin-workbench`](../openspec/specs/admin-workbench/spec.md) 和 [`api-response-contract`](../openspec/specs/api-response-contract/spec.md)。
+
+## 验证门禁与跨层收口清单
+
+### 后端快速门禁与全量回归
 
 ```powershell
+# 20 项架构边界与 24 字符 AST 命名门禁（模块根目录、薄组合根、必填依赖装配）
 go test ./testsupport -run TestArchitecture -count=1
+
+# Route Catalog、OpenAPI 生成、组合根与启动装配
 go test ./internal/routecatalog ./internal/app -count=1
+
+# 受影响模块及调用方单测（改动涉及 platform/app/routecatalog 或 3+ 模块时跑全量）
+go test ./internal/<changed-module>/... -count=1
 go test ./... -count=1
 ```
 
-第一条包含全部 20 个架构边界测试，其中 `TestArchitectureDeclaredDependenciesAreWired`
-校验每个 `Dependencies` 结构体的 `required` 字段是否已被组合根显式装配，`TestArchitectureAppDoesNotDirectlyQueryOrWriteBusinessTables` 校验 `internal/app/` 全部生产文件不直接读写业务表，`TestArchitectureProductionFunctionNameLength` 校验生产函数与接口方法命名长度上限及豁免表有效性。
+### 真实中间件门禁（SQLite 不可替代）
 
-真实 MySQL、Redis 和 MinIO 门禁位于 `testsupport/testutil/run-*-gate.ps1`；这些门禁验证 SQLite 无法覆盖的锁、并发、DDL、缓存和对象存储语义。
+涉及 MySQL 锁/DDL/并发、Redis 流/TTL/原子脚本、MinIO 对象清理或 RabbitMQ 拓扑/DLQ 语义时，必须在隔离本地环境运行对应门禁（见 [`testsupport/testutil/README.md`](../testsupport/testutil/README.md) 与 [`runbooks/configuration.md`](runbooks/configuration.md)）：
+
+- MySQL / Redis / MinIO：`testsupport/testutil/run-{mysql,redis,minio}-gate.ps1`（MySQL 门禁必须跑完整 `-tags=mysql_integration ./...`，不得仅用 `-run TestMySQL` 过滤以免漏跑）。
+- RabbitMQ：`go test -tags=rabbitmq_integration ./... -count=1`。
+- 本地缺少中间件时须显式报告未跑项，不得声称全量通过。
+
+### 前端与 OpenSpec 格式门禁
+
+```powershell
+npm --prefix web run typecheck
+npm --prefix web run test
+npm --prefix web run build
+openspec validate --specs --no-interactive   # 更新 openspec/specs/ 后必跑，要求 0 failed
+```
+
+### 跨层收口检查清单（Auth / Route / API / Menu / UI）
+
+凡涉及接口、RBAC、菜单或工作台的改动，收口前须逐项核对：
+
+1. **Route Catalog 与 OpenAPI**：新增/修改接口均已通过 Route Descriptor 声明静态 `AccessLevel`、默认权限码、审计分类与完整 OpenAPI Schema。
+2. **API Metadata 与漂移态**：核对四类 `route_state`（`matched`、`metadata_only`、`catalog_only`、`access_mismatch`）及只读 `expected_need_auth` / `expected_permission_code`，确保运行时元数据不降低静态认证门槛。
+3. **权限码与菜单绑定**：核对清空 `permission_code`（`""`）时的 `menu_apis` 冲突拦截、Navigation 原子同步与授权版本失效。
+4. **高影响影响预览门禁**：核对高影响写操作（改权限/状态、删除、同步、漂移对齐、废弃清理、生成按钮）上的 `menu-api-impact-preview` fingerprint 校验。
+5. **前后端契约一致**：同步 `web/src/lib/{models,api,errors}.ts`、`testsupport/testdata/api-response-contract.json`（共享错误文案变化时）及 `*.test.tsx`；字符数与 UTF-8 字节数统计保持 Go（`utf8.RuneCountInString` / `len`）与 JS（`[...v].length` / `TextEncoder`）口径一致。
+6. **Scoped RBAC 与审计分类闭环**：核对所有作用域写入口均传入精确 `permCode`、遵守 InnoDB 规范锁序、不在 `Authorization` 之外二次展开 `DescendantIDs`，并在增删权限写路由时同步对齐 `internal/audit/service.go` `Classify`（详见 [`modules/data-scope.md`](modules/data-scope.md#并发加锁顺序与工程不变量)）。
+7. **规格与现行文档同步**：涉及外部可观察行为变化时同步更新 `openspec/specs/<cap>/spec.md` 并跑 `openspec validate --specs --no-interactive`；涉及环境变量、中间件拓扑或模块入口变化时同步对应 `docs/runbooks/`、`docs/modules/` 或本文（严禁改写只读 `docs/archive/`）。

@@ -17,13 +17,7 @@
 - 在自行编写实现或增加依赖包之前，优先检查项目中已经存在的依赖。没有检查库的文档和类型定义之前，不要假设它不具备所需能力。
 - 从长期角度做架构决策。不要接受只解决当前问题、并且计划以后替换的临时方案。
 
-## 智能体工作流与文档
+## 开发工作流与文档
 
-### 开发工作流（Trellis Mode A）
-
-- 本仓库统一使用 **Trellis**（`.trellis/workflow.md`、`.trellis/spec/`）驱动任务规划、编码规范按需注入、实现与验收闭环；不要再主动走 `openspec-propose` / `openspec-apply-change` / `openspec-verify-change` / `openspec-archive-change` 执行流。
-- `openspec/specs/` 继续作为系统当前可观察行为的事实来源；仅在改动影响外部可观察行为时直接同步更新对应 `spec.md`，并运行 `openspec validate --specs --no-interactive`。详见 `.trellis/spec/guides/cross-layer-and-openspec.md`。
-
-### 领域文档
-
-本项目使用单一上下文维护领域文档。领域术语定义在根目录的 `CONTEXT.md` 中，架构决策记录存储在 `docs/adr/` 中。详细说明参见 `docs/README.md` 的「领域文档与治理规则」章节。
+- 本仓库使用 **OpenSpec**（`openspec/specs/`、`openspec/changes/`、`openspec/config.yaml`）管理行为规格与变更提案；涉及外部可观察行为改动时同步对应 `spec.md` 并运行 `openspec validate --specs --no-interactive`。
+- 架构边界、命名约定、验证门禁与跨层检查清单见 `docs/module-navigation.md`，Scoped RBAC 锁序与委派契约见 `docs/modules/data-scope.md`，前端工作台约定见 `docs/modules/admin-workbench.md`，完整索引见 `docs/README.md`。

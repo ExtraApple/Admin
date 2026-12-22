@@ -1,14 +1,13 @@
 # OpenSpec 使用说明
 
-这个目录维护系统当前外部可观察行为的事实来源（`specs/`）与只读 OpenSpec 配置（`config.yaml`）。
+这个目录维护系统当前外部可观察行为的事实来源（`specs/`）、变更工作区（`changes/`，本地 `.gitignore` 不入库）与 OpenSpec 配置（`config.yaml`）。
 
 ## 目录职责
 
 - `specs/`：当前系统已经具备的真实行为规格（共 21 份主规格）。内容聚焦外部可观察行为、契约与边界约束。
-- `config.yaml`：在 Trellis Mode A 下保留为只读架构上下文与格式参考。
-- `../.trellis/tasks/`：仓库唯一的任务规划与执行工作区（编码规范与架构门禁位于 `../.trellis/spec/`，分工详见 [跨层闭环与 Mode A 指南](../.trellis/spec/guides/cross-layer-and-openspec.md)）。
-- `../CONTEXT.md`：统一领域术语与禁用同义词。
-- `../docs/`：模块代码导航、业务摘要、运维手册、架构决策（ADR）与只读历史归档。
+- `changes/`：本地开发阶段的变更提案、delta specs、设计与任务清单工作区；验收后同步回 `specs/` 并归档至 `changes/archive/`。
+- `config.yaml`：项目架构上下文、核心概念边界与 OpenSpec 各产物生成规则。
+- `../docs/`：模块代码导航与编码门禁（`module-navigation.md`）、业务模块边界（`modules/`）、运维手册（`runbooks/`）与只读历史归档（`archive/`）。
 
 ## 当前全部主规格（21 份）
 
@@ -36,13 +35,14 @@
 
 操作入口见 [根 README](../README.md#管理工作台)、[配置手册](../docs/runbooks/configuration.md#工作台隔离联调环境)、[文档总入口](../docs/README.md) 与 [模块导航](../docs/module-navigation.md)。
 
-## 工作流（Trellis Mode A）
+## 工作流
 
-本仓库采用 **Trellis Mode A**：`.trellis/tasks/` 是唯一的任务规划与实施工作流，不再创建或归档 OpenSpec 本地变更提案工作区。
+本仓库使用 OpenSpec 管理涉及外部可观察行为的变更：
 
-1. 在 `.trellis/tasks/` 下规划、实施并验证涉及外部可观察行为的改动。
-2. 改动完成后，直接更新对应 `openspec/specs/<capability>/spec.md` 中的 `Requirement` 与 `Scenario`。
-3. 每次编辑 `openspec/specs/` 后必须执行校验命令确认零报错：
+1. 使用 `openspec-propose`（或 `openspec-new-change` → `openspec-continue-change` / `openspec-ff-change`）在 `openspec/changes/<change>/` 下产出提案、delta specs、设计与任务清单。
+2. 使用 `openspec-apply-change` 按 `tasks.md` 实施并遵守 `../docs/module-navigation.md` 与对应模块文档中的编码及门禁约束。
+3. 使用 `openspec-verify-change` 核验实现与规格一致性，再经 `openspec-archive-change`（或 `openspec-sync-specs`）将 delta specs 合并回 `openspec/specs/` 并归档。
+4. 每次更新 `openspec/specs/` 后必须执行校验命令确认零报错：
 
 ```powershell
 openspec validate --specs --no-interactive
@@ -52,5 +52,5 @@ openspec validate --specs --no-interactive
 
 - 规格只写当前系统“外部可观察行为”，不写成长篇实现教程或一次性历史迁移叙事。
 - 保留 `Requirement` 和 `Scenario`（`WHEN`/`THEN`/`AND`）结构，确保 `openspec validate --specs --no-interactive` 通过。
-- 代码导航、配置手册、排障步骤与长篇说明放在 `../docs/`；编码约束放在 `../.trellis/spec/`。
+- 代码导航、架构编码约束与验证门禁放在 `../docs/module-navigation.md`；模块边界、运维手册与历史归档放在 `../docs/` 对应子目录。
 - 如果路由、模型、Redis key、MinIO bucket、RabbitMQ 拓扑或权限码会影响外部行为，要在规格里明确写出来。

@@ -1,9 +1,3 @@
-# Trellis Mode A Notice:
-# openspec/changes/ workflow is retired; .trellis/tasks/ is the sole task workflow.
-# Behavior updates are edited directly in openspec/specs/ and validated via
-# `openspec validate --specs --no-interactive`.
-# This file is retained as read-only architecture context and spec format reference.
-
 schema: spec-driven
 
 context: |
@@ -12,23 +6,23 @@ context: |
   模块边界：复杂模块遵循 adapters -> application -> domain 单向依赖，简单模块保持扁平；跨模块能力在调用方 contracts.go 声明最小接口并由 internal/app 装配；业务模块禁止导入其他模块 Adapter、internal/app 或全局状态。
   组合根与路由：internal/app 是唯一薄组合根、Gin 业务路由注册点（internal/app/http.go）及迁移/Seed 编排入口，禁止直写业务表。Route Descriptor 是业务 HTTP 入口与 OpenAPI（/docs、/docs/openapi.json）的唯一声明，禁止绕过 Route Catalog 直接注册业务路由。
   认证与契约：公开/会话控制接口含 /api/captcha、/api/register、/api/login、/api/refresh、/api/user/logout 等；已认证用户接口位于 /api/user；管理接口位于 /api/admin，静态 Access Level 为最低认证要求，并结合 API Metadata 与权限码做动态校验。所有业务 JSON 响应统一遵守 {code, error_code, msg, data} 契约；前端经 web/src/lib/api.ts 调用，采用内存 Access Token + HttpOnly Refresh Cookie 会话协议。
-  编码约束：生产函数、方法及接口方法命名上限 24 字符（由 testsupport/architecture_boundary_test.go AST 门禁校验）；GORM 存在性/Seed 查询优先用 Limit(1).Find 避免无关 record not found 日志。
-  文档与术语：领域术语以 CONTEXT.md 为准；openspec/specs/ 是当前系统可观察行为的事实来源；任务与变更工作流统一采用 Trellis Mode A（.trellis/tasks/），openspec/changes/ 已停用；长期取舍记入 docs/adr/；实现导航与运维手册维护在 docs/。
+  核心概念边界：停用用户 ≠ 登录锁定 ≠ 软删除用户 ≠ 匿名化墓碑；user_organizations（人事归属与消息受众）≠ user_role_bindings（Scoped RBAC 管理作用域）；Access Version（全局授权失效）≠ Login Session/SID（单会话撤销）；受保护身份/受保护角色 ≠ 当前有效管理员授权。
+  编码约束：生产函数、方法及接口方法命名上限 24 字符（由 testsupport/architecture_boundary_test.go AST 门禁校验）；GORM 存在性/Seed 查询优先用 Limit(1).Find 避免无关 record not found 日志。详见 docs/module-navigation.md。
+  文档与规范：openspec/specs/ 是当前系统可观察行为的事实来源，变更经 openspec/changes/ 提案并归档同步；架构边界与验证门禁见 docs/module-navigation.md，Scoped RBAC 锁序契约见 docs/modules/data-scope.md，前端工作台约定见 docs/modules/admin-workbench.md，运维手册见 docs/runbooks/（docs/archive/ 仅作只读历史归档）。
 
 rules:
   proposal:
-    - 优先说明用户、管理员或运维可感知的行为变化，统一使用 CONTEXT.md 中的领域术语。
+    - 优先说明用户、管理员或运维可感知的行为变化，概念命名与现有 openspec/specs/ 及 context 核心概念边界保持一致。
     - 当需求容易扩张范围时，必须写明非目标（Non-goals）。
     - 涉及 Route Descriptor、权限码、菜单/API 联动、数据库表/迁移、Redis key、MinIO bucket、RabbitMQ 拓扑或前端工作台入口时，必须明确列出。
   design:
-    - 遵循 docs/module-navigation.md 的模块化分层（adapters -> application -> domain）、最小 contracts.go 接口与薄组合根边界，严禁将业务逻辑或业务表读写放入 internal/app。
-    - 遵循后端 24 字符命名上限与统一短词约定（Org、DLQ、Perm、Auth、Msg、WS），避免上下文重复前缀。
-    - 涉及前端工作台时，遵守统一响应契约、web/src/lib/api.ts Client 规范、跨模块归属边界，以及浮层/Portal 变量、键盘焦点与未保存编辑保护等交互约束。
+    - 遵循 docs/module-navigation.md 的模块化分层（adapters -> application -> domain）、最小 contracts.go 接口、薄组合根边界、24 字符命名上限与统一短词约定（Org、DLQ、Perm、Auth、Msg、WS）。
+    - 涉及授权、作用域角色绑定、跨模块范围校验、组织/用户/角色并发写或权限审计分类时，必须遵守 docs/modules/data-scope.md（含按 permCode 求解、Scope/Grant Ceiling 与规范 InnoDB 锁序）。
+    - 涉及前端工作台时，必须遵守 docs/modules/admin-workbench.md（统一响应契约、web/src/lib/api.ts Client、跨模块归属边界、Radix Portal :root 变量、断点触控与未保存编辑保护）。
     - 优先做增量修改，避免无关跨模块重写；需要数据迁移、Seed 变更或高影响写入时，必须明确说明影响与回滚边界。
   specs:
     - 使用 Requirement 和 Scenario（WHEN/THEN/AND）结构，描述系统可观察行为、边界约束与错误语义。
     - 不写长代码块或工具操作流程；影响行为的路由、权限码、响应字段与存储/消息契约须明确写出。
   tasks:
     - 后端按受影响模块与分层拆任务：domain/application/adapters、contracts 与 Route Descriptor（含 OpenAPI）、internal/app 装配、测试、docs/spec 同步；前端按 web/src/lib/、web/src/pages/ 与 Vitest 测试拆分。
-    - 涉及后端结构、路由、依赖装配或命名变更时，必须包含门禁验证：go test ./testsupport -run TestArchitecture -count=1 与 go test ./internal/routecatalog ./internal/app -count=1 及受影响模块测试。
-    - 涉及前端工作台改动时，必须包含 npm --prefix web run typecheck 与 npm --prefix web run test。
+    - 验证门禁与跨层收口清单按 docs/module-navigation.md 执行：后端必跑 go test ./testsupport -run TestArchitecture -count=1 与 go test ./internal/routecatalog ./internal/app -count=1 及受影响模块测试；前端必跑 npm --prefix web run typecheck 与 npm --prefix web run test；更新规格后必跑 openspec validate --specs --no-interactive。

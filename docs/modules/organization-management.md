@@ -4,7 +4,7 @@
 
 ## 模块边界
 
-`internal/organization` 负责组织单位、组织树、人事成员关系（`user_organizations`）和资源 Scope 辅助。`user_organizations` 仅用于表达人事/目录归属（确定某组织下的成员列表及消息动态受众），不再驱动操作者自身的管理作用域或组织移树失效反查，详见 [ADR 0017](../adr/0017-scoped-rbac-role-bindings.md)。
+`internal/organization` 负责组织单位、组织树、人事成员关系（`user_organizations`）和资源 Scope 辅助。`user_organizations` 仅用于表达人事/目录归属（确定某组织下的成员列表及消息动态受众），不再驱动操作者自身的管理作用域或组织移树失效反查。
 
 ## 关键规则
 

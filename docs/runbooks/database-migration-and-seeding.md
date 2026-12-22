@@ -1,6 +1,6 @@
 # 数据库迁移和 Seed 初始化
 
-> 本文只记录当前启动行为和运维边界。开发阶段继续使用 AutoMigrate 与幂等 Seed 的决策见 [`0002-development-database-evolution-with-automigrate-and-seed.md`](../adr/0002-development-database-evolution-with-automigrate-and-seed.md)。架构事实以 [`openspec/specs/modular-layered-architecture/spec.md`](../../openspec/specs/modular-layered-architecture/spec.md) 为准。
+> 本文只记录当前启动行为和运维边界。开发阶段继续使用 AutoMigrate 与幂等 Seed（正式生产演进前须切换为显式 SQL migration）；架构事实以 [`openspec/specs/modular-layered-architecture/spec.md`](../../openspec/specs/modular-layered-architecture/spec.md) 为准。
 
 ## 当前启动顺序
 

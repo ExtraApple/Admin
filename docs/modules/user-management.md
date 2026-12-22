@@ -84,6 +84,6 @@ Swagger UI 的 `identity` 标签包含：
 
 成功返回 `data={access_version}`，下一维度使用返回的当前版本或重新读取详情。目标版本记录仍在同一事务按既有 Ensure 规则初始化／锁定并先比较；身份、保护、范围与全部引用前提满足后，合法等价关系返回当前版本且不提升，真实关系变化才提升目标一次并使旧会话失效。过期返回 HTTP 409 `AUTHZ_CONFLICT`／`ORG_CONFLICT`，即使目标与当前相同也不能绕过 CAS；页面保留未提交草稿，提供重载最新绑定并人工核对后重提交，不静默覆盖。
 
-纯绑定／成员写入与组织层级移动是不同失效来源：前者仅处理实际变化目标，后者仅依据 `user_role_bindings` 中指向变化祖先根的 `org_tree` 绑定识别依赖用户（与 `user_organizations` 解耦），另一 `global` 绑定不豁免已有层级依赖，详见 [ADR 0017](../adr/0017-scoped-rbac-role-bindings.md)。
+纯绑定／成员写入与组织层级移动是不同失效来源：前者仅处理实际变化目标，后者仅依据 `user_role_bindings` 中指向变化祖先根的 `org_tree` 绑定识别依赖用户（与 `user_organizations` 解耦），另一 `global` 绑定不豁免已有层级依赖。
 
-工作台只在页面内存保留 Access 与用户上下文；Refresh 仅通过 HttpOnly 会话 Cookie 传输。完整刷新先续期并读取真实上下文，确认前不展示受保护内容；退出失败保留跨刷新／标签的待确认标记。Client、浏览器能力与部署规则见 [README](../../README.md#管理工作台)，控制协议和故障处置见[登录安全策略](../runbooks/login-security.md)，架构取舍见 [ADR 0014](../adr/0014-browser-session-recovery.md)。
+工作台只在页面内存保留 Access 与用户上下文；Refresh 仅通过 HttpOnly 会话 Cookie 传输。完整刷新先续期并读取真实上下文，确认前不展示受保护内容；退出失败保留跨刷新／标签的待确认标记。Client、浏览器能力与部署规则见 [README](../../README.md#管理工作台)，控制协议和故障处置见[登录安全策略](../runbooks/login-security.md)。

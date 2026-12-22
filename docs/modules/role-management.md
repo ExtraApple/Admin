@@ -4,7 +4,7 @@
 
 ## 模块边界
 
-角色模板（含 `scope_level`）、作用域角色绑定（`user_role_bindings`）、角色权限和按权限码求解的数据范围由 `internal/authorization` 拥有。角色菜单用例和菜单树由 `internal/navigation` 拥有，即使接口路径包含 `/roles/:id/menus`。架构决策见 [ADR 0017](../adr/0017-scoped-rbac-role-bindings.md)。
+角色模板（含 `scope_level`）、作用域角色绑定（`user_role_bindings`）、角色权限和按权限码求解的数据范围由 `internal/authorization` 拥有。角色菜单用例和菜单树由 `internal/navigation` 拥有，即使接口路径包含 `/roles/:id/menus`。
 
 ## 关键规则
 

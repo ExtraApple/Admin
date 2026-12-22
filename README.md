@@ -1,6 +1,6 @@
 # Admin
 
-本项目包含 Go + Gin + GORM 后端及 `web/` 中的 React + TypeScript 管理工作台。开发任务与编码规范统一采用 Trellis Mode A 工作流（[`.trellis/workflow.md`](.trellis/workflow.md)、[`.trellis/spec/`](.trellis/spec/)），系统当前可观察行为以 [`openspec/specs/`](openspec/specs/) 为准；代码存在不等于联合验收通过。
+本项目包含 Go + Gin + GORM 后端及 `web/` 中的 React + TypeScript 管理工作台。系统当前可观察行为与变更提案采用 OpenSpec（[`openspec/specs/`](openspec/specs/)、[`openspec/config.yaml`](openspec/config.yaml)），架构约定与验证门禁见 [`docs/module-navigation.md`](docs/module-navigation.md)；代码存在不等于联合验收通过。
 
 ## 代码结构
 
@@ -8,7 +8,7 @@
 
 业务实现位于固定的 `internal/identity`、`authorization`、`navigation`、`apimetadata`、`organization`、`dictionary`、`files`、`messaging`、`audit`、`routecatalog`、`apidoc` 和 `uploadsecurity` 模块（连同 `internal/app` 与 `internal/platform` 共 14 个一级模块）。复杂模块按 `adapters -> application -> domain` 依赖，跨模块调用使用调用方声明的最小 Contract。
 
-详细所有权、推荐阅读入口和架构验证命令见 [业务模块代码导航](docs/module-navigation.md)。完整文档入口见 [docs 使用说明](docs/README.md)，领域术语见 [CONTEXT.md](CONTEXT.md)，长期架构决策见 [docs/adr/](docs/adr/)，当前行为规格见 [openspec/specs/](openspec/specs/)。
+详细所有权、架构约定、推荐阅读入口和验证门禁见 [业务模块代码导航](docs/module-navigation.md)。完整文档入口见 [docs 使用说明](docs/README.md)，当前行为规格见 [openspec/specs/](openspec/specs/)。
 
 ## 配置
 

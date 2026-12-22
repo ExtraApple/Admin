@@ -20,7 +20,7 @@
 
 ## 授权总览与风险读模型
 
-授权总览与风险巡检读模型归属 `internal/authorization/application/overview_service.go`（架构决策见 [ADR 0013](../adr/0013-authorization-overview-as-scope-aware-read-model.md) 与 [ADR 0017](../adr/0017-scoped-rbac-role-bindings.md)，行为契约见 [`openspec/specs/authorization-overview/spec.md`](../../openspec/specs/authorization-overview/spec.md)）：
+授权总览与风险巡检读模型归属 `internal/authorization/application/overview_service.go`（行为契约见 [`openspec/specs/authorization-overview/spec.md`](../../openspec/specs/authorization-overview/spec.md)）：
 
 - 后端接口位于 Swagger UI `authorization` 标签：`GET /api/admin/authorization-overview`（`admin.authorization.overview.get`）与 `GET /api/admin/authorization-risks`（`admin.authorization.risks.get`），均按对应操作权限码求解操作者作用域并裁剪可见资源，返回 `scope: { scope_mode: "global" | "scoped" | "self", organization_count }`，且基于可见角色绑定计算角色潜在受影响组织数，不修改授权事实。
 - 管理工作台对应 `/authorization-overview` 与 `/authorization-risks` 页面，分别受上述权限码与上下文菜单约束。
