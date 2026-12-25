@@ -74,7 +74,7 @@ func newCleanupLoggingDB(t *testing.T) *gorm.DB {
 func cleanupSink(t *testing.T) (*zap.Logger, *bytes.Buffer) {
 	t.Helper()
 	var sink bytes.Buffer
-	logger := zap.New(zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.AddSync(&sink), zap.InfoLevel))
+	logger := zap.New(zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.Lock(zapcore.AddSync(&sink)), zap.InfoLevel))
 	t.Cleanup(func() { _ = logger.Sync() })
 	return logger, &sink
 }

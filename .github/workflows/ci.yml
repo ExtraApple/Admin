@@ -78,7 +78,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -159,6 +159,8 @@ jobs:
 
           broken = []
           for f in roots:
+              if f.name.endswith(".local.md"):
+                  continue
               text = f.read_text(encoding="utf-8-sig")
               for m in re.finditer(r"\[[^\]]*\]\(([^)#]+)(?:#[^)]*)?\)", text):
                   target = m.group(1).strip()

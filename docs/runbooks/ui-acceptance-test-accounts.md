@@ -1,6 +1,6 @@
 # UI 验收测试账号
 
-本仓库的本地 UI 验收账号保存在同目录的 [`ui-acceptance-test-accounts.local.md`](ui-acceptance-test-accounts.local.md)。该文件包含密码，已加入 `.gitignore`，只保留在本机，不得提交。
+本仓库的本地 UI 验收账号保存在同目录的 `ui-acceptance-test-accounts.local.md`。该文件包含密码，已加入 `.gitignore`，只保留在本机，不得提交。
 
 ## 账号用途
 
