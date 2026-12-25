@@ -7,7 +7,7 @@
 - `specs/`：当前系统已经具备的真实行为规格（共 21 份主规格）。内容聚焦外部可观察行为、契约与边界约束。
 - `changes/`：本地开发阶段的变更提案、delta specs、设计与任务清单工作区；验收后同步回 `specs/` 并归档至 `changes/archive/`。
 - `config.yaml`：项目架构上下文、核心概念边界与 OpenSpec 各产物生成规则。
-- `../docs/`：模块代码导航与编码门禁（`module-navigation.md`）、业务模块边界（`modules/`）、运维手册（`runbooks/`）与只读历史归档（`archive/`）。
+- `../docs/`：模块代码导航与编码门禁（`module-navigation.md`）、核心架构决策摘要（`architecture-decisions.md`）、业务模块边界（`modules/`）与运维手册（`runbooks/`）。
 
 ## 当前全部主规格（21 份）
 
@@ -52,5 +52,5 @@ openspec validate --specs --no-interactive
 
 - 规格只写当前系统“外部可观察行为”，不写成长篇实现教程或一次性历史迁移叙事。
 - 保留 `Requirement` 和 `Scenario`（`WHEN`/`THEN`/`AND`）结构，确保 `openspec validate --specs --no-interactive` 通过。
-- 代码导航、架构编码约束与验证门禁放在 `../docs/module-navigation.md`；模块边界、运维手册与历史归档放在 `../docs/` 对应子目录。
+- 代码导航、架构编码约束与验证门禁放在 `../docs/module-navigation.md`；核心架构决策摘要放在 `../docs/architecture-decisions.md`；模块边界与运维手册放在 `../docs/` 对应子目录。
 - 如果路由、模型、Redis key、MinIO bucket、RabbitMQ 拓扑或权限码会影响外部行为，要在规格里明确写出来。

@@ -8,7 +8,7 @@
 
 业务实现位于固定的 `internal/identity`、`authorization`、`navigation`、`apimetadata`、`organization`、`dictionary`、`files`、`messaging`、`audit`、`routecatalog`、`apidoc` 和 `uploadsecurity` 模块（连同 `internal/app` 与 `internal/platform` 共 14 个一级模块）。复杂模块按 `adapters -> application -> domain` 依赖，跨模块调用使用调用方声明的最小 Contract。
 
-详细所有权、架构约定、推荐阅读入口和验证门禁见 [业务模块代码导航](docs/module-navigation.md)。完整文档入口见 [docs 使用说明](docs/README.md)，当前行为规格见 [openspec/specs/](openspec/specs/)。
+详细所有权、架构约定、推荐阅读入口和验证门禁见 [业务模块代码导航](docs/module-navigation.md)，核心架构决策与取舍背景见 [架构决策记录](docs/architecture-decisions.md)。完整文档入口见 [docs 使用说明](docs/README.md)，当前行为规格见 [openspec/specs/](openspec/specs/)。
 
 ## 配置
 
@@ -115,4 +115,4 @@ Login／Refresh／Logout 都要求精确的可信页面 Origin、JSON 和 `X-Adm
 
 原生成功响应使用显式入口：下载走 `api.blob`，头像走 `api.image`（公开头像也可使用同源只读地址），原始 `/docs/openapi.json` 走 `api.raw`；Swagger `/docs` 直接由浏览器打开 HTML。原生成功不经过信封解析，提交前的错误仍按错误信封处理，已提交的流不能追加 JSON。Client 只接受同源路径，公开认证、头像和文档入口不附加 Bearer Token。
 
-统一响应属于前后端共享的破坏性契约（breaking contract），现行后端与工作台前端已完成联合验收并统一通过 `web/src/lib/api.ts` 通信；后续如涉及响应协议级变更，仍须前后端同窗口协同发布并通过真实联调验收，不得单独上线不兼容协议。路由／权限／读模型及归属编辑边界见 [用户管理](docs/modules/user-management.md)、[角色管理](docs/modules/role-management.md)、[组织管理](docs/modules/organization-management.md)；隔离联调环境见 [配置手册](docs/runbooks/configuration.md)。现行行为与验收标准以 [`openspec/specs/`](openspec/specs/) 为准，历史验收证据归档于 [`docs/archive/reviews/evidence/`](docs/archive/reviews/evidence/)。
+统一响应属于前后端共享的破坏性契约（breaking contract），现行后端与工作台前端已完成联合验收并统一通过 `web/src/lib/api.ts` 通信；后续如涉及响应协议级变更，仍须前后端同窗口协同发布并通过真实联调验收，不得单独上线不兼容协议。路由／权限／读模型及归属编辑边界见 [用户管理](docs/modules/user-management.md)、[角色管理](docs/modules/role-management.md)、[组织管理](docs/modules/organization-management.md)；隔离联调环境见 [配置手册](docs/runbooks/configuration.md)。现行行为与验收标准以 [`openspec/specs/`](openspec/specs/) 为准。

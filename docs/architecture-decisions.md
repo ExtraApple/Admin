@@ -1,11 +1,11 @@
-# 历史架构决策摘要（只读归档）
+# 架构决策记录（ADR 摘要）
 
-> **只读历史归档 — 非现行事实来源**
-> 本文从已退役的 `docs/adr/`（16 份历史架构决策记录，编号 `0001`–`0017`，完整原文保留在 Git 历史，可通过 `git log -- docs/adr/` 查阅）提炼而来，仅用于保留关键技术选型的背景、取舍与被否决方案。
-> **现行行为、编码规范与模块入口请统一查阅**：
-> - 系统当前可观察行为：[`openspec/specs/`](../../openspec/specs/)
-> - 代码导航、架构编码约定与验证门禁：[`docs/module-navigation.md`](../module-navigation.md)
-> - 文档总入口：[`docs/README.md`](../README.md)
+> 本文汇总本项目 16 项现行核心架构决策、被否决方案与取舍背景（提炼自早期 `docs/adr/0001`–`0017`，原稿保留于 Git 历史，可通过 `git log -- docs/adr/` 查阅）。后续涉及重大架构取舍时直接在本文件追加条目。
+>
+> **配套文档入口**：
+> - 系统当前可观察行为（What）：[`openspec/specs/`](../openspec/specs/)
+> - 代码导航、架构编码约定与验证门禁（How）：[`module-navigation.md`](module-navigation.md)
+> - 文档总入口：[`README.md`](README.md)
 
 ---
 
@@ -13,7 +13,7 @@
 
 ### 0001 — OpenSpec 作为系统行为事实来源
 - **决策**：将 `openspec/specs/` 作为系统外部可观察行为的唯一事实来源并入库；`openspec/changes/` 仅作本地变更草案与归档工作区（`.gitignore` 不入库），验收后合并回主规格并通过 `openspec validate --specs --no-interactive` 校验。
-- **取舍**：避免多套需求文档、聊天记录或 Issue 描述互相漂移；`docs/` 仅补充实现导航、编码规范、运维手册与背景。
+- **取舍**：避免多套需求文档、聊天记录或 Issue 描述互相漂移；`docs/` 仅补充实现导航、编码规范、运维手册与架构背景。
 
 ### 0002 — 开发阶段使用 AutoMigrate 与幂等 Seed
 - **决策**：开发演进期继续使用 GORM `AutoMigrate` 与幂等 Go Seed 初始化基础数据，暂不维护正式 SQL migration 目录。

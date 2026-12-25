@@ -49,8 +49,6 @@ Seed 重复执行不得插入重复记录，也不得无条件覆盖管理员维
 - 已有启用管理员时，修改初始化配置密码不会重置其密码；不要用启动 Seed 代替管理员密码重置流程。读取失败同样不得触发密码恢复、创建用户或提升身份。
 - Seed 不创建或修复授权版本，不能用它强制旧会话失效。
 
-实现回归与真实 MySQL 单条查询中断、阶段回滚和恢复启动证据见 [ID-SEED-COUNT 定向报告](../archive/reviews/contract-readiness-id-seed-count.md)及[修复验收记录](../archive/reviews/evidence/id-seed-count-fix-2026-10-16.json)。
-
 ## 授权版本边界
 
 - `user_access_versions` 是唯一授权版本存储。
@@ -58,8 +56,6 @@ Seed 重复执行不得插入重复记录，也不得无条件覆盖管理员维
 - 密码、状态、Kick 和授权关系变化通过 `EnsureAndIncrement` 创建或提升版本。
 - Seed 不创建、扫描或修复授权版本。
 - `users.token_version`、旧迁移状态、镜像写和旧字段回滚能力已退役，不得恢复。
-
-历史切换和退出证据见 [`access-version-storage-switch.md`](../archive/access-version-storage-switch.md)。
 
 ## 运维检查
 

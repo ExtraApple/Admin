@@ -102,8 +102,6 @@ curl -s http://127.0.0.1:8025/api/v1/message/<ID>
 
 从返回的 `Text` 或 `HTML` 提取 `#email_token=` 后的 token。token 15 分钟有效、一次性，每用户每小时最多签发 3 次。
 
-本次隔离 Mailpit 联合验收的实际结果、message ID 和脱敏截图见 [邮箱投递联合验收证据](../archive/reviews/evidence/email-delivery-2026-11-09.md)。
-
 ## 3. 真实 SMTP（QQ 邮箱示例）
 
 QQ 冒烟优先使用隔离环境的临时 `.env`；如果操作者确认仓库 `.env` 只用于本地且不会提交，也可以直接把凭据写入仓库 `.env`。仓库 `.env` 已被 `.gitignore` 忽略，`.env.example` 只保留空模板。无论使用哪种文件，`SMTP_USERNAME`、`SMTP_PASSWORD`、`SMTP_FROM` 都不得写入 tracked 的 `config.yaml`、文档或证据。

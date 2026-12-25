@@ -104,4 +104,4 @@ openspec validate --specs --no-interactive   # 更新 openspec/specs/ 后必跑�
 4. **高影响影响预览门禁**：核对高影响写操作（改权限/状态、删除、同步、漂移对齐、废弃清理、生成按钮）上的 `menu-api-impact-preview` fingerprint 校验。
 5. **前后端契约一致**：同步 `web/src/lib/{models,api,errors}.ts`、`testsupport/testdata/api-response-contract.json`（共享错误文案变化时）及 `*.test.tsx`；字符数与 UTF-8 字节数统计保持 Go（`utf8.RuneCountInString` / `len`）与 JS（`[...v].length` / `TextEncoder`）口径一致。
 6. **Scoped RBAC 与审计分类闭环**：核对所有作用域写入口均传入精确 `permCode`、遵守 InnoDB 规范锁序、不在 `Authorization` 之外二次展开 `DescendantIDs`，并在增删权限写路由时同步对齐 `internal/audit/service.go` `Classify`（详见 [`modules/data-scope.md`](modules/data-scope.md#并发加锁顺序与工程不变量)）。
-7. **规格与现行文档同步**：涉及外部可观察行为变化时同步更新 `openspec/specs/<cap>/spec.md` 并跑 `openspec validate --specs --no-interactive`；涉及环境变量、中间件拓扑或模块入口变化时同步对应 `docs/runbooks/`、`docs/modules/` 或本文（严禁改写只读 `docs/archive/`）。
+7. **规格与现行文档同步**：涉及外部可观察行为变化时同步更新 `openspec/specs/<cap>/spec.md` 并跑 `openspec validate --specs --no-interactive`；涉及环境变量、中间件拓扑或模块入口变化时同步对应 `docs/runbooks/`、`docs/modules/` 或本文；涉及重大架构取舍时同步更新 [`docs/architecture-decisions.md`](architecture-decisions.md)。

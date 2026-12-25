@@ -20,17 +20,17 @@ Swagger UI 的 `identity` 标签包含：
 - 注册需要唯一用户名、唯一邮箱、有效验证码和符合复杂度要求的密码。
 - 个人资料页提供昵称、头像、邮箱和密码四个独立编辑区。邮箱换绑使用 `PUT /api/user/info` 的 `{email, current_password}`：已验证当前邮箱进入待验证，未验证当前邮箱直接替换；管理员仍不得代改邮箱。头像只能通过专用上传和恢复默认接口修改。
 - 修改密码、真实用户身份／角色状态变化、删除用户、强制下线以及适用授权关系变化会提升授权版本；管理端纯昵称和合法全同值资料更新不创建或提升版本。
-- 授权版本唯一存储在`user_access_versions`；非登录认证缺行时不补行、不回退旧字段：Access返回401 `AUTHN_TOKEN_INVALID`，Refresh保持401 `AUTHN_REFRESH_TOKEN_INVALID`且不签发Token。Access版本查询的真实数据库故障仍返回安全5xx，不伪装成认证无效，也不公开SQL或凭据；真实缺行、单表查询故障及既有错误边界见[C6验收记录](../archive/reviews/evidence/c6-access-version-auth-fix-2026-10-17.json)。
+- 授权版本唯一存储在 `user_access_versions`；非登录认证缺行时不补行、不回退旧字段：Access 返回 401 `AUTHN_TOKEN_INVALID`，Refresh 保持 401 `AUTHN_REFRESH_TOKEN_INVALID` 且不签发 Token。Access 版本查询的真实数据库故障仍返回安全 5xx，不伪装成认证无效，也不公开 SQL 或凭据。
 - 管理员创建用户（`POST /api/admin/users`，权限码 `admin.users.post`）仅允许在 `admin.users.post` 权限码下具备全局作用域（`scope.All`）的管理员创建纯用户身份，固定写入旧列 `role="user"`、不写入角色绑定或组织归属、不触发验证邮件，密码复用共享复杂度策略。
 - 用户软删除、授权版本提升、清空 `pending_email` 及作废未消费邮箱验证凭据在同一事务中完成；恢复用户不会让删除前 Token 重新生效，也不会复活已作废的邮箱验证凭据或软删期间已清理的角色绑定/组织归属。
 - 软删回收站、恢复与受控匿名化墓碑（`users.anonymized_at` / `AnonymizedAt`）均仅限在对应操作权限码下具备全局作用域（`scope.All`）的管理员，并排除本人及受保护用户：`GET /api/admin/deleted-users`（`admin.deleted-users.get`）查询已软删用户；`POST /api/admin/users/:id/restore`（`admin.users.id.restore.post`）恢复可恢复软删用户；`POST /api/admin/users/:id/anonymize`（`admin.users.id.anonymize.post`）要求提交精确匹配的 `confirm_username`，在事务内清除 `user_role_bindings` 与 `user_organizations`、作废未消费邮箱验证凭据、改写唯一键占位释放原用户名与邮箱、清空 PII 与头像元数据、写入 `anonymized_at` 并提升且保留授权版本（提交后受控清理私有 `image` bucket 中的自定义头像），同时保留 `users.id` 墓碑以维持审计/文件/消息引用完整。
 - 管理端不能直接修改本人或受保护用户。保护依据 `user_role_bindings` 中指向现存 `roles.code = admin` 的实际绑定（对外通过 `protected` 布尔字段体现，不受作用域可见性裁剪影响），不依据 `users.role` 或仅返回启用角色的运行时列表；`admin` 角色停用后仍拒绝修改、删除、禁用、强制下线及归属变更，但不因此获得有效权限。常规用户目录不扩大到软删用户（软删回收站由全局作用域专用的 `GET /api/admin/deleted-users` 独立提供），跨模块软删管理事实通过只含 ID／删除标志的独立读取获取。
-- 管理员资料更新不代改邮箱：省略或空字符串不提出邮箱变更；任何非空邮箱字符串（包括错误格式）均在业务层整次拒绝，其他字段及授权版本不部分生效。C5打通的入口与实际DTO Schema不变，历史修复验收见[去敏记录](../archive/reviews/evidence/c5-admin-user-update-fix-2026-10-16.json)。
-- 管理端PUT在锁定当前目标并通过保护／范围／邮箱检查后比较实际提交字段；纯昵称保存、合法全同值成功均不写授权版本，从未登录且无版本行的用户也不初始化。昵称／旧role字符串沿原值比较保存，不新增Trim或空值政策。真实已接受旧role字段／状态变化与资料同事务失效一次；旧`users.role`不成为RBAC身份来源，Kick、状态翻转及专用归属入口不套用资料豁免。[S2/N4/N6验收](../archive/reviews/evidence/nickname-sessions-2026-10-18.json)已完成并已同步至主规格。
+- 管理员资料更新不代改邮箱：省略或空字符串不提出邮箱变更；任何非空邮箱字符串（包括错误格式）均在业务层整次拒绝，其他字段及授权版本不部分生效。
+- 管理端 PUT 在锁定当前目标并通过保护／范围／邮箱检查后比较实际提交字段；纯昵称保存、合法全同值成功均不写授权版本，从未登录且无版本行的用户也不初始化。昵称／旧 `role` 字符串沿原值比较保存，不新增 Trim 或空值政策。真实已接受旧 `role` 字段／状态变化与资料同事务失效一次；旧 `users.role` 不成为 RBAC 身份来源，Kick、状态翻转及专用归属入口不套用资料豁免。
 - 资料／版本写入失败的回滚，与已提交后回读失败分开判断；原程序受控回读故障中昵称已提交、版本未变，而现有映射返回401，恢复夹具后同一操作者Token仍有效。该边界单独取证，不把响应失败一律当作已回滚，也不在本目标重写既有错误类。
 - 管理端资料修改、软删、状态切换和强制下线在同一事务中复核当前身份、实际保护关联与范围，再提交身份／版本写入；操作者和目标的实际角色依赖先统一升序锁定，不在JOIN中顺带锁一个不匹配的admin角色。普通只读Scope与管理current-read能力分开。
 - 软删普通旧成员在组织整组替换中只有在实际移除、范围及保护前提满足时可受控清理；正常新增、保留或逐人修改软删目标（`PUT /api/admin/users/:id/role-bindings` 返回 `422 AUTHZ_INVALID_USER`，逐人组织写入同样拒绝）均拒绝，版本记录不删除。身份恢复不会重建已清关系，旧 Access／Refresh 仍拒绝。
-- Seed现存身份和角色引用使用传入事务的当前目标锁；关联锁定记录查询失败继续传播，不视为“无关联”，有效管理员不重写密码。历史ID-SEED-COUNT证据保留原样，不把其旧COUNT路径改称本轮锁定查询覆盖。
+- Seed 现存身份和角色引用使用传入事务的当前目标锁；关联锁定记录查询失败继续传播，不视为“无关联”，有效管理员不重写密码。
 
 ## 头像安全边界
 

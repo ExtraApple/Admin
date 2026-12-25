@@ -8,7 +8,7 @@ context: |
   认证与契约：公开/会话控制接口含 /api/captcha、/api/register、/api/login、/api/refresh、/api/user/logout 等；已认证用户接口位于 /api/user；管理接口位于 /api/admin，静态 Access Level 为最低认证要求，并结合 API Metadata 与权限码做动态校验。所有业务 JSON 响应统一遵守 {code, error_code, msg, data} 契约；前端经 web/src/lib/api.ts 调用，采用内存 Access Token + HttpOnly Refresh Cookie 会话协议。
   核心概念边界：停用用户 ≠ 登录锁定 ≠ 软删除用户 ≠ 匿名化墓碑；user_organizations（人事归属与消息受众）≠ user_role_bindings（Scoped RBAC 管理作用域）；Access Version（全局授权失效）≠ Login Session/SID（单会话撤销）；受保护身份/受保护角色 ≠ 当前有效管理员授权。
   编码约束：生产函数、方法及接口方法命名上限 24 字符（由 testsupport/architecture_boundary_test.go AST 门禁校验）；GORM 存在性/Seed 查询优先用 Limit(1).Find 避免无关 record not found 日志。详见 docs/module-navigation.md。
-  文档与规范：openspec/specs/ 是当前系统可观察行为的事实来源，变更经 openspec/changes/ 提案并归档同步；架构边界与验证门禁见 docs/module-navigation.md，Scoped RBAC 锁序契约见 docs/modules/data-scope.md，前端工作台约定见 docs/modules/admin-workbench.md，运维手册见 docs/runbooks/（docs/archive/ 仅作只读历史归档）。
+  文档与规范：openspec/specs/ 是当前系统可观察行为的事实来源，变更经 openspec/changes/ 提案并归档同步；架构边界与验证门禁见 docs/module-navigation.md，核心架构决策与取舍背景见 docs/architecture-decisions.md，Scoped RBAC 锁序契约见 docs/modules/data-scope.md，前端工作台约定见 docs/modules/admin-workbench.md，运维手册见 docs/runbooks/。
 
 rules:
   proposal:
