@@ -3,7 +3,6 @@ package database_test
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -28,8 +27,7 @@ type loggerTestRow struct {
 func openObservedSQLite(t *testing.T, level zapcore.Level) (*gorm.DB, *observer.ObservedLogs) {
 	t.Helper()
 	core, logs := observer.New(level)
-	dbPath := filepath.Join(t.TempDir(), "logger.sqlite")
-	db, err := gorm.Open(sqlite.Open(dbPath), database.NewGORMConfig(zap.New(core)))
+	db, err := gorm.Open(sqlite.Open(":memory:"), database.NewGORMConfig(zap.New(core)))
 	if err != nil {
 		t.Fatalf("open sqlite with platform GORM config: %v", err)
 	}
@@ -37,6 +35,7 @@ func openObservedSQLite(t *testing.T, level zapcore.Level) (*gorm.DB, *observer.
 	if err != nil {
 		t.Fatalf("access sqlite connection: %v", err)
 	}
+	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	return db, logs
 }
@@ -46,6 +45,7 @@ func TestGORMLoggerIgnoresRecordNotFoundAndPreservesError(t *testing.T) {
 	if err := db.AutoMigrate(&loggerTestRow{}); err != nil {
 		t.Fatalf("migrate test row: %v", err)
 	}
+	logs.TakeAll()
 
 	var row loggerTestRow
 	err := db.Where("email = ? AND token_hash = ?", "alice@example.test", "secret-token-digest").First(&row).Error
