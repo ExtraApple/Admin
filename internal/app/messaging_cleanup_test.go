@@ -92,7 +92,7 @@ func TestBackgroundCleanupPublishesWithDisconnectedConfiguredBroker(t *testing.T
 	config.RabbitMQ.Port = 1
 	var sink bytes.Buffer
 	encoder := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
-	logger := zap.New(zapcore.NewCore(encoder, zapcore.AddSync(&sink), zap.InfoLevel))
+	logger := zap.New(zapcore.NewCore(encoder, zapcore.Lock(zapcore.AddSync(&sink)), zap.InfoLevel))
 	running, err := app.New(context.Background(), config, app.Resources{DB: db, Redis: redisClient, MinIO: client, Logger: logger}, app.Options{Seed: func(context.Context, platformconfig.Config, []routecatalog.Descriptor) error { return nil }})
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestBackgroundCleanupUsesConfiguredRotationForImageCleanup(t *testing.T) {
 	config.FileRotation.HotBucket = "hot-missing"
 	config.FileRotation.ColdBucket = "cold-missing"
 	var sink bytes.Buffer
-	logger := zap.New(zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.AddSync(&sink), zap.InfoLevel))
+	logger := zap.New(zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.Lock(zapcore.AddSync(&sink)), zap.InfoLevel))
 	running, err := app.New(context.Background(), config, app.Resources{DB: db, Redis: redisClient, MinIO: client, Logger: logger}, app.Options{Seed: func(context.Context, platformconfig.Config, []routecatalog.Descriptor) error { return nil }})
 	if err != nil {
 		t.Fatal(err)

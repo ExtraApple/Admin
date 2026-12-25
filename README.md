@@ -1,5 +1,8 @@
 # Admin
 
+[![CI](https://github.com/ExtraApple/Admin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ExtraApple/Admin/actions/workflows/ci.yml)
+[![Integration Gates](https://github.com/ExtraApple/Admin/actions/workflows/integration.yml/badge.svg)](https://github.com/ExtraApple/Admin/actions/workflows/integration.yml)
+
 本项目包含 Go + Gin + GORM 后端及 `web/` 中的 React + TypeScript 管理工作台。系统当前可观察行为与变更提案采用 OpenSpec（[`openspec/specs/`](openspec/specs/)、[`openspec/config.yaml`](openspec/config.yaml)），架构约定与验证门禁见 [`docs/module-navigation.md`](docs/module-navigation.md)；代码存在不等于联合验收通过。
 
 ## 代码结构

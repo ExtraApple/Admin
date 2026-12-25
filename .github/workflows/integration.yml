@@ -1,0 +1,183 @@
+name: Integration Gates
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "选择要运行的真实中间件门禁"
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - mysql
+          - redis
+          - minio
+          - rabbitmq
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-${{ github.ref }}-${{ inputs.target || 'pr' }}
+  cancel-in-progress: true
+
+jobs:
+  mysql-gate:
+    name: MySQL 8.0 Gate
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'mysql'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_mysql_root_password
+          MYSQL_DATABASE: admin_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci_mysql_root_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Run full mysql_integration gate
+        env:
+          ADMIN_TEST_MYSQL_DSN: root:ci_mysql_root_password@tcp(127.0.0.1:3306)/admin_test?charset=utf8mb4&parseTime=True&loc=Local
+        run: go test -tags=mysql_integration ./... -count=1
+
+  redis-gate:
+    name: Redis 7 Gate
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'redis'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Run redis_integration gate
+        env:
+          ADMIN_TEST_REDIS_ADDR: 127.0.0.1:6379
+        run: go test -tags=redis_integration ./internal/identity/adapters/redis -count=1
+
+  minio-gate:
+    name: MinIO Gate
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'minio'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Start MinIO container (Chainguard image)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/minio-data"
+          chmod 0777 "${RUNNER_TEMP}/minio-data"
+          docker run -d --name minio \
+            -p 9000:9000 \
+            -v "${RUNNER_TEMP}/minio-data:/data" \
+            -e MINIO_ROOT_USER=minioadmin \
+            -e MINIO_ROOT_PASSWORD=minioadmin \
+            cgr.dev/chainguard/minio:latest server /data
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1; then
+              echo "MinIO is ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "MinIO failed to become ready:"
+          docker logs minio || true
+          exit 1
+
+      - name: Run minio_integration gate
+        env:
+          ADMIN_TEST_MINIO_ENDPOINT: 127.0.0.1:9000
+          ADMIN_TEST_MINIO_ACCESS_KEY: minioadmin
+          ADMIN_TEST_MINIO_SECRET_KEY: minioadmin
+          ADMIN_TEST_MINIO_SECURE: "false"
+        run: go test -tags=minio_integration ./internal/platform/objectstorage ./internal/files/application -run TestMinIO -count=1
+
+      - name: Stop MinIO container
+        if: always()
+        run: docker rm -f minio || true
+
+  rabbitmq-gate:
+    name: RabbitMQ 4 Gate
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'rabbitmq'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: admin_ci
+          RABBITMQ_DEFAULT_PASS: ci_rabbitmq_password
+          RABBITMQ_DEFAULT_VHOST: admin_test
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd="rabbitmq-diagnostics -q check_port_connectivity"
+          --health-interval=5s
+          --health-timeout=10s
+          --health-retries=20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Run rabbitmq_integration gate
+        env:
+          ADMIN_TEST_RABBITMQ_HOST: 127.0.0.1
+          ADMIN_TEST_RABBITMQ_PORT: "5672"
+          ADMIN_TEST_RABBITMQ_USERNAME: admin_ci
+          ADMIN_TEST_RABBITMQ_PASSWORD: ci_rabbitmq_password
+          ADMIN_TEST_RABBITMQ_VHOST: admin_test
+          ADMIN_TEST_RABBITMQ_TLS: "false"
+        run: go test -tags=rabbitmq_integration ./internal/platform/rabbitmq ./internal/messaging/adapters/rabbitmq -count=1

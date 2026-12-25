@@ -1,0 +1,176 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.detect.outputs.go }}
+      web: ${{ steps.detect.outputs.web }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed paths
+        id: detect
+        shell: bash
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          go_changed=false
+          web_changed=false
+
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            go_changed=true
+            web_changed=true
+          else
+            if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+              changed_files="$(git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD" 2>/dev/null || true)"
+            else
+              if [ -z "${EVENT_BEFORE}" ] || [ "${EVENT_BEFORE}" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${EVENT_BEFORE}^{commit}" 2>/dev/null; then
+                go_changed=true
+                web_changed=true
+                changed_files=""
+              else
+                changed_files="$(git diff --name-only "${EVENT_BEFORE}" "${GITHUB_SHA}" 2>/dev/null || true)"
+              fi
+            fi
+
+            if [ -n "${changed_files}" ]; then
+              echo "Changed files:"
+              echo "${changed_files}"
+              if echo "${changed_files}" | grep -Eq '^(go\.mod|go\.sum|main\.go|config\.yaml|internal/|testsupport/|\.github/workflows/ci\.yml$)|\.go$'; then
+                go_changed=true
+              fi
+              if echo "${changed_files}" | grep -Eq '^(web/|testsupport/testdata/api-response-contract\.json$|\.github/workflows/ci\.yml$)'; then
+                web_changed=true
+              fi
+            elif [ "${go_changed}" = "false" ] && [ "${web_changed}" = "false" ] && [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+              go_changed=true
+              web_changed=true
+            fi
+          fi
+
+          echo "go=${go_changed}" >> "${GITHUB_OUTPUT}"
+          echo "web=${web_changed}" >> "${GITHUB_OUTPUT}"
+          echo "Detected -> go=${go_changed}, web=${web_changed}"
+
+  go-unit:
+    name: Go Architecture & Unit (-race)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Architecture & AST naming gates
+        run: go test ./testsupport -run TestArchitecture -count=1
+
+      - name: Go unit & SQLite integration tests (-race)
+        run: go test -race ./... -count=1
+
+  web:
+    name: Web Typecheck, Test & Build
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        run: npm --prefix web ci
+
+      - name: Typecheck
+        run: npm --prefix web run typecheck
+
+      - name: Unit tests
+        run: npm --prefix web run test
+
+      - name: Production build
+        run: npm --prefix web run build
+
+  docs-spec:
+    name: OpenSpec & Markdown Links
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Validate OpenSpec specs
+        run: npx --yes @fission-ai/openspec@1.4.1 validate --specs --no-interactive
+
+      - name: Check relative Markdown links
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          roots = (
+              [
+                  pathlib.Path("README.md"),
+                  pathlib.Path("AGENTS.md"),
+                  pathlib.Path("openspec/README.md"),
+                  pathlib.Path("testsupport/testutil/README.md"),
+              ]
+              + sorted(pathlib.Path("docs").rglob("*.md"))
+              + sorted(pathlib.Path("openspec/specs").rglob("*.md"))
+          )
+
+          broken = []
+          for f in roots:
+              if f.name.endswith(".local.md"):
+                  continue
+              text = f.read_text(encoding="utf-8-sig")
+              for m in re.finditer(r"\[[^\]]*\]\(([^)#]+)(?:#[^)]*)?\)", text):
+                  target = m.group(1).strip()
+                  if not target or "://" in target or target.startswith("mailto:"):
+                      continue
+                  if not (f.parent / target).resolve().exists():
+                      broken.append(f"{f}: {target}")
+
+          print(f"Checked {len(roots)} Markdown files; broken links: {len(broken)}")
+          for item in broken:
+              print(f"  BROKEN: {item}")
+          sys.exit(1 if broken else 0)
+          PY
