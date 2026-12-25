@@ -57,7 +57,7 @@ jobs:
             if [ -n "${changed_files}" ]; then
               echo "Changed files:"
               echo "${changed_files}"
-              if echo "${changed_files}" | grep -Eq '^(go\.mod|go\.sum|main\.go|config\.yaml|internal/|testsupport/|\.github/workflows/ci\.yml$)|\.go$'; then
+              if echo "${changed_files}" | grep -Eq '^(go\.mod|go\.sum|main\.go|config\.yaml|\.golangci\.yml|internal/|testsupport/|\.github/workflows/ci\.yml$)|\.go$'; then
                 go_changed=true
               fi
               if echo "${changed_files}" | grep -Eq '^(web/|testsupport/testdata/api-response-contract\.json$|\.github/workflows/ci\.yml$)'; then
@@ -93,6 +93,26 @@ jobs:
 
       - name: Go unit & SQLite integration tests (-race)
         run: go test -race ./... -count=1
+
+  go-lint:
+    name: Go Lint (golangci-lint)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v10
+        with:
+          version: v2.16.0
 
   web:
     name: Web Typecheck, Test & Build

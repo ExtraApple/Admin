@@ -123,6 +123,7 @@ func clearingErrorCodeRequest(t *testing.T, fixture clearingFixture, path string
 	body["expected_fingerprint"] = menuImpactFingerprint(t, fixture.handler, "update", map[string]any{"menu_id": uint(31)})
 	encoded, err := json.Marshal(body)
 	if err != nil {
+		t.Fatal(err)
 	}
 	request := httptest.NewRequest(http.MethodPut, path, bytes.NewReader(encoded))
 	request.Header.Set("Content-Type", "application/json")

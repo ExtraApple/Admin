@@ -2,6 +2,7 @@ package navigation
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 
@@ -162,7 +163,7 @@ func (service *Service) buildCreateImpactPlan(ctx context.Context, input CreateI
 func (service *Service) buildUpdateImpactPlan(ctx context.Context, menuID uint, input UpdateInput) (configimpact.Plan, error) {
 	current, err := service.repository.FindMenu(ctx, menuID)
 	if err != nil {
-		if err == ErrMenuNotFound {
+		if errors.Is(err, ErrMenuNotFound) {
 			return configimpact.Plan{}, NewError(CodeNotFound, err)
 		}
 		return configimpact.Plan{}, err

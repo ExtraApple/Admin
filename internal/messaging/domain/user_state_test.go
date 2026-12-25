@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -36,7 +37,7 @@ func TestAnnouncementBeforeAudienceEntryIsInitiallyRead(t *testing.T) {
 func TestMessageUserStateRejectsNonAnnouncementKinds(t *testing.T) {
 	for _, kind := range []domain.MessageKind{"private", "broadcast"} {
 		state := domain.MessageUserState{MessageID: 1, UserID: 2, Kind: kind}
-		if err := domain.ValidateMessageUserState(state); err != domain.ErrMessageUserStateInvalid {
+		if err := domain.ValidateMessageUserState(state); !errors.Is(err, domain.ErrMessageUserStateInvalid) {
 			t.Fatalf("ValidateMessageUserState(%q) error = %v, want ErrMessageUserStateInvalid", kind, err)
 		}
 	}

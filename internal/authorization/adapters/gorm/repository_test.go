@@ -8,7 +8,6 @@ import (
 	authgorm "admin/internal/authorization/adapters/gorm"
 	authapp "admin/internal/authorization/application"
 	authdomain "admin/internal/authorization/domain"
-	identitydomain "admin/internal/identity/domain"
 	platformdatabase "admin/internal/platform/database"
 	"admin/testsupport/testutil"
 )
@@ -342,8 +341,3 @@ func TestRepositoryListsAssignedPermissionsInSortAndIDOrder(t *testing.T) {
 	}
 }
 
-type noUsers struct{}
-
-func (noUsers) ListUsersByIDs(context.Context, []uint) ([]identitydomain.DirectoryUser, error) {
-	return []identitydomain.DirectoryUser{}, nil
-}

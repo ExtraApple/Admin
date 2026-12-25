@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"admin/internal/messaging/application"
@@ -62,7 +63,7 @@ func TestMessagingAdministrationPermissionMatrixUsesOperationSpecificPermissions
 				Authorization: authorization,
 				Organizations: adminOrganizationFake{descendants: []uint{10}},
 			})
-			if err := test.invoke(service); err != application.ErrPermissionDenied {
+			if err := test.invoke(service); !errors.Is(err, application.ErrPermissionDenied) {
 				t.Fatalf("operation error = %v, want ErrPermissionDenied", err)
 			}
 			if len(authorization.requested) != 1 || authorization.requested[0] != test.permission {

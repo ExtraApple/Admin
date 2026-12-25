@@ -292,7 +292,7 @@ func (handler *menuHTTPHandler) updateMenu(c *gin.Context) {
 		navigationBadRequest(c, NewError(CodeValidationInvalid, nil))
 		return
 	}
-	menu, err := handler.service.UpdateMenu(c.Request.Context(), id, UpdateInput{ParentID: request.ParentID, Name: request.Name, Path: request.Path, Component: request.Component, Icon: request.Icon, PermissionCode: request.PermissionCode, Sort: request.Sort, Type: request.Type, Status: request.Status, ExpectedFingerprint: request.ExpectedFingerprint})
+	menu, err := handler.service.UpdateMenu(c.Request.Context(), id, UpdateInput(request))
 	if err != nil {
 		navigationBadRequest(c, err)
 		return

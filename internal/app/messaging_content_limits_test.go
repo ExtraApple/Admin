@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -53,10 +54,10 @@ func TestShippedContentLimitsEnforceDocumentedBoundaries(t *testing.T) {
 	if _, err := domain.CompileMessageContent(strings.Repeat("标", 100), strings.Repeat("文", 20000), limits); err != nil {
 		t.Fatalf("a message exactly at the documented limits was rejected: %v", err)
 	}
-	if _, err := domain.CompileMessageContent(strings.Repeat("标", 101), "正文", limits); err != domain.ErrMessageTitleTooLong {
+	if _, err := domain.CompileMessageContent(strings.Repeat("标", 101), "正文", limits); !errors.Is(err, domain.ErrMessageTitleTooLong) {
 		t.Fatalf("101-rune title error = %v, want ErrMessageTitleTooLong", err)
 	}
-	if _, err := domain.CompileMessageContent("标题", strings.Repeat("文", 20001), limits); err != domain.ErrMessageBodyTooLong {
+	if _, err := domain.CompileMessageContent("标题", strings.Repeat("文", 20001), limits); !errors.Is(err, domain.ErrMessageBodyTooLong) {
 		t.Fatalf("20001-rune body error = %v, want ErrMessageBodyTooLong", err)
 	}
 }

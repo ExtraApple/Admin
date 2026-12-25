@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -34,10 +35,10 @@ func TestCompileMessageContentAcceptsExactUnicodeLimitsAndRejectsInvalidText(t *
 		t.Fatalf("CompileMessageContent() = %#v, %v", content, err)
 	}
 	invalidUTF8 := string([]byte{0xff})
-	if _, err := domain.CompileMessageContent(invalidUTF8, "正文", domain.DefaultContentLimits()); err != domain.ErrMessageTextInvalid {
+	if _, err := domain.CompileMessageContent(invalidUTF8, "正文", domain.DefaultContentLimits()); !errors.Is(err, domain.ErrMessageTextInvalid) {
 		t.Fatalf("invalid title error = %v", err)
 	}
-	if _, err := domain.CompileMessageContent("标题", invalidUTF8, domain.DefaultContentLimits()); err != domain.ErrMessageTextInvalid {
+	if _, err := domain.CompileMessageContent("标题", invalidUTF8, domain.DefaultContentLimits()); !errors.Is(err, domain.ErrMessageTextInvalid) {
 		t.Fatalf("invalid body error = %v", err)
 	}
 }
@@ -58,10 +59,10 @@ func TestCompileMessageContentUsesInjectedLimits(t *testing.T) {
 	if err != nil || content.Title == "" || content.HTML == "" {
 		t.Fatalf("CompileMessageContent() with raised limits = %#v, %v", content, err)
 	}
-	if _, err := domain.CompileMessageContent(strings.Repeat("标", 121), "正文", limits); err != domain.ErrMessageTitleTooLong {
+	if _, err := domain.CompileMessageContent(strings.Repeat("标", 121), "正文", limits); !errors.Is(err, domain.ErrMessageTitleTooLong) {
 		t.Fatalf("title over the injected limit error = %v", err)
 	}
-	if _, err := domain.CompileMessageContent("标题", strings.Repeat("文", 25_001), limits); err != domain.ErrMessageBodyTooLong {
+	if _, err := domain.CompileMessageContent("标题", strings.Repeat("文", 25_001), limits); !errors.Is(err, domain.ErrMessageBodyTooLong) {
 		t.Fatalf("body over the injected limit error = %v", err)
 	}
 }
@@ -71,10 +72,10 @@ func TestCompileMessageContentRejectsTightenedLimits(t *testing.T) {
 	if _, err := domain.CompileMessageContent(strings.Repeat("标", 50), strings.Repeat("文", 500), limits); err != nil {
 		t.Fatalf("CompileMessageContent() at the tightened limits error = %v", err)
 	}
-	if _, err := domain.CompileMessageContent(strings.Repeat("标", 51), "正文", limits); err != domain.ErrMessageTitleTooLong {
+	if _, err := domain.CompileMessageContent(strings.Repeat("标", 51), "正文", limits); !errors.Is(err, domain.ErrMessageTitleTooLong) {
 		t.Fatalf("title over the tightened limit error = %v", err)
 	}
-	if _, err := domain.CompileMessageContent("标题", strings.Repeat("文", 501), limits); err != domain.ErrMessageBodyTooLong {
+	if _, err := domain.CompileMessageContent("标题", strings.Repeat("文", 501), limits); !errors.Is(err, domain.ErrMessageBodyTooLong) {
 		t.Fatalf("body over the tightened limit error = %v", err)
 	}
 }
@@ -89,7 +90,7 @@ func TestCompileMessageContentRejectsInvalidLimits(t *testing.T) {
 		"both negative":  {MaxTitleRunes: -1, MaxBodyRunes: -1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := domain.CompileMessageContent("标题", "正文", limits); err != domain.ErrMessageLimitsInvalid {
+			if _, err := domain.CompileMessageContent("标题", "正文", limits); !errors.Is(err, domain.ErrMessageLimitsInvalid) {
 				t.Fatalf("CompileMessageContent() with %#v error = %v", limits, err)
 			}
 		})
@@ -106,7 +107,7 @@ func TestCompileMessageContentRejectsDangerousMarkdownConstructs(t *testing.T) {
 		"dangerous raw URL":  "<a href=\"javascript:alert(1)\">click</a>",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := domain.CompileMessageContent("标题", markdown, domain.DefaultContentLimits()); err != domain.ErrMessageContentUnsafe {
+			if _, err := domain.CompileMessageContent("标题", markdown, domain.DefaultContentLimits()); !errors.Is(err, domain.ErrMessageContentUnsafe) {
 				t.Fatalf("CompileMessageContent() error = %v", err)
 			}
 		})

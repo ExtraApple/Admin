@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -46,7 +47,7 @@ func TestManagedRevocationAllowsSuperAdminGloballyAndRejectsNonAnnouncementOrUnp
 	}
 
 	draft := persistAnnouncementForRevocation(t, repository, "draft-announcement", 10, 7, domain.MessageStatusDraft, now)
-	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 1, MessageID: draft.ID}); err != application.ErrRevokeNotAllowed {
+	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 1, MessageID: draft.ID}); !errors.Is(err, application.ErrRevokeNotAllowed) {
 		t.Fatalf("revoke draft error = %v, want ErrRevokeNotAllowed", err)
 	}
 
@@ -57,7 +58,7 @@ func TestManagedRevocationAllowsSuperAdminGloballyAndRejectsNonAnnouncementOrUnp
 	if err := db.Create(&legacyBroadcast).Error; err != nil {
 		t.Fatalf("seed legacy broadcast: %v", err)
 	}
-	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 1, MessageID: legacyBroadcast.ID}); err != application.ErrNotFound {
+	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 1, MessageID: legacyBroadcast.ID}); !errors.Is(err, application.ErrNotFound) {
 		t.Fatalf("revoke legacy broadcast error = %v, want ErrNotFound", err)
 	}
 }
@@ -83,18 +84,18 @@ func TestManagedRevocationAllowsAnnouncementPublisherOnlyInManagedScope(t *testi
 	}
 
 	otherAdmin := persistAnnouncementForRevocation(t, repository, "other-admin-announcement", 10, 9, domain.MessageStatusPublished, now)
-	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: otherAdmin.ID}); err != application.ErrRevokeNotAllowed {
+	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: otherAdmin.ID}); !errors.Is(err, application.ErrRevokeNotAllowed) {
 		t.Fatalf("organization-admin revoke other administrator announcement error = %v, want ErrRevokeNotAllowed", err)
 	}
 
 	// Even if sender has empty org scope (former ordinary user), org admin cannot revoke another sender's announcement.
 	otherSender := persistAnnouncementForRevocation(t, repository, "other-sender-announcement", 10, 8, domain.MessageStatusPublished, now)
-	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: otherSender.ID}); err != application.ErrRevokeNotAllowed {
+	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: otherSender.ID}); !errors.Is(err, application.ErrRevokeNotAllowed) {
 		t.Fatalf("organization-admin revoke other sender announcement error = %v, want ErrRevokeNotAllowed", err)
 	}
 
 	unmanagedOrg := persistAnnouncementForRevocation(t, repository, "unmanaged-org-announcement", 20, 7, domain.MessageStatusPublished, now)
-	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: unmanagedOrg.ID}); err != application.ErrOrganizationNotManaged {
+	if _, err := service.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: unmanagedOrg.ID}); !errors.Is(err, application.ErrOrganizationNotManaged) {
 		t.Fatalf("organization-admin revoke unmanaged org announcement error = %v, want ErrOrganizationNotManaged", err)
 	}
 
@@ -107,7 +108,7 @@ func TestManagedRevocationAllowsAnnouncementPublisherOnlyInManagedScope(t *testi
 		Clock:         application.ClockFunc(func() time.Time { return now }),
 	})
 	childOrgMsg := persistAnnouncementForRevocation(t, repository, "child-org-announcement", 11, 7, domain.MessageStatusPublished, now)
-	if _, err := childOnlyService.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: childOrgMsg.ID}); err != application.ErrOrganizationNotManaged {
+	if _, err := childOnlyService.RevokeManagedMessage(context.Background(), application.ManagedRevokeRequest{ActorID: 7, MessageID: childOrgMsg.ID}); !errors.Is(err, application.ErrOrganizationNotManaged) {
 		t.Fatalf("single-org revoke child org announcement error = %v, want ErrOrganizationNotManaged", err)
 	}
 }

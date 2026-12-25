@@ -59,7 +59,7 @@ func (recorder *DLQRecorder) Record(ctx context.Context, input ConsumerDeadLette
 	}
 	after, lookupErr := recorder.pendingForFailure(ctx, input.ConsumerName, input.FailureCode)
 	if lookupErr != nil || len(after) == 0 {
-		return recorded, nil
+		return recorded, nil //nolint:nilerr // DLQ persistence already succeeded; metrics lookup is best-effort
 	}
 	now := input.Now
 	if now.IsZero() {

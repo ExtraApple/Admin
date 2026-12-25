@@ -45,7 +45,7 @@ func UploadMetadata(value any) json.RawMessage {
 		return nil
 	}
 	kind := reflect.TypeOf(value).Kind()
-	if kind == reflect.Ptr {
+	if kind == reflect.Pointer {
 		if reflect.ValueOf(value).IsNil() {
 			return nil
 		}

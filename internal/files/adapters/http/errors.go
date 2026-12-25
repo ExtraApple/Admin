@@ -74,11 +74,6 @@ func fileErrorResponseFor(status int, codes ...uploadsecurity.Code) routecatalog
 	return routecatalog.ErrorResponse("file operation failed", definitions...)
 }
 
-func fileErrorResponse(code uploadsecurity.Code) routecatalog.Response {
-	definition := fileErrorDefinition(code, nil)
-	return routecatalog.ErrorResponse(definition.Message, definition)
-}
-
 func writeFileError(c *gin.Context, err error) {
 	code, ok := uploadsecurity.CodeOf(err)
 	if !ok {

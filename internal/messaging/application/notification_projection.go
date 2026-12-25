@@ -2,7 +2,6 @@ package application
 
 import (
 	"context"
-	"io"
 	"sort"
 	"strings"
 
@@ -163,9 +162,6 @@ func notificationPlainText(bodyHTML string) string {
 		tokenType := tokenizer.Next()
 		switch tokenType {
 		case htmlparser.ErrorToken:
-			if tokenizer.Err() == io.EOF {
-				return strings.Join(strings.Fields(text.String()), " ")
-			}
 			return strings.Join(strings.Fields(text.String()), " ")
 		case htmlparser.TextToken:
 			text.WriteString(string(tokenizer.Text()))

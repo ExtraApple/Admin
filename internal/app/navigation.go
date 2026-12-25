@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 
 	apigorm "admin/internal/apimetadata/adapters/gorm"
 	apiapplication "admin/internal/apimetadata/application"
@@ -101,7 +102,7 @@ func (capability navigationAuthorizationCapability) RoleConfiguration(ctx contex
 		return navigation.RoleConfigurationFact{}, nil
 	}
 	role, err := capability.repository.FindRole(ctx, roleID)
-	if err == authapplication.ErrNotFound {
+	if errors.Is(err, authapplication.ErrNotFound) {
 		return navigation.RoleConfigurationFact{}, nil
 	}
 	if err != nil {
@@ -114,7 +115,7 @@ func (capability navigationAuthorizationCapability) LockRoleConfiguration(ctx co
 		return navigation.RoleConfigurationFact{}, nil
 	}
 	role, err := capability.repository.LockRole(ctx, roleID)
-	if err == authapplication.ErrNotFound {
+	if errors.Is(err, authapplication.ErrNotFound) {
 		return navigation.RoleConfigurationFact{}, nil
 	}
 	if err != nil {

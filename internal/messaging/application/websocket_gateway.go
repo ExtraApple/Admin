@@ -94,7 +94,7 @@ func (gateway *WebSocketGateway) Connect(ctx context.Context, request WebSocketR
 	}
 	active, err := gateway.users.IsActive(ctx, userID)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrWebSocketUserUnavailable, err)
+		return fmt.Errorf("%w: %w", ErrWebSocketUserUnavailable, err)
 	}
 	if !active {
 		return ErrWebSocketUserInactive
@@ -116,8 +116,7 @@ func (gateway *WebSocketGateway) Connect(ctx context.Context, request WebSocketR
 		return ErrWebSocketGatewayUnavailable
 	}
 	session := newWebSocketSession(connection, gateway.queueSize, gateway.writeTimeout)
-	var unregister func()
-	unregister = gateway.hub.Register(userID, session)
+	unregister := gateway.hub.Register(userID, session)
 	session.setOnClose(func() {
 		unregister()
 		gateway.removeSession(session)

@@ -12,8 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type websocketResponse struct{}
-
 func TestDocumentDescribesNativeWebSocketUpgradeAndPreUpgradeErrors(t *testing.T) {
 	descriptor := routecatalog.Descriptor{
 		Method: http.MethodGet, Path: "/api/user/messages/ws", Access: routecatalog.Authenticated,

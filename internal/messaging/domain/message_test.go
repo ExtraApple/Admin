@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -40,14 +41,14 @@ func TestMessageCopyValidationRejectsInvalidLifecycleAndDates(t *testing.T) {
 		PublishAt:      &publishAt,
 		ExpiresAt:      &expiresAt,
 	}
-	if err := domain.ValidateMessage(message); err != domain.ErrMessageDatesInvalid {
+	if err := domain.ValidateMessage(message); !errors.Is(err, domain.ErrMessageDatesInvalid) {
 		t.Fatalf("ValidateMessage() error = %v, want ErrMessageDatesInvalid", err)
 	}
 
 	message.ExpiresAt = nil
 	message.Status = domain.MessageStatusDraft
 	message.Kind = domain.MessageKind("private")
-	if err := domain.ValidateMessage(message); err != domain.ErrInvalidMessageKind {
+	if err := domain.ValidateMessage(message); !errors.Is(err, domain.ErrInvalidMessageKind) {
 		t.Fatalf("ValidateMessage() error = %v, want ErrInvalidMessageKind", err)
 	}
 }
@@ -64,7 +65,7 @@ func TestAudienceRuleValidationSeparatesOrganizationAndRoleAudience(t *testing.T
 	}
 
 	invalid := domain.AudienceRule{Type: domain.AudienceTypeRole, OrganizationID: 10}
-	if err := domain.ValidateAudienceRule(invalid); err != domain.ErrAudienceRuleInvalid {
+	if err := domain.ValidateAudienceRule(invalid); !errors.Is(err, domain.ErrAudienceRuleInvalid) {
 		t.Fatalf("ValidateAudienceRule() error = %v, want ErrAudienceRuleInvalid", err)
 	}
 }

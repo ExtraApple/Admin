@@ -617,9 +617,6 @@ func cloneAuthorizationRisks(risks []AuthorizationRisk) []AuthorizationRisk {
 		result[index] = risk
 		result[index].IssueKinds = append([]RiskKind(nil), risk.IssueKinds...)
 	}
-	if result == nil {
-		return []AuthorizationRisk{}
-	}
 	return result
 }
 

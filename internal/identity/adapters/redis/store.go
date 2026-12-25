@@ -2,6 +2,7 @@ package redisadapter
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"admin/internal/identity/application"
@@ -33,7 +34,7 @@ func (store *Store) Verify(ctx context.Context, id, answer string) bool {
 func (store *Store) IsLocked(ctx context.Context, username string) (time.Duration, bool, error) {
 	key := lockPrefix + username
 	value, err := store.client.Get(ctx, key).Result()
-	if err == redis.Nil {
+	if errors.Is(err, redis.Nil) {
 		return 0, false, nil
 	}
 	if err != nil {

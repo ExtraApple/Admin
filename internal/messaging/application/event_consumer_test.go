@@ -236,7 +236,7 @@ func TestEventConsumerStopsAfterSnapshotLeaseLossBeforeRefreshAndAck(t *testing.
 	stream := &refreshStreamFake{}
 	consumer := application.NewEventConsumer(application.EventConsumerConfig{ConsumerName: "websocket", WorkerID: "worker-a", Lease: 30 * time.Second, BatchSize: 500, MaxAudienceUsers: 100000, Messages: consumerMessageStoreFake{rules: []domain.AudienceRule{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}}}, Organizations: consumerOrganizationFake{members: map[uint][]uint{10: {2}}, roles: map[uint][]uint{}}, Identity: consumerIdentityFake{users: map[uint]application.IdentityUser{2: {ID: 2, Enabled: true}}}, Store: store, Stream: stream, Clock: application.ClockFunc(func() time.Time { return now })})
 	event := domain.MessageEvent{EventID: "event-fence", EventName: domain.EventNameMessagePublished, EventVersion: 1, MessageCopyID: 41, OrganizationID: 10, OccurredAt: now, AggregateVersion: 1}
-	if _, err := consumer.Process(context.Background(), event); err != application.ErrLeaseNotHeld {
+	if _, err := consumer.Process(context.Background(), event); !errors.Is(err, application.ErrLeaseNotHeld) {
 		t.Fatalf("Process() error = %v, want ErrLeaseNotHeld", err)
 	}
 	if len(store.batches) != 0 || store.discardCalls != 1 || len(stream.refreshes) != 0 || store.completion.Completed {

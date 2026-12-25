@@ -413,19 +413,6 @@ func (s *Service) Revalidate(ctx context.Context, actor, id uint, maxBytes int64
 	return toFileInfo(&file), nil
 }
 
-func (s *Service) revalidationReader(ctx context.Context, file *domain.File) (io.ReadCloser, error) {
-	reader, err := s.deps.Storage.Open(ctx, file.Bucket, file.ObjectName)
-	if err != nil {
-		classified := classifyStorageError(err)
-		code, _ := uploadsecurity.CodeOf(classified)
-		if updateErr := s.saveFailure(ctx, file, code); updateErr != nil {
-			return nil, updateErr
-		}
-		return nil, classified
-	}
-	return reader, nil
-}
-
 func (s *Service) Open(ctx context.Context, input FileAccessInput) (*Content, error) {
 	if ctx == nil {
 		ctx = context.Background()

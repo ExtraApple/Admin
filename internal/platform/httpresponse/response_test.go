@@ -69,7 +69,7 @@ func TestWriteErrorKeepsCauseOutOfTheResponseAndStoresContext(t *testing.T) {
 	engine.POST("/error", func(c *gin.Context) {
 		httpresponse.WriteError(c, definition, cause, data)
 		stored, ok := httpresponse.ErrorContextOf(c)
-		if !ok || stored.Cause != cause || stored.Definition.Code != definition.Code {
+		if !ok || !errors.Is(stored.Cause, cause) || stored.Definition.Code != definition.Code {
 			t.Fatalf("error context = %#v, want definition and cause", stored)
 		}
 	})
@@ -217,7 +217,7 @@ func TestSharedAPIResponseContractFixture(t *testing.T) {
 				cause := errors.New("database password=secret")
 				httpresponse.WriteError(context, definition, cause, data)
 				stored, ok := httpresponse.ErrorContextOf(context)
-				if !ok || stored.Cause != cause || stored.Definition.Code != expected.ErrorCode {
+				if !ok || !errors.Is(stored.Cause, cause) || stored.Definition.Code != expected.ErrorCode {
 					t.Fatalf("internal context = %#v, want cause and public definition", stored)
 				}
 

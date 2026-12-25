@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -300,7 +301,7 @@ func TestAnnouncementMaintenanceTimeBoundariesAndManualExpiryRejection(t *testin
 		}
 	}
 	s := newAnnouncementService(r, db, now)
-	if _, err := s.PublishAnnouncement(ctx, application.PublishAnnouncementRequest{ActorID: 7, MessageID: messages[2].ID}); err != application.ErrMessageImmutable {
+	if _, err := s.PublishAnnouncement(ctx, application.PublishAnnouncementRequest{ActorID: 7, MessageID: messages[2].ID}); !errors.Is(err, application.ErrMessageImmutable) {
 		t.Fatalf("manual expired publish: %v", err)
 	}
 	result, err := s.PublishDueAnnouncements(ctx, now, 100, &application.AnnouncementScan{})
@@ -382,7 +383,7 @@ func TestAnnouncementServiceAtomicPublishModesAndLifecycleControls(t *testing.T)
 	if _, err := service.CreateAnnouncement(context.Background(), application.CreateAnnouncementRequest{
 		ActorID: 7, CategoryCode: "notice", Title: "Bad", Markdown: "Body", PublishMode: "unknown",
 		Targets: []application.DynamicAudienceTarget{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}},
-	}); err != application.ErrInboxRequestInvalid {
+	}); !errors.Is(err, application.ErrInboxRequestInvalid) {
 		t.Fatalf("invalid publish_mode err = %v, want ErrInboxRequestInvalid", err)
 	}
 
@@ -393,7 +394,7 @@ func TestAnnouncementServiceAtomicPublishModesAndLifecycleControls(t *testing.T)
 			{OrganizationID: 10, Type: domain.AudienceTypeOrganization},
 			{OrganizationID: 30, Type: domain.AudienceTypeOrganization},
 		},
-	}); err != application.ErrCategoryUnavailable {
+	}); !errors.Is(err, application.ErrCategoryUnavailable) {
 		t.Fatalf("missing category immediate err = %v, want ErrCategoryUnavailable", err)
 	}
 	var count int64
@@ -427,7 +428,7 @@ func TestAnnouncementServiceAtomicPublishModesAndLifecycleControls(t *testing.T)
 		ActorID: 7, CategoryCode: "notice", Title: "Bad sched", Markdown: "Body",
 		PublishMode: application.AnnouncementPublishModeScheduled, PublishAt: &past,
 		Targets: []application.DynamicAudienceTarget{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}},
-	}); err != domain.ErrMessageDatesInvalid {
+	}); !errors.Is(err, domain.ErrMessageDatesInvalid) {
 		t.Fatalf("past scheduled err = %v, want ErrMessageDatesInvalid", err)
 	}
 	future := now.Add(2 * time.Hour)
@@ -435,7 +436,7 @@ func TestAnnouncementServiceAtomicPublishModesAndLifecycleControls(t *testing.T)
 		ActorID: 7, CategoryCode: "notice", Title: "Bad exp", Markdown: "Body",
 		PublishMode: application.AnnouncementPublishModeScheduled, PublishAt: &future, ExpiresAt: &future,
 		Targets: []application.DynamicAudienceTarget{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}},
-	}); err != domain.ErrMessageDatesInvalid {
+	}); !errors.Is(err, domain.ErrMessageDatesInvalid) {
 		t.Fatalf("equal expires scheduled err = %v, want ErrMessageDatesInvalid", err)
 	}
 
@@ -455,7 +456,7 @@ func TestAnnouncementServiceAtomicPublishModesAndLifecycleControls(t *testing.T)
 		t.Fatalf("scheduled created unexpected outbox: count=%d", count)
 	}
 	// Guard: PublishAnnouncement(immediate=false) on scheduled returns ErrMessageImmutable
-	if _, err := service.PublishAnnouncement(context.Background(), application.PublishAnnouncementRequest{ActorID: 7, MessageID: scheduledCopies[0].ID}); err != application.ErrMessageImmutable {
+	if _, err := service.PublishAnnouncement(context.Background(), application.PublishAnnouncementRequest{ActorID: 7, MessageID: scheduledCopies[0].ID}); !errors.Is(err, application.ErrMessageImmutable) {
 		t.Fatalf("scheduled publish without immediate err = %v, want ErrMessageImmutable", err)
 	}
 	// PublishAnnouncement(immediate=true) on scheduled publishes immediately with publish_at = now
@@ -469,13 +470,13 @@ func TestAnnouncementServiceAtomicPublishModesAndLifecycleControls(t *testing.T)
 		t.Fatalf("UnscheduleAnnouncement = %#v, %v", unscheduled, err)
 	}
 	// DeleteDraftAnnouncement rejects published copy and deletes draft copy without affecting published sibling
-	if err := service.DeleteDraftAnnouncement(context.Background(), 7, earlyPublished.ID); err != application.ErrMessageImmutable {
+	if err := service.DeleteDraftAnnouncement(context.Background(), 7, earlyPublished.ID); !errors.Is(err, application.ErrMessageImmutable) {
 		t.Fatalf("DeleteDraftAnnouncement(published) = %v, want ErrMessageImmutable", err)
 	}
 	if err := service.DeleteDraftAnnouncement(context.Background(), 7, unscheduled.ID); err != nil {
 		t.Fatalf("DeleteDraftAnnouncement(draft) = %v", err)
 	}
-	if _, err := repository.FindMessage(context.Background(), unscheduled.ID); err != application.ErrNotFound {
+	if _, err := repository.FindMessage(context.Background(), unscheduled.ID); !errors.Is(err, application.ErrNotFound) {
 		t.Fatalf("deleted draft still exists: %v", err)
 	}
 	if sibling, err := repository.FindMessage(context.Background(), earlyPublished.ID); err != nil || sibling.Status != domain.MessageStatusPublished {

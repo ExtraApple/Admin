@@ -2,6 +2,7 @@ package organization_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -139,7 +140,7 @@ func TestTopologyAllowsRootMovesAndPreservesOrdinaryUpdatesAndMemberCleanup(t *t
 	if err := all.DeleteUnit(ctx, 7, created.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fixture.repository.FindUnitByID(ctx, created.ID); err != organization.ErrNotFound {
+	if _, err := fixture.repository.FindUnitByID(ctx, created.ID); !errors.Is(err, organization.ErrNotFound) {
 		t.Fatalf("deleted unit lookup = %v", err)
 	}
 	memberships, err := fixture.repository.MemberMemberships(ctx, 20)

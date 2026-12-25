@@ -2,6 +2,7 @@ package gormadapter_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -58,7 +59,7 @@ func TestRepositoryPersistsFilesWithoutLegacyModels(t *testing.T) {
 	if err := repository.Delete(ctx, file.ID); err != nil {
 		t.Fatalf("delete file: %v", err)
 	}
-	if _, err := repository.FindByID(ctx, file.ID); err != application.ErrFileNotFound {
+	if _, err := repository.FindByID(ctx, file.ID); !errors.Is(err, application.ErrFileNotFound) {
 		t.Fatalf("find deleted error = %v", err)
 	}
 }
@@ -94,7 +95,7 @@ func TestRepositoryHidesMessageImagesFromOrdinaryFindByID(t *testing.T) {
 	if err := images.CreateMessageImage(context.Background(), &image); err != nil {
 		t.Fatalf("create message image: %v", err)
 	}
-	if _, err := repository.FindByID(context.Background(), image.ID); err != application.ErrFileNotFound {
+	if _, err := repository.FindByID(context.Background(), image.ID); !errors.Is(err, application.ErrFileNotFound) {
 		t.Fatalf("ordinary find error = %v, want ErrFileNotFound", err)
 	}
 }

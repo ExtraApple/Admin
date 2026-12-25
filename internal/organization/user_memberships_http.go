@@ -37,7 +37,7 @@ func (handler *userMembershipHTTPHandler) set(c *gin.Context){
   for index,invalid:=range []bool{orgInvalid,versionInvalid}{if invalid{field:=definition.Fields[index];fields=append(fields,httpresponse.FieldError{Field:field.Field,ErrorCode:field.Code,Message:field.Message})}}
   httpresponse.WriteError(c,definition,err,httpresponse.ValidationErrorData{Fields:fields});return
  }
- version,err:=handler.service.Set(c.Request.Context(),c.GetUint("userID"),targetID,UpdateUserOrganizationsRequest{OrganizationIDs:request.OrganizationIDs,ExpectedAccessVersion:request.ExpectedAccessVersion})
+ version,err:=handler.service.Set(c.Request.Context(),c.GetUint("userID"),targetID,UpdateUserOrganizationsRequest(request))
  if err!=nil{organizationError(c,err);return}
  organizationSuccess(c,accessVersionData{AccessVersion:version})
 }
