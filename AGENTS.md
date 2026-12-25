@@ -18,6 +18,9 @@ Go 1.25（Gin / GORM / MySQL / Redis / MinIO / RabbitMQ / WebSocket）后端与 
 # 后端：架构边界 + 24 字符 AST 命名门禁（必跑）
 go test ./testsupport -run TestArchitecture -count=1
 
+# 后端：静态检查（.golangci.yml，要求 0 issues）
+golangci-lint run ./...
+
 # 后端：路由目录、OpenAPI 与组合根装配（必跑）
 go test ./internal/routecatalog ./internal/app -count=1
 

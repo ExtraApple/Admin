@@ -69,6 +69,9 @@
 # 20 项架构边界与 24 字符 AST 命名门禁（模块根目录、薄组合根、必填依赖装配）
 go test ./testsupport -run TestArchitecture -count=1
 
+# Go 静态检查（.golangci.yml，含四类集成测试 build tags，要求 0 issues）
+golangci-lint run ./...
+
 # Route Catalog、OpenAPI 生成、组合根与启动装配
 go test ./internal/routecatalog ./internal/app -count=1
 

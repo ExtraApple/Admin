@@ -325,7 +325,7 @@ func (service *Service) Authenticate(ctx context.Context, token string) (Authent
 func (service *Service) Logout(ctx context.Context, token string) error {
 	claims, err := service.tokens.Parse(ctx, token)
 	if err != nil || claims.Purpose != TokenPurposeRefresh {
-		return nil
+		return nil //nolint:nilerr // logout is idempotent for invalid or expired refresh tokens
 	}
 	if err := service.sessions.Revoke(ctx, claims); err != nil {
 		return NewError(CodeInternalError, err)

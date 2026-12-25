@@ -3,6 +3,7 @@ package uploadsecurity
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"image"
 	"io"
 	"unicode/utf8"
@@ -111,7 +112,7 @@ func validateUTF8TextContent(source io.Reader, canonicalType CanonicalType) (Can
 
 	for {
 		char, width, err := reader.ReadRune()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return canonicalType, nil
 		}
 		if err != nil {

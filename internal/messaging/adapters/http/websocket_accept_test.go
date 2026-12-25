@@ -41,6 +41,9 @@ func TestAcceptCoderWebSocketUsesOnlyConfiguredOrigin(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			connection, response, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/api/user/messages/ws", &websocket.DialOptions{HTTPHeader: header})
+			if response != nil && response.Body != nil {
+				defer response.Body.Close()
+			}
 			if test.status == http.StatusSwitchingProtocols {
 				if err != nil || response.StatusCode != http.StatusSwitchingProtocols {
 					t.Fatalf("dial error=%v status=%v", err, responseStatus(response))

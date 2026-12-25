@@ -462,10 +462,6 @@ func parseTargetID(c *gin.Context) (uint, bool) {
 	return uint(targetID), true
 }
 
-func badRequest(c *gin.Context, err error) {
-	identityRequestError(c, err)
-}
-
 func (handler *routeHandler) initialContext(c *gin.Context) {
 	result, err := handler.context.Load(c.Request.Context(), c.GetUint("userID"))
 	if err != nil {

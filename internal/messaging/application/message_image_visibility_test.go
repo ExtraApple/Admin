@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -102,7 +103,7 @@ func TestMessageImageReadRejectsInvisibleRevokedExpiredOrSlidOutMessage(t *testi
 				Files:         files,
 				Clock:         application.ClockFunc(func() time.Time { return now }),
 			})
-			if _, err := service.OpenVisibleMessageImage(context.Background(), application.MessageImageReadRequest{UserID: 7, MessageID: 41, ImageID: 9}); err != application.ErrNotFound {
+			if _, err := service.OpenVisibleMessageImage(context.Background(), application.MessageImageReadRequest{UserID: 7, MessageID: 41, ImageID: 9}); !errors.Is(err, application.ErrNotFound) {
 				t.Fatalf("OpenVisibleMessageImage() error = %v, want ErrNotFound", err)
 			}
 			if files.calls != 0 {
@@ -141,7 +142,7 @@ func TestMessageImageReadRejectsInvisibleRevokedExpiredOrSlidOutMessage(t *testi
 		Files:         files,
 		Clock:         application.ClockFunc(func() time.Time { return now }),
 	})
-	if _, err := service.OpenVisibleMessageImage(context.Background(), application.MessageImageReadRequest{UserID: 7, MessageID: oldest.ID, ImageID: 9}); err != application.ErrNotFound {
+	if _, err := service.OpenVisibleMessageImage(context.Background(), application.MessageImageReadRequest{UserID: 7, MessageID: oldest.ID, ImageID: 9}); !errors.Is(err, application.ErrNotFound) {
 		t.Fatalf("slid-out announcement image error = %v, want ErrNotFound", err)
 	}
 	if files.calls != 0 {

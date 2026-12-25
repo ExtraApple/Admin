@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -112,7 +113,7 @@ func TestAnnouncementServiceRejectsEditingRevokedOrExpiredCopy(t *testing.T) {
 	if _, err := repository.ChangeMessage(context.Background(), application.MessageChange{Message: message, Event: domain.MessageEvent{EventID: "announcement-revoked", EventName: domain.EventNameMessageRevoked, EventVersion: 1, MessageCopyID: message.ID, OrganizationID: 10, OccurredAt: revokedAt, AggregateVersion: 2}}); err != nil {
 		t.Fatalf("revoke announcement: %v", err)
 	}
-	if _, err := service.EditAnnouncement(context.Background(), application.EditAnnouncementRequest{ActorID: 7, MessageID: message.ID, Title: "Edited", Markdown: "Body", Targets: []application.DynamicAudienceTarget{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}}}); err != application.ErrMessageImmutable {
+	if _, err := service.EditAnnouncement(context.Background(), application.EditAnnouncementRequest{ActorID: 7, MessageID: message.ID, Title: "Edited", Markdown: "Body", Targets: []application.DynamicAudienceTarget{{OrganizationID: 10, Type: domain.AudienceTypeOrganization}}}); !errors.Is(err, application.ErrMessageImmutable) {
 		t.Fatalf("EditAnnouncement revoked error = %v, want ErrMessageImmutable", err)
 	}
 }
@@ -188,14 +189,14 @@ func TestAnnouncementServiceEditsDraftScheduledAndAllUsersSingleCopy(t *testing.
 	// Org admin cannot submit all_users=true
 	if _, err := orgAdminService.EditAnnouncement(context.Background(), application.EditAnnouncementRequest{
 		ActorID: 7, MessageID: copy10.ID, Title: "Denied", Markdown: "Body", AllUsers: true,
-	}); err != application.ErrOrganizationNotManaged {
+	}); !errors.Is(err, application.ErrOrganizationNotManaged) {
 		t.Fatalf("org-admin all_users edit err = %v, want ErrOrganizationNotManaged", err)
 	}
 	// Superadmin cannot migrate copy10 to org 20
 	if _, err := superAdminService.EditAnnouncement(context.Background(), application.EditAnnouncementRequest{
 		ActorID: 1, MessageID: copy10.ID, Title: "CrossOrg", Markdown: "Body",
 		Targets: []application.DynamicAudienceTarget{{OrganizationID: 20, Type: domain.AudienceTypeOrganization}},
-	}); err != application.ErrOrganizationNotManaged {
+	}); !errors.Is(err, application.ErrOrganizationNotManaged) {
 		t.Fatalf("cross-org edit err = %v, want ErrOrganizationNotManaged", err)
 	}
 
@@ -206,7 +207,7 @@ func TestAnnouncementServiceEditsDraftScheduledAndAllUsersSingleCopy(t *testing.
 	}
 	if _, err := superAdminService.EditAnnouncement(context.Background(), application.EditAnnouncementRequest{
 		ActorID: 1, MessageID: copy10.ID, Title: "No time", Markdown: "Body", AllUsers: true,
-	}); err != domain.ErrMessageDatesInvalid {
+	}); !errors.Is(err, domain.ErrMessageDatesInvalid) {
 		t.Fatalf("scheduled edit without publish_at err = %v, want ErrMessageDatesInvalid", err)
 	}
 	laterPublish := now.Add(3 * time.Hour)

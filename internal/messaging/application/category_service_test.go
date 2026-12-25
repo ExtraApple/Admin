@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"admin/internal/messaging/application"
@@ -125,7 +126,7 @@ func TestCategoryServiceManagesOnlyPermittedOrganizationScope(t *testing.T) {
 		Authorization: categoryAuthorizationFake{allowed: true, scope: application.MessageOrganizationScope{OrganizationIDs: []uint{10}}},
 		Organizations: adminOrganizationFake{descendants: []uint{10, 11}},
 	})
-	if _, err := singleOrgService.CreateCategory(context.Background(), application.CategoryCreateRequest{ActorID: 7, OrganizationID: 11, Code: "notice", Name: "Notice", Sort: 1, Enabled: true}); err != application.ErrOrganizationNotManaged {
+	if _, err := singleOrgService.CreateCategory(context.Background(), application.CategoryCreateRequest{ActorID: 7, OrganizationID: 11, Code: "notice", Name: "Notice", Sort: 1, Enabled: true}); !errors.Is(err, application.ErrOrganizationNotManaged) {
 		t.Fatalf("single-org scope must not expand to child org 11: err = %v, want ErrOrganizationNotManaged", err)
 	}
 
@@ -139,7 +140,7 @@ func TestCategoryServiceManagesOnlyPermittedOrganizationScope(t *testing.T) {
 	if err != nil || category.ID == 0 || category.OrganizationID != 11 {
 		t.Fatalf("CreateCategory() = %#v, %v", category, err)
 	}
-	if _, err := service.CreateCategory(context.Background(), application.CategoryCreateRequest{ActorID: 7, OrganizationID: 12, Code: "notice", Name: "Notice", Enabled: true}); err != application.ErrOrganizationNotManaged {
+	if _, err := service.CreateCategory(context.Background(), application.CategoryCreateRequest{ActorID: 7, OrganizationID: 12, Code: "notice", Name: "Notice", Enabled: true}); !errors.Is(err, application.ErrOrganizationNotManaged) {
 		t.Fatalf("out-of-scope CreateCategory() error = %v, want ErrOrganizationNotManaged", err)
 	}
 
@@ -160,7 +161,7 @@ func TestCategoryServiceRejectsPermissionDeniedAndReferencedCategoryDeletion(t *
 		Authorization: categoryAuthorizationFake{allowed: false, scope: application.MessageOrganizationScope{OrganizationIDs: []uint{10}}},
 		Organizations: adminOrganizationFake{descendants: []uint{10}},
 	})
-	if _, err := denied.CreateCategory(context.Background(), application.CategoryCreateRequest{ActorID: 7, OrganizationID: 10, Code: "other", Name: "Other", Enabled: true}); err != application.ErrPermissionDenied {
+	if _, err := denied.CreateCategory(context.Background(), application.CategoryCreateRequest{ActorID: 7, OrganizationID: 10, Code: "other", Name: "Other", Enabled: true}); !errors.Is(err, application.ErrPermissionDenied) {
 		t.Fatalf("permission denied error = %v, want ErrPermissionDenied", err)
 	}
 
@@ -169,7 +170,7 @@ func TestCategoryServiceRejectsPermissionDeniedAndReferencedCategoryDeletion(t *
 		Authorization: categoryAuthorizationFake{allowed: true, scope: application.MessageOrganizationScope{OrganizationIDs: []uint{10}}},
 		Organizations: adminOrganizationFake{descendants: []uint{10}},
 	})
-	if err := service.DeleteCategory(context.Background(), application.CategoryDeleteRequest{ActorID: 7, CategoryID: 1}); err != application.ErrCategoryInUse {
+	if err := service.DeleteCategory(context.Background(), application.CategoryDeleteRequest{ActorID: 7, CategoryID: 1}); !errors.Is(err, application.ErrCategoryInUse) {
 		t.Fatalf("referenced DeleteCategory() error = %v, want ErrCategoryInUse", err)
 	}
 }

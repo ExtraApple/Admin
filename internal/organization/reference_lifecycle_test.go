@@ -2,6 +2,7 @@ package organization_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"admin/internal/organization"
@@ -46,7 +47,7 @@ func TestRemovedDeletedOrdinaryOrganizationMemberRetainsInvalidationHistory(t *t
 				t.Fatalf("retained invalidation history = %d, %v", version, err)
 			}
 			_, err = fixture.repository.FindUnitByID(ctx, fixture.leaf.ID)
-			if deleteUnit && err != organization.ErrNotFound {
+			if deleteUnit && !errors.Is(err, organization.ErrNotFound) {
 				t.Fatalf("deleted unit lookup = %v", err)
 			}
 			if !deleteUnit && err != nil {
