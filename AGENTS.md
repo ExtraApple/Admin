@@ -6,8 +6,10 @@ Go 1.25（Gin / GORM / MySQL / Redis / MinIO / RabbitMQ / WebSocket）后端与 
 
 | 路径 | 职责 |
 | --- | --- |
-| `main.go`、`internal/app/` | 唯一薄组合根、Gin 业务路由注册点与 AutoMigrate/Seed 编排 |
+| `cmd/server/main.go`、`internal/app/` | 唯一启动入口、薄组合根、Gin 业务路由注册点与 AutoMigrate/Seed 编排 |
+| `configs/` | 默认配置与模板（`config.yaml`、`.env.example`，本机 `.env` 位于同目录且不入库） |
 | `internal/<module>/` | 固定 14 个一级模块（复杂模块 `adapters -> application -> domain`，跨模块用调用方 `contracts.go`） |
+| `testsupport/` | AST 架构/命名门禁、跨模块黑盒端到端测试（`e2e/`）与真实中间件门禁（`testutil/`） |
 | `web/` | 管理工作台前端（`packageManager: npm@11.6.0`） |
 | `openspec/specs/` | 当前系统外部可观察行为唯一事实源（`openspec/changes/` 仅本地提案区，不入库） |
 | `docs/` | 实现导航、架构决策、模块边界与运维手册（总索引见 `docs/README.md`） |
@@ -21,8 +23,8 @@ go test ./testsupport -run TestArchitecture -count=1
 # 后端：静态检查（.golangci.yml，要求 0 issues）
 golangci-lint run ./...
 
-# 后端：路由目录、OpenAPI 与组合根装配（必跑）
-go test ./internal/routecatalog ./internal/app -count=1
+# 后端：路由目录、OpenAPI、组合根装配与跨模块黑盒端到端测试（必跑）
+go test ./internal/routecatalog ./internal/app ./testsupport/e2e -count=1
 
 # 后端：先跑受影响模块；涉及 platform/app/routecatalog 或 3+ 模块时跑全量
 go test ./internal/<module>/... -count=1
@@ -54,7 +56,7 @@ openspec validate --specs --no-interactive
 
 ## 本地运行与 Git 约定
 
-- **配置与端口**：本地配置为 `config.yaml` + `.env`（参考 `.env.example`）；后端默认 `:8080`（`/docs`、`/docs/openapi.json`），前端 Vite `:5173`（`browser_session.origin` 须与页面 Origin 精确匹配）。
+- **配置与端口**：本地配置为 `configs/config.yaml` + `configs/.env`（参考 `configs/.env.example`），启动入口 `go run ./cmd/server`；后端默认 `:8080`（`/docs`、`/docs/openapi.json`），前端 Vite `:5173`（`browser_session.origin` 须与页面 Origin 精确匹配）。
 - **数据库与测试隔离**：开发期由启动时 `AutoMigrate` + 幂等 Seed 维护表结构与默认 `admin`，仓库无 SQL 迁移目录；集成测试须连隔离实例，禁止污染本机开发库 `admin`。
 - **提交与分支（混合流）**：提交格式为 `type(scope): 中文简述`（如 `feat(authorization): ...`、`docs: ...`、`ci: ...`）。未经用户明确要求，不自动 commit、不主动 push、不擅自切分支或建 PR；需要提交时按混合流执行——纯文档或小修可直推 `main`，中大型改动切分支提 PR（推荐 `Squash and merge`）。
 

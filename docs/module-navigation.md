@@ -6,7 +6,7 @@
 
 ## 启动与装配
 
-1. `main.go` 只调用 `app.BuildFromPath`、`Application.Run` 和 `Application.Close`。
+1. `cmd/server/main.go` 只调用 `app.BuildFromPath`、`Application.Run` 和 `Application.Close`（默认加载 `configs/config.yaml` 及同目录 `configs/.env`）。
 2. `internal/app/build.go` 读取配置并通过 `internal/platform` 创建 MySQL、Redis、MinIO、RabbitMQ 和 Zap。
 3. `internal/app/app.go` 构造各模块、收集 Route Descriptor、建立 Route Catalog，并启动迁移、Seed、HTTP 与后台任务。
 4. `internal/app/http.go` 是唯一业务 Gin 路由注册点；`internal/app/migrate.go` 和 `internal/app/seed.go` 分别是唯一迁移与 Seed 编排入口。
@@ -30,7 +30,7 @@
 | `internal/platform` | 配置、日志、数据库与事务运行器、缓存、对象存储、RabbitMQ（`rabbitmq`）、统一 HTTP 响应（`httpresponse`）与配置影响辅助（`configimpact`） | 对应基础设施子目录 |
 | `internal/app` | 唯一薄组合根、Gin 注册、迁移/Seed 阶段顺序编排与后台任务挂载（不直写业务表） | `build.go`、`app.go`、`migrate.go`、`seed.go` |
 | `web/` | React 工作台、内存会话、集中响应 Client 与权限导航 | `src/App.tsx`、`src/lib/api.ts`、`src/lib/session.tsx`、`src/pages/ManagementPages.tsx` |
-| `testsupport/` | 全仓测试基建：架构边界与命名长度 AST 门禁、隔离 SQLite 辅助、前后端共享响应契约夹具与真实中间件门禁 | `architecture_boundary_test.go`、`testutil/README.md`、`testdata/api-response-contract.json` |
+| `testsupport/` | 全仓测试基建：架构边界与命名长度 AST 门禁、跨模块黑盒端到端测试（`e2e/`）、隔离 SQLite 辅助、前后端共享响应契约夹具与真实中间件门禁 | `architecture_boundary_test.go`、`e2e/`、`testutil/README.md`、`testdata/api-response-contract.json` |
 
 ## 架构边界与编码约定
 
@@ -48,7 +48,7 @@
 
 ### 后端 Go 命名与 GORM 约定
 
-1. **长度上限与 AST 门禁**：`internal/**` 与 `main.go` 生产代码中的函数、类型方法及接口方法名称不得超过 24 字符，由 `TestArchitectureProductionFunctionNameLength` 强制校验；极少数与领域类型严格配对的导出构造器或错误定义可登记于显式豁免表（附理由、上限 28 字符，陈旧条目自动拦截）。
+1. **长度上限与 AST 门禁**：`internal/**` 与 `cmd/**` 生产代码中的函数、类型方法及接口方法名称不得超过 24 字符，由 `TestArchitectureProductionFunctionNameLength` 强制校验；极少数与领域类型严格配对的导出构造器或错误定义可登记于显式豁免表（附理由、上限 28 字符，陈旧条目自动拦截）。
 2. **避免上下文重复与统一短词**：函数/方法复用包名与接收者上下文，不重复拼接模块前缀；高频跨模块概念统一使用 `Org`、`DLQ`、`Perm`、`Auth`、`Msg`、`WS`；同包内 3 个及以上长前缀 Functional Option 优先收敛为 `<Feature>Options` 结构体。
 3. **持久化适配器按 Contract 对齐**：若 Application 已拆分独立仓储 Contract 与 `Dependencies` 字段（如 `files/adapters/gorm` 区分 `NewRepository` 与 `NewMessageImageStore`），适配器按 Contract 分离，避免单宽结构体叠加冗长方法前缀。
 4. **GORM 查询与脱敏日志**：存在性校验与 Seed 查询优先使用 `db.Limit(1).Find(&dest)` 并检查 `tx.RowsAffected == 0`，避免 `First` 产生无关 `record not found` 日志；GORM 日志统一经 `internal/platform/database` Zap 脱敏输出，严禁打印密码、Token、密钥或原始敏感请求体；关联状态变更与授权版本递增须按契约置于同一事务内。
@@ -72,8 +72,8 @@ go test ./testsupport -run TestArchitecture -count=1
 # Go 静态检查（.golangci.yml，含四类集成测试 build tags，要求 0 issues）
 golangci-lint run ./...
 
-# Route Catalog、OpenAPI 生成、组合根与启动装配
-go test ./internal/routecatalog ./internal/app -count=1
+# Route Catalog、OpenAPI 生成、组合根白盒装配与跨模块黑盒端到端测试
+go test ./internal/routecatalog ./internal/app ./testsupport/e2e -count=1
 
 # 受影响模块及调用方单测（改动涉及 platform/app/routecatalog 或 3+ 模块时跑全量）
 go test ./internal/<changed-module>/... -count=1

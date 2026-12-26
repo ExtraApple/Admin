@@ -7,14 +7,14 @@
 ## Requirements
 ### Requirement: Isolated local email delivery acceptance
 
-邮箱投递验收 SHALL 使用独立的 MySQL、Redis、MinIO、Mailpit、后端和前端资源，并使用临时配置与临时凭据。验收 SHALL NOT 读取仓库 `.env`、生产数据库、生产对象存储或复用旧验收数据。
+邮箱投递验收 SHALL 使用独立的 MySQL、Redis、MinIO、Mailpit、后端和前端资源，并使用临时配置与临时凭据。验收 SHALL NOT 读取仓库 `configs/.env`、生产数据库、生产对象存储或复用旧验收数据。
 
 #### Scenario: Local acceptance starts
 
 - **WHEN** 验收人员启动本地邮箱投递验收
 - **THEN** 后端、前端和依赖均使用专用端口、专用卷和临时配置
 - **AND** `GET /api/user/email-verification-policy` 返回 `enabled:true`
-- **AND** 仓库默认 `config.yaml` 与 `.env` 保持不变
+- **AND** 仓库默认 `configs/config.yaml` 与 `configs/.env` 保持不变
 
 ### Requirement: Email verification acceptance coverage
 

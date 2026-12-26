@@ -8,7 +8,7 @@
 
 ### Requirement: Isolated workbench integration acceptance environment
 
-前后端集成验收 SHALL 使用独立的 MySQL、Redis、MinIO、Mailpit、RabbitMQ、Go 后端和 Vite，并使用临时配置与独立数据。验收 SHALL NOT 连接生产数据库、生产对象存储或修改仓库默认 `config.yaml`／`.env`。
+前后端集成验收 SHALL 使用独立的 MySQL、Redis、MinIO、Mailpit、RabbitMQ、Go 后端和 Vite，并使用临时配置与独立数据。验收 SHALL NOT 连接生产数据库、生产对象存储或修改仓库默认 `configs/config.yaml`／`configs/.env`。
 
 #### Scenario: Isolated stack starts
 

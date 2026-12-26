@@ -223,7 +223,7 @@ func TestArchitectureAppOwnsCompositionMigrationAndSeed(t *testing.T) {
 				return true
 			}
 			owner, _ := selector.X.(*ast.Ident)
-			if relativePath == "main.go" && owner != nil && owner.Name == "app" && selector.Sel.Name == "BuildFromPath" {
+			if relativePath == "cmd/server/main.go" && owner != nil && owner.Name == "app" && selector.Sel.Name == "BuildFromPath" {
 				buildCalls++
 			}
 			if owner != nil && owner.Name == "gin" && selector.Sel.Name == "New" {
@@ -495,7 +495,7 @@ func TestArchitectureIdentityImportClassification(t *testing.T) {
 		wantAllowed  bool
 	}{
 		{name: "Identity composition may construct GORM Adapter", relativePath: "internal/app/identity.go", importPath: "admin/internal/identity/adapters/gorm", wantAllowed: true},
-		{name: "Identity avatar composition may construct Object Storage Adapter", relativePath: "internal/app/identity_avatar.go", importPath: "admin/internal/identity/adapters/objectstorage", wantAllowed: true},
+		{name: "Identity composition may construct Object Storage Adapter", relativePath: "internal/app/identity.go", importPath: "admin/internal/identity/adapters/objectstorage", wantAllowed: true},
 		{name: "App root may expose Identity HTTP Adapter", relativePath: "internal/app/app.go", importPath: "admin/internal/identity/adapters/http", wantAllowed: true},
 		{name: "migration may collect Identity model", relativePath: "internal/app/migrate.go", importPath: "admin/internal/identity", wantAllowed: true},
 		{name: "migration may invoke Identity PostMigrate Adapter", relativePath: "internal/app/migrate.go", importPath: "admin/internal/identity/adapters/gorm", wantAllowed: true},
@@ -833,7 +833,7 @@ func architectureIdentityImportAllowed(relativePath, importPath string) bool {
 	}
 	relativePath = filepath.ToSlash(relativePath)
 	switch relativePath {
-	case "internal/app/identity.go", "internal/app/identity_avatar.go":
+	case "internal/app/identity.go":
 		return true
 	case "internal/app/app.go":
 		return importPath == identityRoot+"/adapters/http"
@@ -1113,9 +1113,9 @@ var architectureLongFunctionNameAllowlist = map[string]string{
 func TestArchitectureProductionFunctionNameLength(t *testing.T) {
 	root := architectureRepositoryRoot(t)
 	paths := architectureProductionGoFiles(t, filepath.Join(root, "internal"))
-	mainFile := filepath.Join(root, "main.go")
-	if _, err := os.Stat(mainFile); err == nil {
-		paths = append(paths, mainFile)
+	cmdRoot := filepath.Join(root, "cmd")
+	if _, err := os.Stat(cmdRoot); err == nil {
+		paths = append(paths, architectureProductionGoFiles(t, cmdRoot)...)
 	}
 	files := make(map[string][]byte, len(paths))
 	for _, path := range paths {

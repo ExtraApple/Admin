@@ -1,6 +1,6 @@
 # 配置管理
 
-> 本文只保留当前配置来源、敏感信息边界和部署注意事项。具体默认值以仓库根目录 [`config.yaml`](../../config.yaml) 和 [`.env.example`](../../.env.example) 为准。
+> 本文只保留当前配置来源、敏感信息边界和部署注意事项。具体默认值以 [`configs/config.yaml`](../../configs/config.yaml) 和 [`configs/.env.example`](../../configs/.env.example) 为准。
 
 ## 配置来源
 
@@ -12,8 +12,8 @@
 → 构造运行资源
 ```
 
-- `config.yaml` 保存端口、地址、开关和非敏感策略。
-- `.env` 或部署平台 Secret 保存密码和密钥，不得提交真实值。
+- `configs/config.yaml` 保存端口、地址、开关和非敏感策略。
+- `configs/.env` 或部署平台 Secret 保存密码和密钥，不得提交真实值。
 - 已启用配置引用了不存在或不合法的环境变量时，服务启动失败；关闭的 SMTP 不解析其凭据引用。
 
 ## 敏感环境变量
@@ -74,7 +74,7 @@ RabbitMQ 事件只包含事件 ID、事件名称/版本、消息副本、组织�
 | `smtp` | `timeout_seconds` | 建连、TLS、认证和发送的统一 deadline，默认 10 秒 |
 | `smtp` | `tls_mode` | 仅允许 `disabled`、`starttls_required`、`implicit`；默认且生产推荐 `starttls_required`，禁止 opportunistic 降级 |
 
-启用步骤：在 `config.yaml` 设置 `smtp.enabled: true`，配置真实 `host`／`port` 及 TLS 模式，在 `.env` 或 Secret 中注入非空的 `SMTP_USERNAME`、`SMTP_PASSWORD`、`SMTP_FROM`，然后重启。启用时 host、凭据和连接参数必须有效，否则启动失败，不回退为关闭；只有 host 的旧配置需要显式补上开关。`tls_mode: disabled` 仅关闭传输 TLS，不是邮件服务开关。
+启用步骤：在 `configs/config.yaml` 设置 `smtp.enabled: true`，配置真实 `host`／`port` 及 TLS 模式，在 `configs/.env` 或 Secret 中注入非空的 `SMTP_USERNAME`、`SMTP_PASSWORD`、`SMTP_FROM`，然后重启。启用时 host、凭据和连接参数必须有效，否则启动失败，不回退为关闭；只有 host 的旧配置需要显式补上开关。`tls_mode: disabled` 仅关闭传输 TLS，不是邮件服务开关。
 
 关闭邮件时仍可启动和登录，注册不会发送验证邮件，也不会自动将邮箱标记为已验证；`GET /api/user/email-verification-policy` 返回 `enabled:false`，换绑和重发返回 503 `IDENTITY_EMAIL_VERIFICATION_DISABLED`，确认和取消仍可用。已有邮箱、待验证状态和验证凭据不因切换开关而清除。
 
@@ -115,7 +115,7 @@ Seed 依据 `users -> user_role_bindings (scope_type = 'global', organization_id
 
 ### 浏览器会话与反向代理
 
-根 `config.yaml` 当前是本地开发配置：
+仓库 `configs/config.yaml` 当前是本地开发配置：
 
 ```yaml
 jwt:
@@ -126,7 +126,7 @@ browser_session:
   allow_loopback_http: true
 ```
 
-这表示浏览器访问 Vite 的 `http://localhost:5173`，不是 Go 上游地址 `http://127.0.0.1:8080`。`localhost` 与 `127.0.0.1`、不同端口都不是同一 Origin；Vite 改端口或改成 preview 时必须同步显式配置可信页面 Origin，不能因为上游不变而沿用。`allow_loopback_http` 的配置类型默认值为 **false**；根文件显式 true 仅供回环开发，不能复制为生产模板。它只允许主机为 `localhost` 或 `127.0.0.1` 的 HTTP，不允许局域网 IP、任意域名或通配符。
+这表示浏览器访问 Vite 的 `http://localhost:5173`，不是 Go 上游地址 `http://127.0.0.1:8080`。`localhost` 与 `127.0.0.1`、不同端口都不是同一 Origin；Vite 改端口或改成 preview 时必须同步显式配置可信页面 Origin，不能因为上游不变而沿用。`allow_loopback_http` 的配置类型默认值为 **false**；仓库默认配置显式 true 仅供回环开发，不能复制为生产模板。它只允许主机为 `localhost` 或 `127.0.0.1` 的 HTTP，不允许局域网 IP、任意域名或通配符。
 
 生产配置示例（替换为实际对外站点，不是已执行部署）：
 
@@ -151,7 +151,7 @@ Origin 必须是规范的 scheme＋host＋必要端口，无路径（包括尾 `
 
 ## 工作台隔离联调环境
 
-工作台验收使用专属本地 Docker 资源，不连接或改写生产数据库、用户 `.env`、根配置及已有 MinIO 数据：
+工作台验收使用专属本地 Docker 资源，不连接或改写生产数据库、用户 `configs/.env`、默认配置及已有 MinIO 数据：
 
 | 资源 | 隔离地址／标识 |
 |---|---|

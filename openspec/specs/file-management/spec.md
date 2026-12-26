@@ -48,7 +48,7 @@
 - **AND** 补偿删除失败 SHALL 只记录受控运行日志，不把对象视为已成功上传的文件记录
 
 ### Requirement: 文件上传安全配置
-系统 SHALL 从 `config.yaml` 读取文件上传大小和临时访问 URL 有效期，并在服务启动时验证配置。
+系统 SHALL 从 `configs/config.yaml` 读取文件上传大小和临时访问 URL 有效期，并在服务启动时验证配置。
 
 #### Scenario: 使用合法配置
 - **WHEN** `file_upload.max_size_mb` 位于 1 到 100、`avatar_max_size_mb` 位于 1 到 10 且 `download_url_expire_seconds` 为正数

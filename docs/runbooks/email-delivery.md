@@ -104,7 +104,7 @@ curl -s http://127.0.0.1:8025/api/v1/message/<ID>
 
 ## 3. 真实 SMTP（QQ 邮箱示例）
 
-QQ 冒烟优先使用隔离环境的临时 `.env`；如果操作者确认仓库 `.env` 只用于本地且不会提交，也可以直接把凭据写入仓库 `.env`。仓库 `.env` 已被 `.gitignore` 忽略，`.env.example` 只保留空模板。无论使用哪种文件，`SMTP_USERNAME`、`SMTP_PASSWORD`、`SMTP_FROM` 都不得写入 tracked 的 `config.yaml`、文档或证据。
+QQ 冒烟优先使用隔离环境的临时 `.env`；如果操作者确认仓库 `configs/.env` 只用于本地且不会提交，也可以直接把凭据写入仓库 `configs/.env`。仓库 `configs/.env` 已被 `.gitignore` 忽略，`configs/.env.example` 只保留空模板。无论使用哪种文件，`SMTP_USERNAME`、`SMTP_PASSWORD`、`SMTP_FROM` 都不得写入 tracked 的 `configs/config.yaml`、文档或证据。
 
 QQ 邮箱需要先在网页版开启 SMTP 服务并生成**授权码**；`SMTP_PASSWORD` 填授权码，不是 QQ 登录密码。
 

@@ -25,4 +25,4 @@ rules:
     - 不写长代码块或工具操作流程；影响行为的路由、权限码、响应字段与存储/消息契约须明确写出。
   tasks:
     - 后端按受影响模块与分层拆任务：domain/application/adapters、contracts 与 Route Descriptor（含 OpenAPI）、internal/app 装配、测试、docs/spec 同步；前端按 web/src/lib/、web/src/pages/ 与 Vitest 测试拆分。
-    - 验证门禁与跨层收口清单按 docs/module-navigation.md 执行：后端必跑 go test ./testsupport -run TestArchitecture -count=1 与 go test ./internal/routecatalog ./internal/app -count=1 及受影响模块测试；前端必跑 npm --prefix web run typecheck 与 npm --prefix web run test；更新规格后必跑 openspec validate --specs --no-interactive。
+    - 验证门禁与跨层收口清单按 docs/module-navigation.md 执行：后端必跑 go test ./testsupport -run TestArchitecture -count=1、golangci-lint run ./... 与 go test ./internal/routecatalog ./internal/app ./testsupport/e2e -count=1 及受影响模块测试；前端必跑 npm --prefix web run typecheck 与 npm --prefix web run test；更新规格后必跑 openspec validate --specs --no-interactive。
