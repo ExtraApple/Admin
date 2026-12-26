@@ -57,7 +57,7 @@ jobs:
             if [ -n "${changed_files}" ]; then
               echo "Changed files:"
               echo "${changed_files}"
-              if echo "${changed_files}" | grep -Eq '^(go\.mod|go\.sum|main\.go|config\.yaml|\.golangci\.yml|internal/|testsupport/|\.github/workflows/ci\.yml$)|\.go$'; then
+              if echo "${changed_files}" | grep -Eq '^(go\.mod|go\.sum|\.golangci\.yml|cmd/|configs/|internal/|testsupport/|\.github/workflows/ci\.yml$)|\.go$'; then
                 go_changed=true
               fi
               if echo "${changed_files}" | grep -Eq '^(web/|testsupport/testdata/api-response-contract\.json$|\.github/workflows/ci\.yml$)'; then

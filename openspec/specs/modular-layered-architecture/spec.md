@@ -350,10 +350,10 @@ Messaging 的周期维护轮次编排、后台重试循环、就绪状态机、�
 - **AND** 适配层 SHALL NOT 引用 `organization.Unit` GORM Model 或直接注入 `organization.Repository`
 
 ### Requirement: 后端生产函数与接口命名简洁性及 AST 防回流门禁
-后端生产 Go 代码（`internal/**` 与 `main.go`，排除 `*_test.go`）中的函数、方法及接口方法名称 SHALL 保持简洁、可读并避免包内上下文重复；仓库 SHALL 通过 AST 架构测试对生产函数与接口方法命名长度设置上限，并对极少数确需豁免的合理导出构造器或标准定义采用显式登记制。
+后端生产 Go 代码（`internal/**` 与 `cmd/**`，排除 `*_test.go`）中的函数、方法及接口方法名称 SHALL 保持简洁、可读并避免包内上下文重复；仓库 SHALL 通过 AST 架构测试对生产函数与接口方法命名长度设置上限，并对极少数确需豁免的合理导出构造器或标准定义采用显式登记制。
 
 #### Scenario: 生产函数与接口方法命名长度上限门禁
-- **WHEN** 架构测试扫描 `internal/**` 与 `main.go` 中的全部生产 Go 文件（排除 `*_test.go`）
+- **WHEN** 架构测试扫描 `internal/**` 与 `cmd/**` 中的全部生产 Go 文件（排除 `*_test.go`）
 - **THEN** 所有顶层函数声明、类型方法声明及接口方法声明的名称长度 SHALL 不超过 24 个 ASCII 字符
 - **AND** 未在显式豁免表登记的 ≥ 25 字符符号 SHALL 导致架构测试失败，并报告相对文件路径、行号、符号名与实际长度
 

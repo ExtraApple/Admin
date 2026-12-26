@@ -7,7 +7,7 @@
 
 ## 代码结构
 
-项目采用业务模块优先的分层单体。`main.go` 只启动 `internal/app`；App 是唯一组合根、Gin 业务路由注册点和 AutoMigrate/Seed 编排入口。配置（`config`）、日志（`logging`）、数据库（`database`）、Redis（`cache`）、MinIO（`objectstorage`）、RabbitMQ（`rabbitmq`）、统一响应信封（`httpresponse`）及配置影响预览值对象（`configimpact`）集中在 `internal/platform`。
+项目采用业务模块优先的分层单体。`cmd/server/main.go` 只启动 `internal/app`；App 是唯一组合根、Gin 业务路由注册点和 AutoMigrate/Seed 编排入口。配置（`config`）、日志（`logging`）、数据库（`database`）、Redis（`cache`）、MinIO（`objectstorage`）、RabbitMQ（`rabbitmq`）、统一响应信封（`httpresponse`）及配置影响预览值对象（`configimpact`）集中在 `internal/platform`。
 
 业务实现位于固定的 `internal/identity`、`authorization`、`navigation`、`apimetadata`、`organization`、`dictionary`、`files`、`messaging`、`audit`、`routecatalog`、`apidoc` 和 `uploadsecurity` 模块（连同 `internal/app` 与 `internal/platform` 共 14 个一级模块）。复杂模块按 `adapters -> application -> domain` 依赖，跨模块调用使用调用方声明的最小 Contract。
 
@@ -15,14 +15,14 @@
 
 ## 配置
 
-项目使用 `config.yaml + .env` 混合配置：
+项目使用 `configs/config.yaml + configs/.env` 混合配置：
 
-- `config.yaml` 保存配置结构和非敏感默认值。
-- `.env` 保存密码、密钥等敏感值。
-- `.env.example` 是模板，可以提交到 Git。
-- `.env` 已加入 `.gitignore`，不要提交真实密码。
+- `configs/config.yaml` 保存配置结构和非敏感默认值。
+- `configs/.env` 保存密码、密钥等敏感值。
+- `configs/.env.example` 是模板，可以提交到 Git。
+- `configs/.env` 已加入 `.gitignore`，不要提交真实密码。
 
-首次本地启动前复制 `.env.example` 为 `.env`，并填写下列配置；已有 `.env` 时只补充缺少的项，不覆盖现有凭据：
+首次本地启动前复制 `configs/.env.example` 为 `configs/.env`，并填写下列配置；已有 `configs/.env` 时只补充缺少的项，不覆盖现有凭据：
 
 ```env
 MYSQL_USER=admin_app
@@ -37,7 +37,7 @@ RABBITMQ_PASSWORD=
 RABBITMQ_VHOST=admin
 ```
 
-邮件服务默认关闭，`config.yaml` 中的 `smtp.enabled: false` 不读取 SMTP 凭据，也不创建邮件发送器，不影响正常启动和登录。需要发送邮箱验证邮件时，将开关改为 `true`，配置真实 SMTP 地址／端口，并在 `.env` 或部署 Secret 中提供非空的 `SMTP_USERNAME`、`SMTP_PASSWORD`、`SMTP_FROM`；启用后缺少凭据或配置无效仍会阻止启动，不自动降级。已有 SMTP 部署也必须显式设置 `enabled: true`，仅填写 `host` 不再启用邮件。
+邮件服务默认关闭，`configs/config.yaml` 中的 `smtp.enabled: false` 不读取 SMTP 凭据，也不创建邮件发送器，不影响正常启动和登录。需要发送邮箱验证邮件时，将开关改为 `true`，配置真实 SMTP 地址／端口，并在 `configs/.env` 或部署 Secret 中提供非空的 `SMTP_USERNAME`、`SMTP_PASSWORD`、`SMTP_FROM`；启用后缺少凭据或配置无效仍会阻止启动，不自动降级。已有 SMTP 部署也必须显式设置 `enabled: true`，仅填写 `host` 不再启用邮件。
 
 Linux、Docker、Kubernetes 部署时不必依赖 `.env` 文件，可以直接注入同名环境变量，详细示例见 [docs/runbooks/configuration.md](docs/runbooks/configuration.md)。
 
@@ -50,7 +50,7 @@ users -> user_role_bindings (scope_type = "global", organization_id = 0) -> role
 ## 启动
 
 ```bash
-go run .\main.go
+go run ./cmd/server
 ```
 
 本地 API 文档：
@@ -106,7 +106,7 @@ Login／Refresh／Logout 都要求精确的可信页面 Origin、JSON 和 `X-Adm
 
 工作台要求安全上下文、原生 Web Locks 和可用 localStorage，无能力时明确不可用，不降级为仅内存会话。三个 `admin-workbench.auth.*` 存储 key 只协调非凭据事件、续期尝试和退出待确认，不持久化用户或权限。退出失败标记跨刷新／标签保留并阻止自动登录；只在确认退出或用户真实重新登录且 context 成功后清除。Access 仍有效的续期故障保留编辑，到期挂起不卸载；手动恢复需同 SID／上下文，新身份清除旧编辑。403 权限拒绝仍保留页面，注册不自动获得管理权限，无菜单用户可查看个人资料并退出。
 
-根配置 `browser_session.origin: http://localhost:5173`、`allow_loopback_http: true` 仅用于 Vite 回环开发，不是上游 8080 Origin。`ADMIN_API_TARGET` 不改变可信页面 Origin；换页面主机／端口须同步配置。生产设置实际对外 HTTPS Origin、关闭 HTTP 例外，遵守[配置与同窗口切换规则](docs/runbooks/configuration.md#浏览器会话与反向代理)：前后端一次切换、旧 Token 全部重新登录、禁止混跑旧实例；回滚仍必须校验 SID，不能直接回到旧后端。切换不清 Redis、不批量提升授权版本、不覆盖管理员 API Metadata 或回填历史 Public 配置。
+`configs/config.yaml` 中的 `browser_session.origin: http://localhost:5173`、`allow_loopback_http: true` 仅用于 Vite 回环开发，不是上游 8080 Origin。`ADMIN_API_TARGET` 不改变可信页面 Origin；换页面主机／端口须同步配置。生产设置实际对外 HTTPS Origin、关闭 HTTP 例外，遵守[配置与同窗口切换规则](docs/runbooks/configuration.md#浏览器会话与反向代理)：前后端一次切换、旧 Token 全部重新登录、禁止混跑旧实例；回滚仍必须校验 SID，不能直接回到旧后端。切换不清 Redis、不批量提升授权版本、不覆盖管理员 API Metadata 或回填历史 Public 配置。
 
 ### API Client 与发布边界
 

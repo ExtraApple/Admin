@@ -1,5 +1,6 @@
 .playwright-mcp/
 .env
+configs/.env
 logs/*.log
 /study/
 .gocache/
